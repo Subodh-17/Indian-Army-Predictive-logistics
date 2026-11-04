@@ -2,7 +2,7 @@
 **Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
 **Auditor**: Independent Release Engineer & Security Auditor  
 **Repository**: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251`  
-**Verified Release HEAD**: `a0a124c`  
+**Verified Release HEAD**: `a146934`  
 **Audit Date**: 2026-11-04  
 
 ---
