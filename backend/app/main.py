@@ -158,6 +158,7 @@ def _model_component() -> dict:
 
 
 @app.get("/api/health/live", tags=["health"])
+@app.get("/health", tags=["health"])
 def live():
     """Liveness: the process is running and serving requests. Says nothing about the database or models."""
     return {"status": "ok"}
@@ -172,6 +173,7 @@ def _db_check(db: Session) -> tuple[bool, str | None]:
 
 
 @app.get("/api/health/ready", tags=["health"])
+@app.get("/ready", tags=["health"])
 def ready(db: Session = Depends(get_db)):
     """Readiness: the database answers and start-up (migrations, scenario data, forecasts) has completed."""
     ok, err = _db_check(db)
