@@ -65,7 +65,7 @@ def test_seed_values_shown_in_the_interface_are_clean():
 
 
 # ------------------------------------------------------------------------------------------------------------- live API responses
-GET_URLS = ["/api/health", "/api/health/live", "/api/health/ready", "/api/health/detail", "/api/dashboard", "/api/forecast", "/api/forecast?location=Base_04&supply=Medical&horizon=30", "/api/forecast/challenger",
+GET_URLS = ["/health", "/ready", "/api/health", "/api/health/live", "/api/health/ready", "/api/health/detail", "/api/dashboard", "/api/forecast", "/api/forecast?location=Base_04&supply=Medical&horizon=30", "/api/forecast/challenger",
             "/api/inventory", "/api/inventory/risk-basis", "/api/inventory/projection?location=Base_04&supply=Medical", "/api/alerts", "/api/insights", "/api/priority",
             "/api/priority/weights", "/api/allocation", "/api/iot/feed", "/api/iot/events", "/api/locations", "/api/locations/Base_04", "/api/routes",
             "/api/routes/compare?destination=Base_04", "/api/vehicles", "/api/ml/models", "/api/ml/evaluation", "/api/simulation/runs", "/api/auth/me", "/api/auth/session",
