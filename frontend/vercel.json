@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://predictive-logistics-backend.onrender.com/api/:path*"
+      "destination": "https://predictive-logistics-sih-26251.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
