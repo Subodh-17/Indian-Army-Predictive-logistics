@@ -1,5 +1,10 @@
 # Predictive Logistics & Forward Supply Chain — SIH · PS 26251
 
+**Repository:** [`Subodh-17/Indian-Army-Predictive-logistics`](https://github.com/Subodh-17/Indian-Army-Predictive-logistics) · **Status:** `Demo deployed (simulated scenario)` · **Security Note:** Production database security remediation remains **NO-GO** (do not treat the live demo database configuration as production-hardened).
+
+- **Demo Frontend (Vercel):** [https://predictive-logistics-sih-26251.vercel.app](https://predictive-logistics-sih-26251.vercel.app) (proxies `/api/*` to Render)
+- **Demo API (Render):** [https://predictive-logistics-sih-26251.onrender.com](https://predictive-logistics-sih-26251.onrender.com) (`/api/health/live`, `/api/health/ready`)
+
 > **Illustrative scenario: fictional locations and simulated telemetry, not operational records. Decision support only.**
 >
 > All depots, forward locations, routes, vehicles, terrain, weather, consumption and sensor telemetry in this repository are
@@ -264,7 +269,7 @@ Controls: demand +0–50 %, weather severity, road condition, vehicle availabili
 
 Exact commands and the results of the V6 verification run are in [`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md), separated into what was executed, what was verified only statically, and what could not be verified.
 
-* **Backend: 434 tests**, all against FastAPI + PostgreSQL/PostGIS: configuration profiles, security primitives, authentication/RBAC/CSRF/lock-out, migrations (fresh, repeatable, adoption, rollback, integrity), API validation and transactions, ML feature parity and artefact integrity, health and logging, deployment-file validation, terminology.
+* **Backend: 434+ tests** (`479` collected on the local Nov 2026 audit sprint; `192` PostgreSQL/PostGIS tests skip when no local DB is running), all against FastAPI + PostgreSQL/PostGIS: configuration profiles, security primitives, authentication/RBAC/CSRF/lock-out, migrations (fresh, repeatable, adoption, rollback, integrity), API validation and transactions, ML feature parity and artefact integrity, health and logging, deployment-file validation, terminology.
 * **ML pipeline: 14 tests** (`ml/tests`): chronological splits, purging, leakage and metric correctness of the training/evaluation code.
 * **Browser: 282 checks (281 passed, 1 deliberately skipped)** in six Playwright suites, run against the production profile behind the real nginx configuration (including a WCAG 2 A/AA axe scan).
 * **v3 parity:** the Python engine is compared with `backend/tests/golden_v3.json`, captured from the original v3 JavaScript. The original page is not shipped in V7 (`backend/scripts/verify_v3_parity.py` explains how to regenerate the fixture).
