@@ -1,2 +1,6 @@
 # Ensure ML model artifacts maintain exact byte-for-byte LF line endings for SHA-256 verification
 ml/artifacts/**/model.txt -text
+
+# Ensure SQL migrations and shell init scripts keep LF line endings across platforms for deterministic checksums
+db/migrations/*.sql text eol=lf
+db/init/*.sh text eol=lf

@@ -18,8 +18,9 @@ def text(rel):
 
 
 # ------------------------------------------------------------------------------------------------------------------ secrets
+_URI_PLACEHOLDER_PW_RE = re.compile(r"^(?:PASSWORD|<[A-Z0-9_.-]+>|\[[A-Z0-9_.-]+\])$")
 SECRET_PATTERNS = [r"-----BEGIN (RSA |EC |OPENSSH |)PRIVATE KEY-----", r"AKIA[0-9A-Z]{16}", r"eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}",
-                   r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-]{16,}['\"]?\s*$", r"postgres(ql)?(\+\w+)?://[^:@/\s]+:[^@/\s${]{4,}@"]
+                   r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-]{16,}['\"]?\s*$", r"postgres(?:ql)?(?:\+\w+)?://[^:@/\s]+:(?P<uri_pw>[^@/\s${]{4,})@"]
 SCAN_SUFFIX = {".py", ".ts", ".tsx", ".js", ".json", ".yml", ".yaml", ".sh", ".conf", ".template", ".env", ".example", ".toml", ".md", ".sql", ".txt", ".cfg", ".ini", ".html"}
 SKIP = {"node_modules", "dist", "__pycache__", ".pytest_cache", "tests", "docs", ".git", "legacy"}
 
@@ -37,16 +38,37 @@ def _tracked_files():
             yield p
 
 
+def _line_has_credential(line: str, *, is_md: bool = False) -> bool:
+    """Return True if a single source line matches any secret pattern outside explicit redacted URI placeholders."""
+    if is_md and "example" in line.lower():
+        return False
+    for pat in SECRET_PATTERNS:
+        for m in re.finditer(pat, line):
+            uri_pw = m.groupdict().get("uri_pw")
+            if uri_pw is not None and _URI_PLACEHOLDER_PW_RE.fullmatch(uri_pw):
+                continue
+            return True
+    return False
+
+
 def test_no_credentials_are_committed_anywhere_in_the_source_tree():
     hits = []
     for p in _tracked_files():
+        is_md = p.suffix == ".md"
         for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            if p.suffix == ".md" and "example" in line.lower():
-                continue
-            for pat in SECRET_PATTERNS:
-                if re.search(pat, line) and ":PASSWORD@" not in line:        # documentation placeholder, not a credential
-                    hits.append(f"{p.relative_to(ROOT)}:{n}")
+            if _line_has_credential(line, is_md=is_md):
+                hits.append(f"{p.relative_to(ROOT)}:{n}")
     assert not hits, f"Potential credentials found in tracked files: {hits}"
+
+
+def test_secret_scanner_allows_redacted_placeholders_but_catches_real_credentials():
+    assert not _line_has_credential("postgresql://user:PASSWORD@db.example.com:5432/postgres", is_md=True)
+    assert not _line_has_credential("postgresql://postgres.<PROJECT-REF>:<URL_ENCODED_PASSWORD>@aws-0-<REGION>.pooler.supabase.com:5432/postgres?sslmode=require", is_md=True)
+    assert not _line_has_credential("postgresql://postgres.[PROJECT-REF]:[YOUR-PASSWORD]@aws-0-[REGION].pooler.supabase.com:5432/postgres", is_md=True)
+    assert _line_has_credential("postgresql://postgres:RealPass123!@aws-0-ap-south-1.pooler.supabase.com:5432/postgres", is_md=True)
+    assert _line_has_credential("postgresql://postgres:[mixedCasePw1]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres", is_md=True)
+    assert _line_has_credential("postgresql://user:PASSWORD@db.invalid:5432/postgres postgresql://user:RealPass123!@db.invalid:5432/postgres", is_md=True)
+    assert _line_has_credential("AWS_KEY = 'AKIAIOSFODNN7EXAMPLE'")
 
 
 def test_a_real_env_file_is_never_packaged(tmp_path):
@@ -324,10 +346,10 @@ def test_role_init_script_runs_against_a_real_database_and_is_idempotent(db_avai
         assert admin.execute("select pg_get_userbyid(datdba) from pg_database where datname = %s", (db,)).fetchone()[0] == "plsd_owner"
         owner_url = f"postgresql+psycopg://plsd_owner:{env['OWNER_DB_PASSWORD']}@{u.hostname}:{u.port or 5432}/{db}"
         from app import migrate
-        assert migrate.migrate(owner_url) == ["0001", "0002", "0003", "0004"]      # a NON-superuser owner can run every migration (PostGIS already present)
+        assert migrate.migrate(owner_url) == ["0001", "0002", "0003", "0004", "0005"]      # a NON-superuser owner can run every migration (PostGIS already present)
         migrate.grant_app_privileges("plsd_app", owner_url)
         app_url = owner_url.replace("plsd_owner:" + env["OWNER_DB_PASSWORD"], "plsd_app:" + env["APP_DB_PASSWORD"])
-        assert migrate.verify_schema(app_url) == "0004"
+        assert migrate.verify_schema(app_url) == "0005"
         with psycopg.connect(app_url.replace("postgresql+psycopg://", "postgresql://"), autocommit=True) as c:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute("CREATE TABLE nope (i int)")

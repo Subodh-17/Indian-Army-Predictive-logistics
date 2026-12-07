@@ -3,7 +3,7 @@ import pytest
 
 from app import config
 
-STRONG_DB = "postgresql+psycopg://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics"
+STRONG_DB = "postgresql+psycopg://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=require"
 GOOD_PROD = {"APP_ENV": "production", "DATABASE_URL": STRONG_DB, "JWT_SECRET": "k3J9-vB2mQx7LpZ4tR8nW1yH6cF0dS5aG-uE", "CORS_ORIGINS": "https://logistics.example.org"}
 
 
@@ -88,14 +88,14 @@ def test_error_message_does_not_echo_secret_values():
 
 
 def test_migration_connection_is_validated_separately_and_auto_migrate_is_configurable():
-    s = config.load(prod(MIGRATION_DATABASE_URL="postgresql+psycopg://owner:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics", AUTO_MIGRATE="0"))
+    s = config.load(prod(MIGRATION_DATABASE_URL="postgresql+psycopg://owner:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=require", AUTO_MIGRATE="0"))
     assert s.auto_migrate is False and s.migration_database_url.startswith("postgresql+psycopg://owner:")
     assert config.load(GOOD_PROD).auto_migrate is True and config.load(GOOD_PROD).migration_database_url is None
     assert "MIGRATION_DATABASE_URL" in problems(prod(MIGRATION_DATABASE_URL="postgresql+psycopg://owner:postgres@db/x"))
     assert "MIGRATION_DATABASE_URL" in problems(prod(MIGRATION_DATABASE_URL="mysql://x"))
 
 
-@pytest.mark.parametrize("given", ["postgres://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics", "postgresql://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics"])
+@pytest.mark.parametrize("given", ["postgres://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=require", "postgresql://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=require"])
 def test_hosted_style_database_urls_are_normalised_to_the_psycopg3_driver(given):
     s = config.load(prod(DATABASE_URL=given, MIGRATION_DATABASE_URL=given))
     assert s.database_url.startswith("postgresql+psycopg://svc_logistics:") and s.migration_database_url.startswith("postgresql+psycopg://")
@@ -103,3 +103,28 @@ def test_hosted_style_database_urls_are_normalised_to_the_psycopg3_driver(given)
     assert create_engine(s.database_url).dialect.driver == "psycopg"          # the engine really uses psycopg 3
     assert "weak" in problems(prod(DATABASE_URL="postgres://u:postgres@db/x"))                    # the password rules still apply after normalising
     assert "DATABASE_URL must start" in problems(prod(DATABASE_URL="mysql://u:Zk7!pQ2vL9xTn4Rw@db/x"))
+
+
+@pytest.mark.parametrize("bad_url", [
+    "postgresql+psycopg://svc_logistics:Zk7!pQ2vL9xTn4Rw@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres",
+    "postgresql+psycopg://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=disable",
+    "postgresql+psycopg://svc_logistics:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=prefer",
+])
+def test_production_rejects_non_local_database_urls_without_strict_tls(bad_url):
+    assert "must enforce TLS" in problems(prod(DATABASE_URL=bad_url))
+    assert "MIGRATION_DATABASE_URL must enforce TLS" in problems(prod(MIGRATION_DATABASE_URL=bad_url))
+
+
+def test_production_allows_tls_verify_full_and_compose_local_hosts():
+    assert config.load(prod(DATABASE_URL="postgresql+psycopg://svc:Zk7!pQ2vL9xTn4Rw@db.example.org:5432/postgres?sslmode=verify-full")).is_production
+    assert config.load(prod(DATABASE_URL="postgresql+psycopg://plsd_app:Zk7!pQ2vL9xTn4Rw@db:5432/logistics")).is_production
+    assert config.load(prod(DATABASE_URL="postgresql+psycopg://plsd_app:Zk7!pQ2vL9xTn4Rw@localhost:5432/logistics")).is_production
+
+
+def test_production_rejects_unparseable_database_uri_without_echoing_credentials():
+    secret = "SecretVal99!Unparseable"
+    bad_uri = f"postgresql+psycopg://svc:{secret}@[badhost:5432/postgres?sslmode=require"
+    p_db = problems(prod(DATABASE_URL=bad_uri))
+    p_mig = problems(prod(MIGRATION_DATABASE_URL=bad_uri))
+    assert "not a valid PostgreSQL URI" in p_db and secret not in p_db
+    assert "not a valid PostgreSQL URI" in p_mig and secret not in p_mig

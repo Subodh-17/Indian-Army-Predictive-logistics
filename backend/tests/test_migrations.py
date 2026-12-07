@@ -47,11 +47,11 @@ def q(url, sql, *a):
 
 def test_fresh_database_initialises_and_is_repeatable(scratch):
     done = migrate.migrate(scratch)
-    assert done == ["0001", "0002", "0003", "0004"] and migrate.current_version(scratch) == "0004"
+    assert done == ["0001", "0002", "0003", "0004", "0005"] and migrate.current_version(scratch) == "0005"
     assert migrate.migrate(scratch) == []                                    # second run: nothing to do
     assert migrate.seed_scenario(scratch) is True and migrate.seed_scenario(scratch) is False     # seeding is also repeatable
     assert q(scratch, "select count(*) from consumption")[0][0] == 5500
-    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 4
+    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 5
 
 
 def test_modified_migration_is_refused(scratch, tmp_path):
@@ -67,13 +67,13 @@ def test_failed_migration_rolls_back_completely(scratch, tmp_path):
     d = tmp_path / "m"
     shutil.copytree(MIGRATIONS, d)
     migrate.migrate(scratch, d)
-    (d / "0005_broken.sql").write_text("CREATE TABLE half_done (id int);\nINSERT INTO half_done VALUES (1);\nSELECT 1/0;\n")
+    (d / "0099_broken.sql").write_text("CREATE TABLE half_done (id int);\nINSERT INTO half_done VALUES (1);\nSELECT 1/0;\n")
     with pytest.raises(psycopg.Error):
         migrate.migrate(scratch, d)
     assert q(scratch, "select to_regclass('public.half_done')")[0][0] is None            # nothing from the failed file survives
-    assert q(scratch, "select count(*) from schema_migrations where version='0005'")[0][0] == 0
-    (d / "0005_broken.sql").write_text("CREATE TABLE fixed_ok (id int);\n")
-    assert migrate.migrate(scratch, d) == ["0005"]                                         # and it can be retried once fixed
+    assert q(scratch, "select count(*) from schema_migrations where version='0099'")[0][0] == 0
+    (d / "0099_broken.sql").write_text("CREATE TABLE fixed_ok (id int);\n")
+    assert migrate.migrate(scratch, d) == ["0099"]                                         # and it can be retried once fixed
 
 
 def test_unexpected_or_duplicate_files_are_rejected(tmp_path):
@@ -88,7 +88,7 @@ def test_v5_database_is_adopted_not_recreated(scratch):
     q(scratch, (MIGRATIONS / "0001_baseline.sql").read_text())            # what V5 had: tables, no history table
     q(scratch, "INSERT INTO supplies (id, base_daily_demand, weather_sensitivity, criticality_weight) VALUES ('Keep', 1, 0.1, 0.5)")
     done = migrate.migrate(scratch)
-    assert done == ["0002", "0003", "0004"]                                        # baseline recorded as adopted, newer ones applied
+    assert done == ["0002", "0003", "0004", "0005"]                                        # baseline recorded as adopted, newer ones applied
     assert q(scratch, "select adopted from schema_migrations where version='0001'")[0][0] is True
     assert q(scratch, "select count(*) from supplies where id='Keep'")[0][0] == 1       # existing data untouched
 
@@ -97,7 +97,7 @@ def test_v5_legacy_database_without_forecast_intervals_migrates_cleanly(scratch)
     q(scratch, (MIGRATIONS / "0001_baseline.sql").read_text())
     q(scratch, "ALTER TABLE forecasts DROP COLUMN lo, DROP COLUMN hi, DROP COLUMN generated_at")
     done = migrate.migrate(scratch)
-    assert done == ["0002", "0003", "0004"]
+    assert done == ["0002", "0003", "0004", "0005"]
     cols = {r[0] for r in q(scratch, "SELECT column_name FROM information_schema.columns WHERE table_name='forecasts'")}
     assert {"lo", "hi", "generated_at"}.issubset(cols)
 
@@ -131,7 +131,7 @@ def test_destructive_reset_is_guarded(scratch, monkeypatch):
     with pytest.raises(migrate.MigrationError, match="production"):
         migrate.reset_database(scratch, confirm_database_name=name)
     monkeypatch.undo()
-    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 4
+    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 5
     migrate.reset_database(scratch, confirm_database_name=name)
     assert q(scratch, "select to_regclass('public.locations')")[0][0] is None
 
@@ -203,7 +203,7 @@ def test_application_role_can_do_everything_the_application_does(app_role):
     q(url, "INSERT INTO users (username, password_hash, role) VALUES ('role_check', 'h', 'viewer')")
     q(url, "DELETE FROM iot_events")
     q(url, "DELETE FROM forecasts")
-    assert migrate.verify_schema(url) == "0004"                                   # reads the migration history without write access
+    assert migrate.verify_schema(url) == "0005"                                   # reads the migration history without write access
 
 
 @pytest.mark.parametrize("sql", ["CREATE TABLE evil (id int)", "DROP TABLE inventory", "ALTER TABLE inventory ADD COLUMN x int", "TRUNCATE inventory",
@@ -242,10 +242,58 @@ def test_cli_migrate_reports_the_version_with_the_migration_connection(scratch, 
         monkeypatch.setattr(config, "DATABASE_URL", app_url)                                               # the restricted role, NOT yet granted anything
         monkeypatch.setattr(config, "settings", replace(config.settings, database_url=app_url, migration_database_url=scratch))
         assert cli.main(["migrate"]) == 0
-        assert "version: 0004" in capsys.readouterr().out
-        assert cli.main(["grant-app-role", name]) == 0 and migrate.verify_schema(app_url) == "0004"
+        assert "version: 0005" in capsys.readouterr().out
+        assert cli.main(["grant-app-role", name]) == 0 and migrate.verify_schema(app_url) == "0005"
     finally:
         monkeypatch.undo()
         with psycopg.connect(_admin_dsn(), autocommit=True) as c:
             c.execute(f'DROP DATABASE IF EXISTS "{config.database_name(scratch)}" WITH (FORCE)')
             c.execute(f"DROP ROLE IF EXISTS {name}")
+
+
+def test_migration_checksums_are_lf_deterministic_and_gitattributes_pinned():
+    import hashlib
+    expected_lf = {
+        "0001": "5ab5d7e16de40948679784e31df6326177925694a3f287befab5bebe2a491e0b",
+        "0002": "7439d05f3f52e23aa05d027155e35e4c064953f2ff3007f7046f25674b0a895b",
+        "0003": "a3a2ac6c2b39eb05f9a788bc5e1f516c3d9508bc1748726d315cb27b7ab615ea",
+        "0004": "7b2422c28d0fcf25f4fbc79edf74473b194f9833e28fa2aaab132c5629ab4982",
+        "0005": "6cf8b317197dc70d4173b41c181a7f6b7c853dd232cc5b395ce69b76fb9a093b",
+    }
+    files = {f.version: f for f in migrate.discover(MIGRATIONS)}
+    assert list(files) == ["0001", "0002", "0003", "0004", "0005"]
+    for ver, want_sha in expected_lf.items():
+        assert files[ver].checksum == want_sha
+    raw_0005 = files["0005"].path.read_bytes()
+    assert b"\r" not in raw_0005 and hashlib.sha256(raw_0005).hexdigest() == expected_lf["0005"]
+    gitattrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "db/migrations/*.sql text eol=lf" in gitattrs
+
+
+def test_migrate_aborts_on_lock_timeout(scratch):
+    import threading
+    migrate.migrate(scratch)
+    lock_held = threading.Event()
+    release_lock = threading.Event()
+
+    def hold_lock():
+        with psycopg.connect(migrate.dsn_of(scratch), autocommit=False) as c:
+            c.execute("LOCK TABLE public.locations IN ACCESS EXCLUSIVE MODE")
+            lock_held.set()
+            release_lock.wait(timeout=15)
+
+    t = threading.Thread(target=hold_lock, daemon=True)
+    t.start()
+    assert lock_held.wait(timeout=5)
+    try:
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            m = Path(td)
+            shutil.copytree(MIGRATIONS, m, dirs_exist_ok=True)
+            (m / "0099_lock_wait.sql").write_text("ALTER TABLE public.locations ENABLE ROW LEVEL SECURITY;", encoding="utf-8")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                migrate.migrate(scratch, m)
+    finally:
+        release_lock.set()
+        t.join(timeout=5)

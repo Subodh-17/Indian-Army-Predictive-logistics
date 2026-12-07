@@ -17,10 +17,12 @@ import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 ENVIRONMENTS = ("development", "test", "production")
 DEFAULT_DEV_DATABASE_URL = "postgresql+psycopg://logistics_dev@localhost:5432/logistics_dev"
+_LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1", "db"}
+_REQUIRED_SSL_MODES = {"require", "verify-ca", "verify-full"}
 _PLACEHOLDER = re.compile(r"(change[-_ ]?me|replace[-_ ]?me|your[-_ ]?(secret|password)|example|placeholder|todo|password123|secret123)", re.I)
 _KNOWN_WEAK_PASSWORDS = {"logistics", "postgres", "password", "admin", "root", "changeme", "123456", "letmein"}
 DATA_NOTICE = ("Illustrative scenario: fictional locations and simulated telemetry, not operational records. "
@@ -97,6 +99,21 @@ def database_password(url: str) -> str | None:
         return None
 
 
+def _validate_prod_tls(url: str, key: str, problems: list[str]) -> None:
+    """Require sslmode=require|verify-ca|verify-full for non-local production hosts without echoing credentials."""
+    try:
+        u = urlsplit(url.replace("postgresql+psycopg://", "postgresql://"))
+    except ValueError:
+        problems.append(f"{key} is not a valid PostgreSQL URI")
+        return
+    host = (u.hostname or "").strip().lower()
+    if not host or host in _LOCAL_DB_HOSTS:
+        return
+    modes = [v.strip().lower() for v in parse_qs(u.query).get("sslmode", []) if v.strip()]
+    if not modes or any(m not in _REQUIRED_SSL_MODES for m in modes):
+        problems.append(f"{key} must enforce TLS (sslmode=require, verify-ca, or verify-full) for non-local host {host!r}")
+
+
 @dataclass(frozen=True)
 class Settings:
     app_env: str
@@ -159,6 +176,7 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
             problems.append("DATABASE_URL has no password; production databases must require one")
         elif pw.lower() in _KNOWN_WEAK_PASSWORDS or _PLACEHOLDER.search(pw) or len(pw) < 12:
             problems.append("DATABASE_URL uses a weak, default or placeholder password (need >= 12 characters, not a known default)")
+        _validate_prod_tls(db_url, "DATABASE_URL", problems)
 
     # least privilege: optional separate (DDL-capable) connection used only for migrations / seeding / privilege grants
     mig_url = normalise_database_url((env.get("MIGRATION_DATABASE_URL") or "").strip()) or None
@@ -168,6 +186,7 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         mpw = database_password(mig_url)
         if not mpw or mpw.lower() in _KNOWN_WEAK_PASSWORDS or _PLACEHOLDER.search(mpw) or len(mpw) < 12:
             problems.append("MIGRATION_DATABASE_URL uses a missing, weak, default or placeholder password")
+        _validate_prod_tls(mig_url, "MIGRATION_DATABASE_URL", problems)
     auto_migrate = _bool(env, "AUTO_MIGRATE", True)
     if not auto_migrate and mig_url is None and prod:
         pass        # allowed: migrations are then applied by a separate release step (python -m app.cli migrate with MIGRATION_DATABASE_URL)
