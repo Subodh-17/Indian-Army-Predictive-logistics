@@ -2,8 +2,8 @@
 
 **Repository:** [`Subodh-17/Indian-Army-Predictive-logistics`](https://github.com/Subodh-17/Indian-Army-Predictive-logistics) · **Status:** `Demo deployed (simulated scenario)` · **Security Note:** Production database security remediation remains **NO-GO** (do not treat the live demo database configuration as production-hardened).
 
-- **Demo Frontend (Vercel):** [https://predictive-logistics-sih-26251.vercel.app](https://predictive-logistics-sih-26251.vercel.app) (proxies `/api/*` to Render)
-- **Demo API (Render):** [https://predictive-logistics-sih-26251.onrender.com](https://predictive-logistics-sih-26251.onrender.com) (`/api/health/live`, `/api/health/ready`)
+- **Demo Frontend (Vercel):** [https://predictive-logistics-sih-26251.vercel.app](https://predictive-logistics-sih-26251.vercel.app) (`HTTP 200` verified `2026-12-07`; proxies `/api/*` to Render)
+- **Demo API (Render):** `https://predictive-logistics-sih-26251.onrender.com` (`/api/health/live`, `/api/health/ready` — timed out after `25s` on `2026-12-07` probe; Render auto-deploy remains disabled pending separate production database hardening rollout)
 
 > **Illustrative scenario: fictional locations and simulated telemetry, not operational records. Decision support only.**
 >
@@ -107,7 +107,7 @@ Incremental upgrade of V5 (nothing rebuilt): sign-in with viewer/operator/admin 
 * `backend/app/services/*` are **pure functions** over plain dataclasses (no DB) so they are unit-testable; `repository.py` loads a `Snapshot` from PostgreSQL/PostGIS and persists derived data.
 
 ### Technology stack
-React 18 · Vite 5 · TypeScript · Tailwind CSS 3 · Recharts 2 · Leaflet 1.9 / React-Leaflet 4 (OpenStreetMap tiles) · FastAPI · Pydantic 2 · SQLAlchemy 2 · GeoAlchemy2 · psycopg 3 · scikit-learn (challenger) · PostgreSQL 16 + PostGIS 3.4 · Docker Compose · nginx · pytest · Playwright (e2e).
+React 18 · Vite 7 · TypeScript · Tailwind CSS 3 · Recharts 2 · Leaflet 1.9 / React-Leaflet 4 (OpenStreetMap tiles) · FastAPI · Pydantic 2 · SQLAlchemy 2 · GeoAlchemy2 · psycopg 3 · LightGBM · scikit-learn (challenger) · PostgreSQL 16 + PostGIS 3.4 · Docker Compose · nginx · pytest · Ruff · Playwright (e2e).
 
 ## 4. Quick start
 
@@ -163,14 +163,14 @@ Environment variables: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) (every v
 
 ```
 ├── docker-compose.yml          db (PostGIS) · backend · frontend
-├── db/                         init/10-roles.sh (database roles + PostGIS, first start only) · migrations/ (0001 baseline · 0002 users+audit · 0003 integrity · 0004 event idempotency) · seed.sql (generated)
+├── db/                         init/10-roles.sh (database roles + PostGIS, first start only) · migrations/ (0001 baseline · 0002 users+audit · 0003 integrity · 0004 event idempotency · 0005 production least-privilege RLS & grants) · seed.sql (generated)
 ├── backend/
 │   ├── app/{main,config,security,auth,migrate,observability,cli,database,models,schemas,repository,bootstrap,seed_data,serializers}.py
-│   ├── app/routers/            gis · inventory · forecast · decision · iot · simulation
+│   ├── app/routers/            gis · inventory · forecast · decision · iot · ml · simulation · common
 │   ├── app/services/           domain · forecasting · challenger · inventory · terrain · routing · priority
 │   │                           allocation · simulation · recommendation · explain · iot · status · engine
 │   ├── scripts/                generate_seed.py · verify_v3_parity.py
-│   └── tests/                  434 tests (+ golden_v3.json produced by the original v3 JS)
+│   └── tests/                  21 pytest modules (483 tests verified in PostGIS CI + golden_v3.json baseline)
 ├── frontend/                   React + Vite + TS + Tailwind (src/pages: Dashboard, Forecast, Gis, Inventory, Simulation;
 │                               src/components: CommandBriefing, WhyRecommendation, RouteSelection, ModelRoles,
 │                               RecommendedResponse, IotFlow, LogisticsMap…; src/theme.tsx: Dark/Light)
@@ -269,8 +269,8 @@ Controls: demand +0–50 %, weather severity, road condition, vehicle availabili
 
 Exact commands and the results of the V6 verification run are in [`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md), separated into what was executed, what was verified only statically, and what could not be verified.
 
-* **Backend: 434+ tests** (`479` collected on the local Nov 2026 audit sprint; `192` PostgreSQL/PostGIS tests skip when no local DB is running), all against FastAPI + PostgreSQL/PostGIS: configuration profiles, security primitives, authentication/RBAC/CSRF/lock-out, migrations (fresh, repeatable, adoption, rollback, integrity), API validation and transactions, ML feature parity and artefact integrity, health and logging, deployment-file validation, terminology.
-* **ML pipeline: 14 tests** (`ml/tests`): chronological splits, purging, leakage and metric correctness of the training/evaluation code.
+* **Backend (`backend/tests/`): 483 tests passed** in GitHub Actions PostGIS CI on `main` (covering configuration profiles, security primitives, authentication/RBAC/CSRF/lock-out, migrations `0001`–`0005`, least-privilege RLS/grants checks in `test_rls_and_grants.py`, API validation and transactions, ML feature parity and artefact integrity, health/logging, deployment validation, and terminology; DB-dependent tests skip locally when no PostGIS database is running unless `REQUIRE_DB=1`).
+* **ML pipeline (`ml/tests/test_pipeline.py`): 14 tests passed** in CI: chronological splits, purging, leakage, and metric correctness of the training/evaluation code.
 * **Browser: 282 checks (281 passed, 1 deliberately skipped)** in six Playwright suites, run against the production profile behind the real nginx configuration (including a WCAG 2 A/AA axe scan).
 * **v3 parity:** the Python engine is compared with `backend/tests/golden_v3.json`, captured from the original v3 JavaScript. The original page is not shipped in V7 (`backend/scripts/verify_v3_parity.py` explains how to regenerate the fixture).
 
@@ -288,3 +288,8 @@ See also [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) and [`docs/VERIFIC
 * The Docker images, `docker compose up` and the Render blueprint were **not built or run** in V6, V7 or V7.1 (no Docker, registries unreachable, no Render access); the same application settings, migrations, role design and nginx template were exercised without containers instead (`scripts/local_stack.sh`).
 * The simulation clock is anchored at 2026-06-19 06:00 UTC and runs at 60× for display only.
 * The bundle is ~760 kB (no code splitting).
+
+## 17. License & Contributing
+
+* **License:** No root `LICENSE` file is currently committed on `main`. The ML training benchmark referenced in [`ml/`](ml/README.md) uses ISOMORPH (CC-BY-4.0).
+* **Contributing:** See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md), [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), and [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) before modifying database roles, migrations, or API contracts; run `ruff check backend`, `frontend` `typecheck`/`build`, and `pytest` prior to opening a pull request.
