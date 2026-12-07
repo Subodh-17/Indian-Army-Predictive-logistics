@@ -18,7 +18,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, models as m, security as sec
@@ -116,6 +116,17 @@ def optional_principal(request: Request, db: Session = Depends(get_db)) -> Princ
     try:
         p = _resolve(request, db)
     except HTTPException:
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+    except DBAPIError as e:
+        log.warning("optional_principal database error (%s): treating request as anonymous", type(e).__name__)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
         return None
     if p:
         request.state.principal = p

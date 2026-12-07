@@ -54,6 +54,7 @@ def discover(directory: Path) -> list[MigrationFile]:
         m = _FILE_RE.match(p.name)
         if not m:
             raise MigrationError(f"unexpected file name in migrations directory: {p.name} (expected NNNN_name.sql)")
+        # Universal-newline decode normalizes CRLF -> LF deterministically so Windows checkouts match Linux/Supabase LF checksums.
         sql = p.read_text(encoding="utf-8")
         out.append(MigrationFile(m.group(1), m.group(2), p, hashlib.sha256(sql.encode("utf-8")).hexdigest(), sql))
     versions = [f.version for f in out]
@@ -92,7 +93,9 @@ def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
                         raise MigrationError(f"migration {f.version}_{f.name} was modified after it was applied (checksum mismatch); "
                                              "add a new migration instead of editing an applied one")
                     continue
-                with conn.transaction():          # all-or-nothing per migration
+                with conn.transaction():          # all-or-nothing per migration with bounded lock/statement wait
+                    conn.execute("SET LOCAL lock_timeout = '5s'")
+                    conn.execute("SET LOCAL statement_timeout = '120s'")
                     conn.execute(f.sql)
                     conn.execute("insert into schema_migrations (version, name, checksum) values (%s, %s, %s)", (f.version, f.name, f.checksum))
                 applied_now.append(f.version)
@@ -142,6 +145,13 @@ def seed_scenario(url: str | None = None, seed_file: Path | None = None) -> bool
 
 ROLE_RE = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
 WRITABLE_EXCEPT = ("schema_migrations", "spatial_ref_sys", "geometry_columns", "geography_columns")
+_READ_ONLY_TABLES = ("schema_migrations", "supplies", "locations", "depots", "vehicles", "routes", "terrain", "weather", "consumption")
+_APPEND_ONLY_TABLES = ("audit_log", "simulation_runs")
+_CACHE_TABLES = ("iot_events", "forecasts", "alerts", "priority_scores", "allocations")
+_WRITE_SEQUENCES = ("alerts_id_seq", "allocations_id_seq", "audit_log_id_seq", "forecasts_id_seq",
+                    "iot_events_id_seq", "priority_scores_id_seq", "simulation_runs_id_seq", "users_id_seq")
+_ALL_APP_TABLES = _READ_ONLY_TABLES + _APPEND_ONLY_TABLES + ("users", "inventory") + _CACHE_TABLES
+_ALL_APP_SEQUENCES = _WRITE_SEQUENCES + ("consumption_id_seq",)
 
 
 def migration_url() -> str:
@@ -162,9 +172,17 @@ def verify_schema(url: str | None = None, directory: Path | None = None) -> str:
     return have
 
 
+def _ensure_role_policy(conn: psycopg.Connection, table: str, policy_prefix: str, cmd: str, role_ident: psycopg.sql.Identifier) -> None:
+    pname = psycopg.sql.Identifier(f"{policy_prefix}_{cmd.lower()}")
+    tbl = psycopg.sql.Identifier(table)
+    conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON {}").format(pname, tbl))
+    clause = "WITH CHECK (true)" if cmd == "INSERT" else ("USING (true) WITH CHECK (true)" if cmd == "UPDATE" else "USING (true)")
+    conn.execute(psycopg.sql.SQL(f"CREATE POLICY {{}} ON {{}} FOR {cmd} TO {{}} {clause}").format(pname, tbl, role_ident))
+
+
 def grant_app_privileges(role: str, url: str | None = None) -> None:
-    """Give an existing LOGIN role exactly what the running application needs: DML on its tables and use of its sequences. No DDL, no TRUNCATE,
-    no write access to the migration history. Run with the migration (owner) connection; idempotent."""
+    """Give an existing LOGIN role narrowly scoped per-table DML, view SELECT, writable sequences, and matching RLS policies.
+    No DDL, no TRUNCATE, no write access to schema_migrations or seeded reference tables, no UPDATE/DELETE on audit_log. Run as owner; idempotent."""
     if not ROLE_RE.match(role):
         raise MigrationError("role name must match ^[a-z_][a-z0-9_]{2,62}$")
     with psycopg.connect(dsn_of(url or migration_url()), autocommit=True) as conn:
@@ -172,15 +190,47 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
             raise MigrationError(f"role {role!r} does not exist: create it first (CREATE ROLE {role} LOGIN PASSWORD '...')")
         ident = psycopg.sql.Identifier(role)
         db = conn.execute("select current_database()").fetchone()[0]
+        policy_prefix = "plsd_app" if role == "plsd_app" else f"app_{role}"[:50]
         with conn.transaction():
+            conn.execute("SET LOCAL lock_timeout = '5s'")
+            conn.execute("SET LOCAL statement_timeout = '120s'")
             conn.execute(psycopg.sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(psycopg.sql.Identifier(db), ident))
             conn.execute(psycopg.sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(ident))
             conn.execute(psycopg.sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(ident))
-            conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(ident))
-            conn.execute(psycopg.sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(ident))
-            for t in WRITABLE_EXCEPT:       # migration history is read-only for the application
-                if conn.execute("select to_regclass(%s) is not null", (f"public.{t}",)).fetchone()[0]:
-                    conn.execute(psycopg.sql.SQL("REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON {} FROM {}").format(psycopg.sql.Identifier(t), ident))
+            for t in _ALL_APP_TABLES:
+                if _table_exists(conn, t):
+                    conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {} FROM {}").format(psycopg.sql.Identifier(t), ident))
+            if _table_exists(conn, "v_consumption_enriched"):
+                conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE v_consumption_enriched FROM {}").format(ident))
+                conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE v_consumption_enriched TO {}").format(ident))
+            for s in _ALL_APP_SEQUENCES:
+                if _table_exists(conn, s):
+                    conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON SEQUENCE {} FROM {}").format(psycopg.sql.Identifier(s), ident))
+            for t in _READ_ONLY_TABLES:
+                if _table_exists(conn, t):
+                    conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE {} TO {}").format(psycopg.sql.Identifier(t), ident))
+                    _ensure_role_policy(conn, t, policy_prefix, "SELECT", ident)
+            for t in _APPEND_ONLY_TABLES:
+                if _table_exists(conn, t):
+                    conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT ON TABLE {} TO {}").format(psycopg.sql.Identifier(t), ident))
+                    _ensure_role_policy(conn, t, policy_prefix, "SELECT", ident)
+                    _ensure_role_policy(conn, t, policy_prefix, "INSERT", ident)
+            if _table_exists(conn, "users"):
+                conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT, UPDATE ON TABLE users TO {}").format(ident))
+                for cmd in ("SELECT", "INSERT", "UPDATE"):
+                    _ensure_role_policy(conn, "users", policy_prefix, cmd, ident)
+            if _table_exists(conn, "inventory"):
+                conn.execute(psycopg.sql.SQL("GRANT SELECT, UPDATE ON TABLE inventory TO {}").format(ident))
+                for cmd in ("SELECT", "UPDATE"):
+                    _ensure_role_policy(conn, "inventory", policy_prefix, cmd, ident)
+            for t in _CACHE_TABLES:
+                if _table_exists(conn, t):
+                    conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT, DELETE ON TABLE {} TO {}").format(psycopg.sql.Identifier(t), ident))
+                    for cmd in ("SELECT", "INSERT", "DELETE"):
+                        _ensure_role_policy(conn, t, policy_prefix, cmd, ident)
+            for s in _WRITE_SEQUENCES:
+                if _table_exists(conn, s):
+                    conn.execute(psycopg.sql.SQL("GRANT USAGE, SELECT ON SEQUENCE {} TO {}").format(psycopg.sql.Identifier(s), ident))
         log.info("least-privilege grants applied to role %s", role)
 
 
