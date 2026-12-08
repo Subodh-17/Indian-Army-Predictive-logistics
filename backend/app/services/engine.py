@@ -1,7 +1,7 @@
 """Core logistics engine: scenario-aware inventory + route + risk calculation over a Snapshot (port of v3 calc())."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .domain import Params, Snapshot, js_round, day_date
 from . import inventory as inv

@@ -7,7 +7,7 @@ All scenario data is fictional and simulated.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 ND = 110          # days of history

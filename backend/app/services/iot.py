@@ -57,7 +57,7 @@ def generate_events(result, alloc, n: int, seed: int) -> list:
     legs = [(r.prio.item, g) for r in alloc.rows for g in r.legs]
     fwd = [i for i in result.items]
     out = []
-    for k in range(n):
+    for _k in range(n):
         dev = f"ESP32-SIM-{rng.randint(1, 3):02d}"
         tag = f"RFID-SIM-{rng.randint(1000, 9999)}"
         if legs and rng.random() < 0.45:

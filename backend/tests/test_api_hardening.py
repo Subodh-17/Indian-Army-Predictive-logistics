@@ -244,3 +244,49 @@ def test_docs_are_not_exposed_when_disabled(monkeypatch):
     off = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     c = TestClient(off)
     assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
+
+
+def test_public_registry_status_strips_sha256_without_mutating_source():
+    from app.services import model_service as ms
+    full = ms.registry_status()
+    pub = app_main._public_registry_status()
+    for sec_name in ("demand_forecast", "shortage_risk"):
+        if full[sec_name].get("artefact"):
+            assert "sha256" in full[sec_name]["artefact"]
+            assert "sha256" not in pub[sec_name]["artefact"]
+
+
+def test_challenger_endpoint_concurrent_requests_compute_once(app_ctx, anon_client, monkeypatch):
+    import threading
+    import time
+    from app.routers import forecast as fc_router
+    from app.services import challenger as ch
+
+    calls = {"n": 0}
+    orig = ch.train_and_validate
+
+    def slow_train(*a, **k):
+        calls["n"] += 1
+        time.sleep(0.05)
+        return orig(*a, **k)
+
+    with fc_router._challenger_lock:
+        fc_router._challenger_cache.clear()
+    monkeypatch.setattr(ch, "train_and_validate", slow_train)
+    try:
+        from fastapi.testclient import TestClient
+        app, _ = app_ctx
+        statuses = []
+
+        def worker():
+            c = TestClient(app, raise_server_exceptions=False)
+            statuses.append(c.get("/api/forecast/challenger").status_code)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert statuses == [200] * 4
+        assert calls["n"] == 1
+    finally:
+        with fc_router._challenger_lock:
+            fc_router._challenger_cache.clear()

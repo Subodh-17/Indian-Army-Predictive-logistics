@@ -235,3 +235,12 @@ def test_saved_scenarios_can_be_compared_fairly(operator_client, client):
     c2 = client.get(f"/api/simulation/compare?a={r1}&b={r3}").json()
     assert c2["same_baseline"] is False and c2["note"].startswith("WARNING")
     client.post("/api/iot/reset")
+
+
+def test_simulation_compare_queries_only_requested_ids(operator_client, client, monkeypatch):
+    from app import repository as repo
+    r1 = operator_client.post("/api/simulation/run", json={"weather_severity": 0.1}).json()["run_id"]
+    r2 = operator_client.post("/api/simulation/run", json={"weather_severity": 0.4}).json()["run_id"]
+    monkeypatch.setattr(repo, "list_simulations", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not load full table")))
+    res = client.get(f"/api/simulation/compare?a={r1}&b={r2}")
+    assert res.status_code == 200 and res.json()["a"]["id"] == r1 and res.json()["b"]["id"] == r2

@@ -12,7 +12,6 @@ from ..services.domain import ND, NF, Params, day_date
 from ..services.explain import why_at_risk
 from ..services.inventory import risk_band
 from ..services.priority import WEIGHTS, prioritise
-from ..services.recommendation import recommend
 from .common import Ctx
 
 router = APIRouter(prefix="/api", tags=["decision-support"])

@@ -41,7 +41,7 @@ def compare(a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = 
     """Side-by-side comparison of two saved scenario runs, computed from the stored 'after' metrics (nothing is re-simulated).
     `same_baseline` is false when the inventory/forecast state differed between the two runs (e.g. events were recorded in between), in which case
     differences mix scenario effects and baseline changes and the response says so."""
-    rows = {r["id"]: r for r in repo.list_simulations(db, 100000)}
+    rows = repo.get_simulations_by_ids(db, [a, b])
     if a not in rows or b not in rows:
         raise HTTPException(404, "unknown simulation run")
     ra, rb = rows[a], rows[b]

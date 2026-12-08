@@ -14,12 +14,19 @@ from .observability import metrics
 
 log = logging.getLogger("logistics.bootstrap")
 _lock = threading.Lock()          # one bootstrap at a time (start-up attempt vs. background retry)
+_state_lock = threading.Lock()    # protects _state reads/writes across threads
 _state = {"ready": False, "attempts": 0, "retrying": False, "last_success_at": None, "last_error": None}
 RETRY_INTERVAL_SECONDS = 5.0
 
 
 def is_ready() -> bool:
-    return _state["ready"]
+    with _state_lock:
+        return bool(_state["ready"])
+
+
+def status_snapshot() -> dict:
+    with _state_lock:
+        return dict(_state)
 
 
 def _wait_for_db() -> None:
@@ -46,7 +53,8 @@ def initialise() -> dict:
     """Wait for the database, apply pending migrations, load the scenario only if allowed and the database is empty, make sure an
     administrator exists, then compute forecasts and the baseline alert/priority/allocation tables."""
     with _lock:
-        _state["attempts"] += 1
+        with _state_lock:
+            _state["attempts"] += 1
         _wait_for_db()
         if config.settings.auto_migrate:
             applied = migrate.migrate()
@@ -64,9 +72,10 @@ def initialise() -> dict:
             n = repo.ensure_forecasts(db)
             if n or not db.scalar(select(func.count()).select_from(m.AlertRow)):
                 repo.persist_baseline(db)
-        _state["ready"] = True
-        _state["last_success_at"] = time.time()
-        _state["last_error"] = None
+        with _state_lock:
+            _state["ready"] = True
+            _state["last_success_at"] = time.time()
+            _state["last_error"] = None
         metrics.stamp("bootstrap_completed")
         return {"migrations_applied": applied, "scenario_seeded": seeded, "forecast_rows_created": n, "admin": admin_state}
 
@@ -82,7 +91,8 @@ def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: in
             log.info("bootstrap succeeded on retry %d", tries)
             return tries
         except Exception as e:  # noqa: BLE001
-            _state["last_error"] = type(e).__name__
+            with _state_lock:
+                _state["last_error"] = type(e).__name__
             log.warning("bootstrap retry %d failed: %s", tries, e)
             if max_attempts is not None and tries >= max_attempts:
                 raise RuntimeError(f"bootstrap did not succeed after {tries} retries") from e
@@ -93,14 +103,16 @@ def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: in
 
 def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bool = True) -> None:
     """Self-heal after a failed start-up (e.g. the DB was unreachable): retry in a daemon thread so the API needs no restart."""
-    if _state["retrying"] or _state["ready"]:
-        return
-    _state["retrying"] = True
+    with _state_lock:
+        if _state["retrying"] or _state["ready"]:
+            return
+        _state["retrying"] = True
 
     def run() -> None:
         try:
             retry_until_ready(interval, backoff=backoff)
         finally:
-            _state["retrying"] = False
+            with _state_lock:
+                _state["retrying"] = False
 
     threading.Thread(target=run, name="bootstrap-retry", daemon=True).start()

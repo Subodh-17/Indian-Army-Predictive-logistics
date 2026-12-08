@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .domain import Params, Route, Vehicle, clamp
+from .domain import Params, Route, clamp
 from . import terrain as T
 
 CAPACITY_PENALTY_WEIGHT = 0.2

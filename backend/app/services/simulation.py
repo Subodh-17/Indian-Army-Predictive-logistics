@@ -6,7 +6,6 @@ from .allocation import allocate
 from .domain import Params
 from .explain import road_scenario_label, weather_label
 from .recommendation import fx
-from . import terrain as T
 
 
 def metrics(res, alloc) -> dict:

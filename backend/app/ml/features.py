@@ -9,8 +9,6 @@ fall on the same weekday as the target day (``y[t+h-7k]``) - which are available
 """
 from __future__ import annotations
 
-import math
-
 import numpy as np
 
 SCHEMA_VERSION = 1

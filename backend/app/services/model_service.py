@@ -83,8 +83,10 @@ def shortage_model() -> tuple[ShortageModel | None, str | None]:
 def resolve_forecast() -> Resolution:
     mode = config.FORECAST_MODEL_MODE
     stat = lambda why, fb=False: Resolution(None, STATISTICAL_ID, "statistical", why, "plain", fb)
-    if _override.get("reason"):
-        return stat("trained model failed at run time: " + _override["reason"], True)
+    with _lock:
+        override_reason = _override.get("reason")
+    if override_reason:
+        return stat("trained model failed at run time: " + override_reason, True)
     if mode == "statistical":
         return stat("statistical model selected by configuration (FORECAST_MODEL_MODE=statistical)")
     f, err = forecaster()

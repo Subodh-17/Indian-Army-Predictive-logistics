@@ -57,3 +57,19 @@ def test_forecast_matches_v3_golden(snap):
 def test_seven_14_30_day_totals_increase():
     _, fut = F.fit_and_forecast([100] * ND, 0.2, FLAT_W)
     assert sum(fut[:7]) < sum(fut[:14]) < sum(fut[:30])
+
+
+def test_backtest_excludes_zero_demand_days_from_mape():
+    actual = [0.0, 100.0, 0.0, 200.0]
+    fit = [10.0, 110.0, 20.0, 180.0]
+    bt = F.backtest(actual, fit, window=4)
+    # Only days with positive actuals (100 and 200) contribute: (10/100 + 20/200) / 2 * 100 = 10.0%
+    assert bt.mape == pytest.approx(10.0)
+    assert bt.rmse > 0 and bt.cv > 0
+
+
+def test_backtest_handles_all_zero_and_empty_series():
+    bt_zero = F.backtest([0.0] * 10, [5.0] * 10, window=10)
+    assert bt_zero.mape == 0.0 and bt_zero.cv == 0.0 and bt_zero.rmse == pytest.approx(5.0)
+    bt_empty = F.backtest([], [], window=10)
+    assert bt_empty == F.Backtest(0.0, 0.0, 0.0, 100.0)

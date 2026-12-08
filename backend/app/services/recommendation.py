@@ -1,7 +1,6 @@
 """Deterministic, rule-based recommendation engine (no external AI model)."""
 from __future__ import annotations
 
-from .domain import js_round
 from . import routing as rt
 from . import terrain as T
 
