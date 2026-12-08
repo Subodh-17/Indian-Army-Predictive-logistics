@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .domain import ND, NF, clamp, js_round
+from .domain import NF, clamp, js_round
 
 ALPHA = 0.2
 INTERVAL_Z = 1.28   # 80% interval
@@ -55,11 +55,15 @@ def backtest(actual: list, fit: list, window: int = 60) -> Backtest:
     a = actual[-window:]
     f = [x or 0.0 for x in fit[-window:]]
     n = len(a)
+    if n == 0:
+        return Backtest(0.0, 0.0, 0.0, 100.0)
     err = [x - y for x, y in zip(a, f)]
-    mape = sum(abs(e) / x for e, x in zip(err, a)) / n * 100
+    pos = [(e, x) for e, x in zip(err, a) if x > 0]
+    mape = (sum(abs(e) / x for e, x in pos) / len(pos) * 100) if pos else 0.0
     rmse = math.sqrt(sum(e * e for e in err) / n)
     mu = sum(a) / n
-    cv = math.sqrt(sum((x - mu) ** 2 for x in a) / n) / mu * 100
+    std = math.sqrt(sum((x - mu) ** 2 for x in a) / n)
+    cv = (std / mu * 100) if mu > 0 else 0.0
     cov = sum(1 for e in err if abs(e) <= INTERVAL_Z * rmse) / n * 100
     return Backtest(mape, rmse, cv, cov)
 

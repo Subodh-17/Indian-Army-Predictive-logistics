@@ -114,7 +114,7 @@ def current_version(url: str | None = None) -> str | None:
 
 
 def scenario_state(conn: psycopg.Connection) -> dict[str, int]:
-    return {t: conn.execute(f"select count(*) from {t}").fetchone()[0] for t in SCENARIO_TABLES}
+    return {t: conn.execute(psycopg.sql.SQL("select count(*) from {}").format(psycopg.sql.Identifier(t))).fetchone()[0] for t in SCENARIO_TABLES}
 
 
 def seed_scenario(url: str | None = None, seed_file: Path | None = None) -> bool:

@@ -136,10 +136,11 @@ def csrf_ok(secret: str, jti: str, presented: str | None) -> bool:
 
 # --------------------------------------------------------------------------------------------------------- rate limiting
 class SlidingWindowLimiter:
-    """``hit(key)`` returns (allowed, retry_after_seconds). Thread-safe; stale keys are purged opportunistically."""
+    """``hit(key)`` returns (allowed, retry_after_seconds). Thread-safe; stale keys are purged and total keys are bounded."""
 
-    def __init__(self, limit: int, window_seconds: float, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, limit: int, window_seconds: float, clock: Callable[[], float] = time.monotonic, *, max_keys: int = 10_000):
         self.limit, self.window, self.clock = limit, window_seconds, clock
+        self.max_keys = max(1, int(max_keys))
         self._hits: dict[str, deque] = defaultdict(deque)
         self._lock = threading.Lock()
         self._last_purge = clock()
@@ -148,13 +149,21 @@ class SlidingWindowLimiter:
         while q and q[0] <= now - self.window:
             q.popleft()
 
+    def _purge_stale(self, now: float) -> None:
+        for k in [k for k, q in self._hits.items() if not q or q[-1] <= now - self.window]:
+            del self._hits[k]
+        self._last_purge = now
+
     def hit(self, key: str, cost: int = 1) -> tuple[bool, int]:
         now = self.clock()
         with self._lock:
             if now - self._last_purge > self.window:
-                for k in [k for k, q in self._hits.items() if not q or q[-1] <= now - self.window]:
-                    del self._hits[k]
-                self._last_purge = now
+                self._purge_stale(now)
+            if key not in self._hits and len(self._hits) >= self.max_keys:
+                self._purge_stale(now)
+                while len(self._hits) >= self.max_keys:
+                    oldest = next(iter(self._hits))
+                    del self._hits[oldest]
             q = self._hits[key]
             self._trim(q, now)
             if len(q) + cost > self.limit:

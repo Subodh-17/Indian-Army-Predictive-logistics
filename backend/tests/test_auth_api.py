@@ -76,12 +76,23 @@ def test_health_detail_redacts_target_for_evaluator_and_viewer(anon_client, view
     anon_hd = anon_client.get("/api/health/detail").json()
     assert "target" not in anon_hd["database"], "Database target host string leaked to anonymous evaluator"
     assert anon_hd["environment"] == "test"
+    assert anon_hd["database"]["schema_version"] is None
+    assert anon_hd["startup"]["attempts"] is None and anon_hd["startup"]["last_error"] is None and anon_hd["startup"]["last_success_at"] is None
+    assert anon_hd["operational"]["counters"] == {} and anon_hd["operational"]["timestamps"] == {}
+    assert "process_started_at" not in anon_hd["operational"] and "uptime_seconds" in anon_hd["operational"]
+    for sec_name in ("demand_forecast", "shortage_risk"):
+        art = anon_hd["models"][sec_name].get("artefact")
+        if art is not None:
+            assert "sha256" not in art
 
     v_hd = viewer_client.get("/api/health/detail").json()
     assert "target" not in v_hd["database"], "Database target host string leaked to viewer"
+    assert v_hd["database"]["schema_version"] == "0005"
+    assert isinstance(v_hd["startup"]["attempts"], int) and "process_started_at" in v_hd["operational"]
 
     a_hd = client.get("/api/health/detail").json()
     assert "target" in a_hd["database"], "Database target missing for administrator"
+    assert a_hd["database"]["schema_version"] == "0005"
 
 
 def test_session_probe_is_always_200_and_reports_state(app, anon_client):

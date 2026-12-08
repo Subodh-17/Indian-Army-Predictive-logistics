@@ -86,6 +86,20 @@ def test_sliding_window_limiter_blocks_then_recovers():
     assert lim.count("a") == 0
 
 
+def test_sliding_window_limiter_bounds_max_keys():
+    now = [0.0]
+    lim = sec.SlidingWindowLimiter(2, 10, clock=lambda: now[0], max_keys=3)
+    assert lim.hit("k1")[0] and lim.hit("k2")[0] and lim.hit("k3")[0]
+    assert len(lim._hits) == 3
+    # Active eviction: adding k4 drops oldest key k1 while respecting max_keys
+    assert lim.hit("k4")[0]
+    assert len(lim._hits) == 3 and "k1" not in lim._hits and set(lim._hits) == {"k2", "k3", "k4"}
+    # Stale purge happens before active eviction once window expires
+    now[0] = 11.0
+    assert lim.hit("k5")[0]
+    assert list(lim._hits.keys()) == ["k5"]
+
+
 def test_client_ip_trusts_only_the_configured_proxy_hops():
     assert sec.client_ip("10.0.0.5", "1.2.3.4", 0) == "10.0.0.5"                       # header ignored when no proxy is trusted
     assert sec.client_ip("10.0.0.5", "6.6.6.6, 1.2.3.4", 1) == "1.2.3.4"               # spoofed left-hand entry ignored

@@ -212,7 +212,7 @@ def _ml_preview(db: Session, location: str | None, supply: str | None, horizon: 
     for l, sp, v in db.execute(q):
         series[(l, sp)].append(v)
     tot = [0.0] * horizon
-    for (l, sp), h in series.items():
+    for (_l, sp), h in series.items():
         ok, _ = eligibility(h)
         if not ok:
             return None
@@ -324,9 +324,20 @@ def save_simulation(db: Session, result: dict) -> int:
     return row.id
 
 
+def _sim_dict(r: m.SimulationRunRow) -> dict:
+    return {"id": r.id, "created_at": r.created_at.isoformat(), "params": r.params, "before": r.before, "after": r.after, "explanation": r.explanation}
+
+
 def list_simulations(db: Session, limit: int = 20) -> list:
-    return [{"id": r.id, "created_at": r.created_at.isoformat(), "params": r.params, "before": r.before, "after": r.after, "explanation": r.explanation}
-            for r in db.scalars(select(m.SimulationRunRow).order_by(m.SimulationRunRow.id.desc()).limit(limit))]
+    return [_sim_dict(r) for r in db.scalars(select(m.SimulationRunRow).order_by(m.SimulationRunRow.id.desc()).limit(limit))]
+
+
+def get_simulations_by_ids(db: Session, run_ids: list[int] | set[int] | tuple[int, ...]) -> dict[int, dict]:
+    ids = list(dict.fromkeys(int(i) for i in run_ids))
+    if not ids:
+        return {}
+    rows = db.scalars(select(m.SimulationRunRow).where(m.SimulationRunRow.id.in_(ids)))
+    return {r.id: _sim_dict(r) for r in rows}
 
 
 # ---------------------------------------------------------------- health / coverage

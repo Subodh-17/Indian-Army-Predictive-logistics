@@ -47,7 +47,8 @@ async def lifespan(app: FastAPI):
         log.info("bootstrap: %s", bootstrap.initialise())
     except Exception as e:  # noqa: BLE001  - keep the API up so /api/health can report the problem
         log.error("bootstrap failed: %s - retrying in the background every %ss", scrub(str(e)), bootstrap.RETRY_INTERVAL_SECONDS)
-        bootstrap._state["last_error"] = type(e).__name__
+        with bootstrap._state_lock:
+            bootstrap._state["last_error"] = type(e).__name__
         bootstrap.start_background_retry()
     yield
 
@@ -201,20 +202,48 @@ def health(db: Session = Depends(get_db), user: auth.Principal | None = Depends(
     return JSONResponse(status_code=200 if status_ok else 503, content={"status": "ok" if status_ok else "degraded", "api": "up", "database": database, "components": comps, **notice})
 
 
+def _public_registry_status() -> dict:
+    """Return model registry summary without internal SHA-256 artefact digests for unauthenticated callers."""
+    reg = ms.registry_status()
+    out = dict(reg)
+    for key in ("demand_forecast", "shortage_risk"):
+        section = dict(reg[key])
+        if section.get("artefact") is not None:
+            artefact = dict(section["artefact"])
+            artefact.pop("sha256", None)
+            section["artefact"] = artefact
+        out[key] = section
+    return out
+
+
 @app.get("/api/health/detail", tags=["health"])
 def health_detail(db: Session = Depends(get_db), p: auth.Principal | None = Depends(auth.optional_principal)):
-    """Operational detail for signed-in users and public evaluators: active model and version, last model load, forecast generation time, data coverage, fallbacks, counters."""
-    ok, err = _db_check(db)
+    """Operational detail: public evaluator summary when anonymous; full counters, startup errors, schema version and digests when signed in."""
+    ok, _err = _db_check(db)
     models = _model_component()
+    snap = metrics.snapshot()
+    if p is not None:
+        startup = bootstrap.status_snapshot()
+        startup_out = {
+            "complete": startup["ready"],
+            "attempts": startup["attempts"],
+            "last_error": startup["last_error"],
+            "last_success_at": None if not startup["last_success_at"] else ms._iso(startup["last_success_at"]),
+        }
+        operational = snap
+        reg = ms.registry_status()
+    else:
+        startup_out = {"complete": bootstrap.is_ready(), "attempts": None, "last_error": None, "last_success_at": None}
+        operational = {"counters": {}, "timestamps": {}, "uptime_seconds": snap["uptime_seconds"]}
+        reg = _public_registry_status()
     out = {"environment": config.APP_ENV, "api_version": app.version, "database": {"connected": ok, "schema_version": None},
-           "startup": {"complete": bootstrap.is_ready(), "attempts": bootstrap._state["attempts"], "last_error": bootstrap._state["last_error"],
-                       "last_success_at": None if not bootstrap._state["last_success_at"] else ms._iso(bootstrap._state["last_success_at"])},
-           "models": ms.registry_status(), "model_state": models["_detail"], "operational": metrics.snapshot()}
+           "startup": startup_out, "models": reg, "model_state": models["_detail"], "operational": operational}
     if p is not None and p.can("admin"):
         out["database"]["target"] = config.database_target(config.DATABASE_URL)       # host and database name: administrators only
     if ok:
         try:
-            out["database"]["schema_version"] = migrate.current_version()
+            if p is not None:
+                out["database"]["schema_version"] = migrate.current_version()
             out["data_freshness"] = repo.data_freshness(db)
             out["forecast_meta"] = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in repo.forecast_meta(db).items()}
         except Exception as e:  # noqa: BLE001

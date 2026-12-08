@@ -6,12 +6,12 @@ import { Async, Btn, Card, ErrorBox, GridHalf, KV, Note, PageHeader, Tag } from 
 interface Detail {
   environment: string; api_version: string
   database: { connected: boolean; target?: string; schema_version: string | null }
-  startup: { complete: boolean; attempts: number; last_error: string | null; last_success_at: string | null }
+  startup: { complete: boolean; attempts: number | null; last_error: string | null; last_success_at: string | null }
   models: { mode: string; demand_forecast: { loaded: boolean; error: string | null; loaded_at: string | null; artefact?: { model_id: string; created_utc: string; sha256?: string } | null; promotion?: { status: string } | null }
     shortage_risk: { loaded: boolean; error: string | null; loaded_at: string | null; artefact?: { model_id: string } | null } }
   model_state: { active_model_id: string; fallback_reason: string | null }
   data_freshness?: { history_through: string | null; last_inventory_event_at: string | null; forecasts_generated_at: string | null }
-  operational: { counters: Record<string, number>; timestamps: Record<string, string>; process_started_at: string; uptime_seconds: number }
+  operational: { counters: Record<string, number>; timestamps: Record<string, string>; process_started_at?: string; uptime_seconds: number }
 }
 const when = (s: string | null | undefined) => s ? new Date(s).toLocaleString() : 'not recorded'
 const dur = (n: number) => n >= 3600 ? `${Math.floor(n / 3600)} h ${Math.floor(n % 3600 / 60)} min` : `${Math.floor(n / 60)} min`
@@ -85,7 +85,8 @@ export default function System() {
             {s.model_state.fallback_reason && <Note><span data-testid="sys-fallback">{s.model_state.fallback_reason}</span></Note>}
           </Card>
           <Card title="OPERATIONAL COUNTERS (THIS PROCESS)">
-            {Object.keys(s.operational.counters).length === 0 ? <p className="text-mu">No failures, fallbacks or throttled requests recorded.</p>
+            {!user ? <p className="text-mu">Sign in to view process operational counters.</p>
+              : Object.keys(s.operational.counters).length === 0 ? <p className="text-mu">No failures, fallbacks or throttled requests recorded.</p>
               : <KV rows={Object.entries(s.operational.counters).map(([k, v]) => [k.replace(/_/g, ' '), v])} />}
             <Note>Failures, fallbacks and rejected requests are counted here and written to the structured server log.</Note>
           </Card>

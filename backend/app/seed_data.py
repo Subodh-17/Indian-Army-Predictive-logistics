@@ -7,10 +7,9 @@ points placed on a base map purely so the Leaflet GIS view has something to draw
 from __future__ import annotations
 
 import math
-from datetime import date
 
 from .services import forecasting as F
-from .services.domain import (ND, NF, Location, Position, Route, Snapshot, Supply, Vehicle, clamp, day_date, js_round)
+from .services.domain import (ND, NF, Location, Position, Route, Snapshot, Supply, Vehicle, clamp, js_round)
 from .services.terrain import ELEVATION_LABELS
 
 M32 = 0xFFFFFFFF
@@ -97,7 +96,7 @@ def build_dataset() -> dict:
             stocks[(b, t)] = (js_round(d0 * f7), js_round(4 * f7))
     # depot stock: share of (DEPOT_DAYS_COVER x network daily demand per supply), rounded to 50
     net = {}
-    for (b, t), (stock, safety) in stocks.items():
+    for (b, t), (_stock, _safety) in stocks.items():
         _, fut = F.fit_and_forecast(hist[(b, t)], next(s for (n, _, s) in SUPPLY_ROWS if n == t), W)
         net[t] = net.get(t, 0) + F.mean_first(fut)
     depot_stock = {(d, t): int(js_round(DEPOT_SHARE[d] * DEPOT_DAYS_COVER * net[t] / 50) * 50) for d, _, _ in DEPOTS for t, _, _ in SUPPLY_ROWS}

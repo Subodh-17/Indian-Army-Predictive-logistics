@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -18,6 +19,7 @@ from .common import OptIdQuery
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 _challenger_cache: dict = {}
+_challenger_lock = threading.Lock()
 
 
 @router.get("")
@@ -101,18 +103,23 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
 @router.get("/challenger")
 def challenger(db: Session = Depends(get_db)):
     """Random Forest challenger vs the statistical model on the same hold-out samples (cross-check only)."""
-    if "r" not in _challenger_cache:
-        hist, fit = defaultdict(list), defaultdict(lambda: [0.0] * ND)
-        for l, s, q in db.execute(select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, m.ConsumptionRow.quantity)
-                                  .order_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, m.ConsumptionRow.day_index)):
-            hist[(l, s)].append(q)
-        for l, s, d, v in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.day_index, m.ForecastRow.value)
-                                     .where(m.ForecastRow.kind == "FIT")):
-            fit[(l, s)][d] = v
-        weather = list(db.scalars(select(m.WeatherRow.severity_index).order_by(m.WeatherRow.day_index)))
-        sens = {x.id: float(x.weather_sensitivity) for x in db.scalars(select(m.SupplyRow))}
-        _challenger_cache["r"] = ch.train_and_validate(hist, weather, sens, fit)
-    return {**_challenger_cache["r"], "role": "secondary cross-check trained on this scenario's own short history; it never feeds decisions", "library": "scikit-learn RandomForestRegressor"}
+    cached = _challenger_cache.get("r")
+    if cached is None:
+        with _challenger_lock:
+            cached = _challenger_cache.get("r")
+            if cached is None:
+                hist, fit = defaultdict(list), defaultdict(lambda: [0.0] * ND)
+                for l, s, q in db.execute(select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, m.ConsumptionRow.quantity)
+                                          .order_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, m.ConsumptionRow.day_index)):
+                    hist[(l, s)].append(q)
+                for l, s, d, v in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.day_index, m.ForecastRow.value)
+                                             .where(m.ForecastRow.kind == "FIT")):
+                    fit[(l, s)][d] = v
+                weather = list(db.scalars(select(m.WeatherRow.severity_index).order_by(m.WeatherRow.day_index)))
+                sens = {x.id: float(x.weather_sensitivity) for x in db.scalars(select(m.SupplyRow))}
+                cached = ch.train_and_validate(hist, weather, sens, fit)
+                _challenger_cache["r"] = cached
+    return {**cached, "role": "secondary cross-check trained on this scenario's own short history; it never feeds decisions", "library": "scikit-learn RandomForestRegressor"}
 
 
 @router.post("/recompute")
@@ -120,7 +127,8 @@ def recompute(request: Request, p: auth.Principal = Depends(auth.admin), db: Ses
     """Recompute stored forecasts from consumption history and refresh the baseline alert/priority/allocation tables (administrator only)."""
     ms.reset_cache()          # also lets a repaired model artefact be picked up without restarting the service
     n = repo.ensure_forecasts(db, force=True)
-    _challenger_cache.clear()
+    with _challenger_lock:
+        _challenger_cache.clear()
     repo.persist_baseline(db)
     auth.audit(p.username, "forecast_recompute", "success", ip=auth.get_client_ip(request), detail={"rows": n})
     return {"forecast_rows": n}

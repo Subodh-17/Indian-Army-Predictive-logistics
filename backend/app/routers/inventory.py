@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import repository as repo
-from ..schemas import AlertOut, InventoryOut
+from ..schemas import InventoryOut
 from ..serializers import alert_dict, item_dict
 from ..services import inventory as inv_svc, model_service as ms
 from .common import Ctx, IdQuery, OptIdQuery

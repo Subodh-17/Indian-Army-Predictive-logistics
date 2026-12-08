@@ -1,7 +1,6 @@
 """Explainable risk ('Why at risk') and what-if explanations."""
 from __future__ import annotations
 
-from . import routing as rt
 from . import terrain as T
 from .recommendation import fx
 
