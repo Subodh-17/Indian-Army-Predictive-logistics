@@ -33,9 +33,23 @@ function along(coords: [number, number][], frac: number) {
   }
   return { pos: coords[0], angle: 0 }
 }
-const arrowIcon = (color: string, angle: number, big: boolean) => L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
-  html: `<div class="route-arrow" style="color:${color};transform:rotate(${angle}deg);font-size:${big ? 20 : 13}px">&#9654;</div>` })
-const labelIcon = (text: string, color: string) => L.divIcon({ className: '', iconSize: [150, 16], iconAnchor: [75, 8], html: `<div class="route-label" style="color:${color};display:inline-block">${text}</div>` })
+const arrowIcon = (color: string, angle: number, big: boolean) => {
+  const el = document.createElement('div')
+  el.className = 'route-arrow'
+  el.style.color = color
+  el.style.transform = `rotate(${angle}deg)`
+  el.style.fontSize = `${big ? 20 : 13}px`
+  el.textContent = '▶'
+  return L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: el })
+}
+const labelIcon = (text: string, color: string) => {
+  const el = document.createElement('div')
+  el.className = 'route-label'
+  el.style.color = color
+  el.style.display = 'inline-block'
+  el.textContent = text
+  return L.divIcon({ className: '', iconSize: [150, 16], iconAnchor: [75, 8], html: el })
+}
 const ELEV_COLOR = ['#27413a', '#3d5a3f', '#6b6a3a', '#8a5a3a']
 
 function Fit({ locs }: { locs: Loc[] }) {

@@ -65,13 +65,22 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     csp, console_err = [], []
     pg.on('console', lambda m: (csp.append(m.text) if 'Content Security Policy' in m.text else console_err.append(m.text)) if m.type == 'error' and 'openstreetmap' not in (m.location.get('url', '') + m.text) else None)
-    pg.goto(URL); pg.wait_for_selector('[data-testid=login-form]', timeout=20000)
+    pg.goto(URL); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=20000)
     body = pg.inner_text('body')
-    check('Signed out', 'login form is shown and no operational data is rendered', 'SIGN IN' in body and 'CRITICAL' not in body and 'Command Dashboard' not in body)
-    r = pg.evaluate("fetch('/api/dashboard').then(r => r.status)")
-    check('Signed out', 'API refuses unauthenticated data requests from the page', r == 401, r)
-    check('Signed out', 'sign-in button disabled until both fields are filled', pg.locator('button[type=submit]').is_disabled())
-    pg.fill('#lu', names['viewer']); pg.fill('#lp', 'definitely-wrong-password'); pg.click('button[type=submit]')
+    check('Signed out', 'public evaluator mode is shown with sign-in entry point', 'EVALUATOR MODE' in body and 'READ ONLY' in body and 'Command Dashboard' in body)
+    dash_status = pg.evaluate("fetch('/api/dashboard').then(r => r.status)")
+    check('Signed out', 'evaluator read endpoint allows anonymous GET', dash_status == 200, dash_status)
+    prot = pg.evaluate("""async () => {
+        const out = {};
+        for (const [m, p] of [['GET', '/api/auth/me'], ['GET', '/api/users'], ['POST', '/api/simulation/run'], ['POST', '/api/iot/reset']]) {
+            out[p] = (await fetch(p, {method: m, headers: {'Content-Type': 'application/json'}})).status;
+        }
+        return out;
+    }""")
+    check('Signed out', 'API refuses unauthenticated protected/mutation requests', all(v == 401 for v in prot.values()), prot)
+    pg.click('[data-testid=sign-in-btn]'); pg.wait_for_selector('[data-testid=login-form]', timeout=10000)
+    check('Signed out', 'sign-in button disabled until both fields are filled', pg.locator('[data-testid=login-form] button[type=submit]').is_disabled())
+    pg.fill('#lu', names['viewer']); pg.fill('#lp', 'definitely-wrong-password'); pg.click('[data-testid=login-form] button[type=submit]')
     pg.wait_for_selector('[data-testid=login-error]')
     check('Signed out', 'wrong password gives a generic error and no session', 'Invalid user name or password' in pg.inner_text('[data-testid=login-error]') and pg.locator('[data-testid=user-name]').count() == 0)
     check('Signed out', 'password field masks input and has autocomplete hint', pg.get_attribute('#lp', 'type') == 'password' and pg.get_attribute('#lp', 'autocomplete') == 'current-password')
@@ -144,11 +153,11 @@ with sync_playwright() as p:
     pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
     check('Keyboard', 'Enter activates the focused navigation item', pg.locator('nav button[aria-current=page]').count() == 1)
     # sign out
-    pg.click('button:has-text("SIGN OUT")'); pg.wait_for_selector('[data-testid=login-form]')
-    after = pg.evaluate("fetch('/api/dashboard').then(r => r.status)")
-    check('Session', 'after sign-out the login form returns and the API refuses the old cookie', after == 401, after)
-    pg.reload(); pg.wait_for_selector('[data-testid=login-form]')
-    check('Session', 'reload after sign-out stays signed out', True)
+    pg.click('button:has-text("SIGN OUT")'); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=15000)
+    after = pg.evaluate("fetch('/api/auth/me').then(r => r.status)")
+    check('Session', 'after sign-out evaluator mode returns and the API refuses the old cookie', after == 401, after)
+    pg.reload(); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=15000)
+    check('Session', 'reload after sign-out stays signed out', pg.locator('[data-testid=user-name]').count() == 0)
     ctx.close()
 
     # ------------------------------------------------------------------ operator
@@ -195,12 +204,16 @@ with sync_playwright() as p:
     vctx = browser.new_context(); vpg = vctx.new_page(); sign_in(vpg, names['viewer'])
     vrow = pg.locator('tr', has=pg.locator(f'td:has-text("{names["viewer"]}")')).first
     vrow.locator('button:has-text("DEACTIVATE")').click(); pg.wait_for_selector(f'text={names["viewer"]} deactivated')
-    try:                                         # the next request the viewer makes is refused (401) and the app returns to the login form
-        vpg.locator('nav').get_by_role('button', name='Inventory', exact=True).click(timeout=4000)
-    except Exception:
-        pass                                     # the page may already have noticed and replaced the shell
-    vpg.wait_for_selector('[data-testid=login-form]', timeout=20000)
-    check('Session', 'deactivating a user ends their open session; they see a notice at the login form', 'session has ended' in vpg.inner_text('body').lower())
+    # protected action from the deactivated viewer triggers 401 -> clears session -> shows notice in sign-in modal
+    vpg.locator('nav').get_by_role('button', name='Model Evaluation', exact=True).click()
+    vpg.wait_for_selector('[data-testid=shortage-form]', timeout=15000)
+    v_areas = vpg.locator('[data-testid=shortage-form] textarea')
+    for i in range(5):
+        v_areas.nth(i).fill(' '.join(['100'] * 30))
+    vpg.click('button:has-text("SCORE RECORD")')
+    vpg.wait_for_selector('[data-testid=evaluator-box]', timeout=20000)
+    vpg.click('[data-testid=sign-in-btn]'); vpg.wait_for_selector('[data-testid=login-form]', timeout=10000)
+    check('Session', 'deactivating a user ends their open session; they see a notice at the login form', 'session has ended' in vpg.inner_text('[data-testid=login-form]').lower())
     vctx.close()
     # axe accessibility on key pages (admin context, so every page type is covered)
     if AXE and os.path.exists(AXE):

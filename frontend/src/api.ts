@@ -62,7 +62,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   const [loading, setLoading] = useState(path !== null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    if (path === null) return
+    if (path === null) { setLoading(false); return }
     let alive = true
     setLoading(true)
     get<T>(path).then(d => { if (alive) { setData(d); setError(null) } })
@@ -72,4 +72,20 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   }, [path, refreshKey, tick])
   const reload = useCallback(() => setTick(t => t + 1), [])
   return { data, error, loading, reload }
+}
+
+export const DEFAULT_LOCS = ['Base_01', 'Base_02', 'Base_03', 'Base_04', 'Base_05']
+export const DEFAULT_SUPS = ['Food', 'Fuel', 'Water', 'Medical', 'Maintenance', 'Engineering', 'Clothing', 'Comms', 'Spares', 'Shelter']
+
+/** Dynamic forward-location and supply filter options from the API with safe initial defaults. */
+export function useCatalog(refreshKey = 0): { locs: string[]; sups: string[] } {
+  const locsApi = useApi<{ id: string; kind: string }[]>('/api/locations', refreshKey)
+  const invApi = useApi<{ supply: string }[]>('/api/inventory', refreshKey)
+  const locs = locsApi.data?.length
+    ? locsApi.data.filter(l => l.kind === 'FORWARD').map(l => l.id)
+    : DEFAULT_LOCS
+  const sups = invApi.data?.length
+    ? Array.from(new Set(invApi.data.map(i => i.supply)))
+    : DEFAULT_SUPS
+  return { locs, sups }
 }

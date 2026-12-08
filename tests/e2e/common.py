@@ -27,6 +27,10 @@ def login(pg, user=None, password=None):
     if not user or not password:
         raise SystemExit('Set E2E_USER and E2E_PASSWORD (an existing account) to run the browser tests.')
     pg.goto(URL)
+    if pg.locator('[data-testid=login-form]').count() == 0:
+        btn = pg.locator('[data-testid=sign-in-btn]')
+        btn.wait_for(state='visible', timeout=20000)
+        btn.click()
     pg.wait_for_selector('[data-testid=login-form]', timeout=20000)
     pg.fill('#lu', user); pg.fill('#lp', password); pg.click('button[type=submit]')
     pg.wait_for_selector('[data-testid=user-name]', timeout=20000)

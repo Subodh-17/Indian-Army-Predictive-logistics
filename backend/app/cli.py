@@ -89,4 +89,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as e:  # noqa: BLE001 - print a clean message instead of a traceback for operational errors
         print(f"error: {e}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

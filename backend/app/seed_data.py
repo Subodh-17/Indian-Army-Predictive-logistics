@@ -87,7 +87,7 @@ def build_dataset() -> dict:
     hist, stocks = {}, {}
     for b, _, _, f, pen in BASES:
         for t, base, s in SUPPLY_ROWS:
-            ad = lambda d: 1 + s * .6 * W[d]
+            ad = lambda d, sens=s: 1 + sens * .6 * W[d]
             x = [js_round(base * f * (1 + .0015 * d) * ad(d) * F.weekly_season(d) * (1 + (rnd() - .5) * .14)) for d in range(ND)]
             hist[(b, t)] = x
             d0 = 2.8 if (b == "Base_04" and t == "Medical") else max(1.5, 3 + 10 * rnd() - pen)

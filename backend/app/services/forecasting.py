@@ -57,8 +57,8 @@ def backtest(actual: list, fit: list, window: int = 60) -> Backtest:
     n = len(a)
     if n == 0:
         return Backtest(0.0, 0.0, 0.0, 100.0)
-    err = [x - y for x, y in zip(a, f)]
-    pos = [(e, x) for e, x in zip(err, a) if x > 0]
+    err = [x - y for x, y in zip(a, f, strict=True)]
+    pos = [(e, x) for e, x in zip(err, a, strict=True) if x > 0]
     mape = (sum(abs(e) / x for e, x in pos) / len(pos) * 100) if pos else 0.0
     rmse = math.sqrt(sum(e * e for e in err) / n)
     mu = sum(a) / n

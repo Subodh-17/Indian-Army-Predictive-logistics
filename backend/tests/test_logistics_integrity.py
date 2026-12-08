@@ -194,7 +194,7 @@ def test_event_ledger_is_a_consistent_chain_and_matches_current_stock(operator_c
     with SessionLocal() as db:
         rows = list(db.scalars(select(m.IotEventRow).where(m.IotEventRow.location_id == "Base_04", m.IotEventRow.supply_id == "Medical").order_by(m.IotEventRow.id)))
     assert len(rows) == len(seq) and float(rows[0].stock_before) == s0
-    for prev, cur in zip(rows, rows[1:]):
+    for prev, cur in zip(rows, rows[1:], strict=False):
         assert float(cur.stock_before) == float(prev.stock_after)                 # no gap, no overlap in the ledger
     assert float(rows[-1].stock_after) == _stock() == 76
     client.post("/api/iot/reset")
@@ -224,8 +224,8 @@ def test_saved_scenarios_can_be_compared_fairly(operator_client, client):
     by = {m["metric"]: m for m in c["metrics"]}
     assert by["critical_items"]["b"] >= by["critical_items"]["a"] and by["critical_items"]["better"] in ("a", "same")      # the harsher scenario is never "better"
     assert by["transport_capacity"]["b"] < by["transport_capacity"]["a"] and by["transport_capacity"]["better"] == "a"
-    for m in c["metrics"]:
-        assert m["delta"] == round(m["b"] - m["a"], 3)
+    for metric in c["metrics"]:
+        assert metric["delta"] == round(metric["b"] - metric["a"], 3)
     from tests.test_terminology import audit
     assert not audit.find(client.get(f"/api/simulation/compare?a={r1}&b={r2}").text, code=False)
     assert client.get(f"/api/simulation/compare?a={r1}&b={r1}").json()["metrics"][0]["delta"] == 0

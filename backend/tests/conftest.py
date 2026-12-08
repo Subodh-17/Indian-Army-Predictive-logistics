@@ -25,7 +25,6 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app import config, seed_data
-from app.services.domain import Params
 
 SAFE_DB_NAME = re.compile(r"(^|[_-])(test|ci|scratch)([_-]|$)", re.I)
 TEST_PASSWORD = "Test-Passw0rd-" + secrets.token_hex(4)
