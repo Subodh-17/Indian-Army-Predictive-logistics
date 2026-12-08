@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const cacheDir = path.resolve(__dirname, '../node_modules/.cache/unit-tests')
+fs.mkdirSync(cacheDir, { recursive: true })
+fs.writeFileSync(path.join(cacheDir, 'package.json'), JSON.stringify({ type: 'commonjs' }))
+
+const require = createRequire(import.meta.url)
+const { fx, dd, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
+const { legsText, corridorText, mainRoute, buildActions, tone, criticalityLabel } = require(path.join(cacheDir, 'recommend.js'))
+
+test('format helpers format numbers, dates, and thresholds accurately', () => {
+  assert.equal(fx(null), '—')
+  assert.equal(fx(undefined), '—')
+  assert.equal(fx(Number.NaN), '—')
+  assert.equal(fx(1234.5, 1), '1,234.5')
+  assert.equal(dd('2026-06-19'), '19 Jun')
+  assert.equal(statusColor('CRITICAL'), '#e5534b')
+  assert.equal(statusColor('WARNING'), '#e0b83a')
+  assert.equal(statusColor('NORMAL'), '#3fbf7f')
+  assert.equal(riskLevel(0.1), 'LOW')
+  assert.equal(riskLevel(0.35), 'MODERATE')
+  assert.equal(riskLevel(0.75), 'HIGH')
+  assert.equal(riskColor(0.2), '#3fbf7f')
+  assert.equal(weatherLabel(0), 'Normal')
+  assert.equal(weatherLabel(0.25), 'Elevated')
+  assert.equal(weatherLabel(0.75), 'Heavy')
+  assert.equal(weatherLabel(1), 'Severe')
+  assert.equal(roadLabel(0), 'Good')
+  assert.equal(roadLabel(0.4), 'Fair')
+  assert.equal(roadLabel(0.8), 'Poor')
+})
+
+test('recommend helpers group multi-depot legs and build priority actions', () => {
+  const legs = [
+    { vehicle: 'V001', route: 'R03', depot: 'Depot_A', quantity: 4000 },
+    { vehicle: 'V002', route: 'R03', depot: 'Depot_A', quantity: 5000 },
+    { vehicle: 'V005', route: 'R08', depot: 'Depot_B', quantity: 4850 },
+  ]
+  assert.equal(legsText(legs), 'Depot_A via R03 (V001 + V002: 9,000 units) and Depot_B via R08 (V005: 4,850 units)')
+  assert.equal(corridorText(legs, 'Base_04'), 'Depot_A → Base_04 via R03 and Depot_B → Base_04 via R08')
+  assert.equal(mainRoute(legs), 'R03')
+
+  const prio = [
+    { rank: 1, location: 'Base_04', supply: 'Medical', status: 'CRITICAL', score: 92, components: {}, days_cover: 1.5, stockout_date: '2026-06-21', replenish_qty: 13850, best_route: 'R03', route_feasible: true },
+    { rank: 2, location: 'Base_03', supply: 'Fuel', status: 'WARNING', score: 65, components: {}, days_cover: 3.5, stockout_date: '2026-06-23', replenish_qty: 2000, best_route: null, route_feasible: false },
+  ]
+  const alloc = {
+    label: 'Test', total_need: 15850, fleet_capacity: 20000, allocated: 13850, unmet: 2000, capacity_left: 6150, unmet_by_reason: {},
+    rows: [
+      { rank: 1, location: 'Base_04', supply: 'Medical', score: 92, safety_deficit: 500, lead_days: 1.2, need: 13850, allocated: 13850, unmet: 0, status: 'FULL', unmet_reason: '', legs },
+      { rank: 2, location: 'Base_03', supply: 'Fuel', score: 65, safety_deficit: 200, lead_days: 1.8, need: 2000, allocated: 0, unmet: 2000, status: 'NOT SERVED', unmet_reason: 'NO FEASIBLE ROUTE', legs: [] },
+    ],
+    depot_stock_used: [], notes: [],
+  }
+  const routes = [{ id: 'R03', depot: 'Depot_A', destination: 'Base_04', distance_km: 134, road_condition: 0.45, road_label: 'Fair', nominal_speed_kmh: 38, effective_speed_kmh: 25, eta_h: 5.3, delay_h: 1.8, weather_risk: 0.2, weather_level: 'LOW', risk: 0.4, risk_level: 'MODERATE', vehicle_capacity: 13500, feasible: true, blocked_reason: '', terrain: { type: 'Mountain pass', difficulty: 0.6, elevation_band: 2, elevation_label: 'High', risk: 0.62 }, coordinates: [] }]
+
+  const actions = buildActions(prio, alloc, routes, 2)
+  assert.equal(actions.length, 2)
+  assert.equal(actions[0].route?.id, 'R03')
+  assert.match(actions[0].headline, /^Dispatch 13,850 units of Medical to Base_04:/)
+  assert.match(actions[1].headline, /^No dispatch possible for Fuel at Base_03 \(no feasible route\)/)
+  assert.equal(tone('CRITICAL'), 'cr')
+  assert.equal(tone('WARNING'), 'wr')
+  assert.equal(tone('NORMAL'), 'ok')
+  assert.equal(criticalityLabel(0.95), 'Mission-critical')
+  assert.equal(criticalityLabel(0.75), 'High')
+  assert.equal(criticalityLabel(0.55), 'Medium')
+  assert.equal(criticalityLabel(0.2), 'Lower')
+})

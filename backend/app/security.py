@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 import threading
@@ -189,15 +190,48 @@ class SlidingWindowLimiter:
                 self._hits.pop(key, None)
 
 
-def client_ip(peer: str | None, forwarded_for: str | None, trusted_hops: int) -> str:
-    """The client address. X-Forwarded-For is honoured only for the configured number of trusted proxy hops, counted from the right
-    (the left part of the header is attacker-controlled)."""
-    if trusted_hops <= 0 or not forwarded_for:
+_FORWARDED_FOR_RE = re.compile(r'for=(?:"([^"]+)"|([^;,\s]+))', re.I)
+
+
+def _parse_ip(candidate: str) -> str | None:
+    """Validate and normalise an IPv4/IPv6 address token (stripping optional port/brackets); return None if invalid."""
+    s = candidate.strip()
+    if not s:
+        return None
+    if s.startswith("["):
+        end = s.find("]")
+        if end == -1:
+            return None
+        s = s[1:end]
+    elif s.count(":") == 1 and "." in s:
+        s = s.split(":", 1)[0]
+    try:
+        return str(ipaddress.ip_address(s))
+    except ValueError:
+        return None
+
+
+def _forwarded_ips(header: str) -> list[str]:
+    out = []
+    for seg in header.split(","):
+        m = _FORWARDED_FOR_RE.search(seg)
+        if m:
+            val = (m.group(1) or m.group(2) or "").strip()
+            if val:
+                out.append(val)
+    return out
+
+
+def client_ip(peer: str | None, forwarded_for: str | None, trusted_hops: int, *, forwarded: str | None = None) -> str:
+    """The client address. X-Forwarded-For (or RFC 7239 Forwarded when XFF is absent) is honoured only for the configured
+    number of trusted proxy hops, counted from the right (the left part of the header is attacker-controlled)."""
+    if trusted_hops <= 0:
         return peer or "unknown"
-    parts = [p.strip() for p in forwarded_for.split(",") if p.strip()]
+    parts = [p.strip() for p in forwarded_for.split(",") if p.strip()] if forwarded_for else (_forwarded_ips(forwarded) if forwarded else [])
     if len(parts) < trusted_hops:
         return peer or "unknown"
-    return parts[-trusted_hops]
+    parsed = _parse_ip(parts[-trusted_hops])
+    return parsed if parsed is not None else (peer or "unknown")
 
 
 SENSITIVE_KEYS = re.compile(r"(pass(word)?|secret|token|authorization|cookie|api[-_]?key|csrf)", re.I)

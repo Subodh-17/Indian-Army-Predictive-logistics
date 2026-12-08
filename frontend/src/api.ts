@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Scenario } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
+const REQUEST_TIMEOUT_MS = 25_000
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }
@@ -17,11 +18,25 @@ const PUBLIC = ['/api/auth/login', '/api/auth/session', '/api/health']
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = window.setTimeout(() => { timedOut = true; controller.abort() }, REQUEST_TIMEOUT_MS)
+  const extSignal = init?.signal
+  const onExtAbort = () => controller.abort()
+  if (extSignal) {
+    if (extSignal.aborted) controller.abort()
+    else extSignal.addEventListener('abort', onExtAbort, { once: true })
+  }
   try {
     const unsafe = init?.method !== undefined && init.method !== 'GET'
-    res = await fetch(BASE + path, { ...init, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(unsafe && csrf ? { 'X-CSRF-Token': csrf } : {}), ...(init?.headers ?? {}) } })
+    res = await fetch(BASE + path, { ...init, signal: controller.signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(unsafe && csrf ? { 'X-CSRF-Token': csrf } : {}), ...(init?.headers ?? {}) } })
   } catch {
+    if (extSignal?.aborted && !timedOut) throw new ApiError(0, 'ABORTED', 'Request cancelled.')
+    if (timedOut) throw new ApiError(0, 'BACKEND_TIMEOUT', 'Backend service did not respond in time (cold start or network interruption) — retry shortly.')
     throw new ApiError(0, 'BACKEND_UNREACHABLE', 'The service is unreachable. Check your connection or contact the administrator.')
+  } finally {
+    window.clearTimeout(timer)
+    extSignal?.removeEventListener('abort', onExtAbort)
   }
   if (!res.ok) {
     let code = 'HTTP_' + res.status, msg = res.statusText
@@ -41,7 +56,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
-export const get = <T,>(path: string) => request<T>(path)
+export const get = <T,>(path: string, signal?: AbortSignal) => request<T>(path, signal ? { signal } : undefined)
 export const post = <T,>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 export const patch = <T,>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 
@@ -63,12 +78,17 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   const [tick, setTick] = useState(0)
   useEffect(() => {
     if (path === null) { setLoading(false); return }
+    const controller = new AbortController()
     let alive = true
     setLoading(true)
-    get<T>(path).then(d => { if (alive) { setData(d); setError(null) } })
-      .catch(e => { if (alive) setError(e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e))) })
+    get<T>(path, controller.signal)
+      .then(d => { if (alive) { setData(d); setError(null) } })
+      .catch(e => {
+        if (!alive || (e instanceof ApiError && e.code === 'ABORTED')) return
+        setError(e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)))
+      })
       .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false }
+    return () => { alive = false; controller.abort() }
   }, [path, refreshKey, tick])
   const reload = useCallback(() => setTick(t => t + 1), [])
   return { data, error, loading, reload }

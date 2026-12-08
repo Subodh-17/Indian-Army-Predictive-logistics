@@ -48,6 +48,9 @@ jobs:
       - name: Run TypeScript Check
         working-directory: frontend
         run: npm run typecheck
+      - name: Run Frontend Unit Tests
+        working-directory: frontend
+        run: npm test
 
   frontend-build:
     name: Frontend Production Build
@@ -66,6 +69,9 @@ jobs:
       - name: Run Production Build
         working-directory: frontend
         run: npm run build
+      - name: Run Production Dependency Audit
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
       - name: Set up Python (Terminology Dist Audit)
         uses: actions/setup-python@v5
         with:

@@ -4,7 +4,8 @@
 # Audit notes (see docs/DEPLOYMENT.md section 5): the database URL from Render is accepted as-is (postgres:// and postgresql:// are normalised to the psycopg 3
 # driver); Render gives ONE database user (the owner), so the API runs as that owner unless you add the optional data-only role by hand;
 # per-client rate limits need TRUSTED_PROXY_CIDR on `web` set to Render's proxy range (unknown here, so it is left to you); the PostGIS extension must be
-# creatable by the database user (not verified).
+# creatable by the database user (not verified). If a separate Vercel proxy fronts a public Render API instead of this Blueprint, set TRUSTED_PROXY_HOPS=2
+# (Vercel edge + Render LB), apply migration 0005 out-of-band as DB owner, switch DATABASE_URL to plsd_app, and set AUTO_MIGRATE=0.
 # Keeping UI and API behind ONE public origin is required: the session cookie is SameSite=Strict.
 databases:
   - name: logistics-db
