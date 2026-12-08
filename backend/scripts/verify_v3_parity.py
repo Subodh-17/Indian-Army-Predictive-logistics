@@ -52,8 +52,8 @@ for s in live["scenarios"]:
     p = s["p"]; r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
     head = (r.n_critical, r.n_warning, r.shortage_locations, r.short_total, r.capacity, r.need, r.deficit, r.risk_index) == \
            (s["crit"], s["warn"], s["sloc"], s["short"], s["cap"], s["need"], s["deficit"], s["risk"])
-    items = all(abs(i.days - x[2]) < 1e-9 and ST[i.status] == x[3] and i.qty == x[4] and i.short == x[5] for i, x in zip(r.items, s["items"]))
-    routes = all(abs(e.eta - x[1]) < 1e-9 and abs(e.risk - x[2]) < 1e-9 and abs(e.speed - x[3]) < 1e-9 and abs(e.terrain_risk - x[4]) < 1e-9 for e, x in zip(r.routes, s["rts"]))
+    items = all(abs(i.days - x[2]) < 1e-9 and ST[i.status] == x[3] and i.qty == x[4] and i.short == x[5] for i, x in zip(r.items, s["items"], strict=True))
+    routes = all(abs(e.eta - x[1]) < 1e-9 and abs(e.risk - x[2]) < 1e-9 and abs(e.speed - x[3]) < 1e-9 and abs(e.terrain_risk - x[4]) < 1e-9 for e, x in zip(r.routes, s["rts"], strict=True))
     locs = [[l.id, ST[l.status]] for l in r.locs] == s["locs"]
     check(f"scenario {p}: headline metrics / 50 items / 8 routes (ETA, risk, speed, terrain) / location status", head and items and routes and locs and abs(r.avg_days - s["avgDays"]) < 1e-9)
 print("\nV3 PARITY:", "PASS" if not fails else "FAIL " + str(fails)); sys.exit(1 if fails else 0)

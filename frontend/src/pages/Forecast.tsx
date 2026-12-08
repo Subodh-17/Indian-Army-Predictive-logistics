@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { usePalette } from '../theme'
-import { useApi, qs } from '../api'
+import { useApi, useCatalog, qs } from '../api'
 import { Async, Btn, CONFIDENCE_NOTE, Card, ConfidenceIndex, InfoTip, KV, Kpi, KpiGrid, PageHeader, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
 import { fx } from '../format'
@@ -19,12 +19,11 @@ interface Fc {
   methodology: Record<string, any>
 }
 
-const LOCS = ['Base_01', 'Base_02', 'Base_03', 'Base_04', 'Base_05']
-const SUPS = ['Food', 'Fuel', 'Water', 'Medical', 'Maintenance', 'Engineering', 'Clothing', 'Comms', 'Spares', 'Shelter']
 const when = (iso: string | null) => iso ? new Date(iso).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'unknown'
 
 export default function Forecast() {
   const pal = usePalette()
+  const { locs: LOCS, sups: SUPS } = useCatalog()
   const [loc, setLoc] = useState(''); const [sup, setSup] = useState(''); const [hz, setHz] = useState(14)
   const fc = useApi<Fc>('/api/forecast' + qs({ location: loc, supply: sup, horizon: hz }))
   const models = useApi<ModelsStatus>('/api/ml/models')

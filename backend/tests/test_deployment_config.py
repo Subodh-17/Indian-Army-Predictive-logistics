@@ -180,7 +180,6 @@ def test_compose_hardens_containers_and_defaults_to_production(compose):
 
 
 def test_compose_config_variables_are_all_known_to_the_application(compose):
-    from app import config
     src = text("backend/app/config.py")
     known = set(re.findall(r'"([A-Z][A-Z0-9_]{3,})"', src)) | {"ML_FORECAST_SHA256", "ML_SHORTAGE_SHA256"}     # the pins are built with an f-string
     for k in compose["services"]["backend"]["environment"]:
@@ -235,6 +234,28 @@ def test_nginx_template_security_headers_and_csp(tmp_path):
         assert h in t
     assert "server_tokens off" in t and "client_max_body_size" in t and "limit_req" in t
     assert "X-Forwarded-For $remote_addr" in text("frontend/proxy_common.conf")           # client-supplied header is overwritten, not appended
+
+
+def test_vercel_configs_match_and_enforce_nginx_security_headers(tmp_path):
+    import json
+    root_cfg = json.loads(text("vercel.json"))
+    fe_cfg = json.loads(text("frontend/vercel.json"))
+    assert root_cfg["rewrites"] == fe_cfg["rewrites"]
+    assert root_cfg["headers"] == fe_cfg["headers"]
+
+    nginx_txt = render_nginx(tmp_path)
+    nginx_csp = re.search(r'Content-Security-Policy "([^"]+)"', nginx_txt).group(1)
+    nginx_perm = re.search(r'Permissions-Policy "([^"]+)"', nginx_txt).group(1)
+    nginx_coop = re.search(r'Cross-Origin-Opener-Policy "([^"]+)"', nginx_txt).group(1)
+
+    catchall = next(rule["headers"] for rule in root_cfg["headers"] if rule["source"] == "/(.*)")
+    hdrs = {h["key"]: h["value"] for h in catchall}
+    assert hdrs["X-Content-Type-Options"] == "nosniff"
+    assert hdrs["X-Frame-Options"] == "DENY"
+    assert hdrs["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert hdrs["Permissions-Policy"] == nginx_perm
+    assert hdrs["Cross-Origin-Opener-Policy"] == nginx_coop
+    assert hdrs["Content-Security-Policy"] == nginx_csp
 
 
 @pytest.mark.skipif(shutil.which("nginx") is None, reason="nginx not installed")

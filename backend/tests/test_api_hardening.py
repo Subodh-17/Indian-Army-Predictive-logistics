@@ -3,9 +3,9 @@ import json
 import logging
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 
-from app import auth, bootstrap, config, models as m, repository as repo
+from app import bootstrap, config, models as m, repository as repo
 from app import main as app_main
 from app.database import SessionLocal
 from app.security import SlidingWindowLimiter

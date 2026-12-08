@@ -55,7 +55,6 @@ def load_snapshot(db: Session) -> Snapshot:
     hist7 = {(l, s): float(a) for l, s, a in db.execute(
         select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, func.avg(m.ConsumptionRow.quantity))
         .where(m.ConsumptionRow.day_index >= ND - 7).group_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id))}
-    kinds = {l.id: l.kind for l in locs}
     inv = {(r.location_id, r.supply_id): r for r in db.scalars(select(m.InventoryRow))}
     positions, depot_stock = [], {}
     for l in locs:
@@ -220,7 +219,7 @@ def _ml_preview(db: Session, location: str | None, supply: str | None, horizon: 
         pf = [F.weather_adj(sens[sp], weather[d]) for d in range(n)] if adapter == "weather" else None
         ff = [F.weather_adj(sens[sp], weather[n + k]) for k in range(horizon)] if adapter == "weather" else None
         out = f.predict(h, horizon, past_factors=pf, future_factors=ff)
-        tot = [a + float(b) for a, b in zip(tot, out.values)]
+        tot = [a + float(b) for a, b in zip(tot, out.values, strict=True)]
     return {"model_id": f.model_id, "values": tot, "active": res.model_id == f.model_id}
 
 

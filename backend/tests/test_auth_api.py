@@ -280,6 +280,5 @@ def test_audit_log_never_contains_secrets(client):
 
 
 def test_bootstrap_admin_is_created_only_when_no_users_exist(prepared_db, monkeypatch):
-    from app import config as cfg
     with SessionLocal() as db:
         assert auth.ensure_bootstrap_admin(db) == "users-exist"            # the test users exist: nothing is created, nothing is overwritten

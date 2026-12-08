@@ -34,16 +34,16 @@ def run(snap, p: Params, base_params: Params = Params()) -> dict:
     if p.vehicles < 1:
         why.append(f"Fleet availability {round(p.vehicles * 100)}% reduces capacity to {fx(A.capacity)} units against a need of {fx(A.need)}, leaving a {fx(A.deficit)} unit deficit.")
     if p.weather or p.road:
-        k = max(((a, a.eta - b.eta) for a, b in zip(A.routes, B.routes)), key=lambda x: x[1])
+        k = max(((a, a.eta - b.eta) for a, b in zip(A.routes, B.routes, strict=True)), key=lambda x: x[1])
         why.append(f"Terrain amplifies these effects: {k[0].id} ({k[0].route.terrain_type}, terrain risk {round(k[0].terrain_risk * 100)}/100) slows most, +{k[1]:.1f} h ETA.")
     if aa.unmet > ab.unmet:
         reasons = sorted({r.unmet_reason for r in aa.rows if r.unmet})
         why.append(f"Unmet quantity after allocation rises from {fx(ab.unmet)} to {fx(aa.unmet)} units (binding constraint: {', '.join(reasons).lower() or 'n/a'}).")
-    changed = [l.id for l, b in zip(A.locs, B.locs) if l.status != b.status]
+    changed = [l.id for l, b in zip(A.locs, B.locs, strict=True) if l.status != b.status]
     why.append(f"Status escalated at: {', '.join(changed)}." if changed else "No location changed status; margins narrowed only.")
     return {
         "params": p.as_dict(), "before": metrics(B, ab), "after": metrics(A, aa),
-        "locations": [{"id": b.id, "before": b.status, "after": a.status, "days_before": round(b.min_days, 2), "days_after": round(a.min_days, 2)} for b, a in zip(B.locs, A.locs)],
-        "routes": [{"id": b.id, "eta_before": round(b.eta, 2), "eta_after": round(a.eta, 2), "risk_before": round(b.risk * 100), "risk_after": round(a.risk * 100)} for b, a in zip(B.routes, A.routes)],
+        "locations": [{"id": b.id, "before": b.status, "after": a.status, "days_before": round(b.min_days, 2), "days_after": round(a.min_days, 2)} for b, a in zip(B.locs, A.locs, strict=True)],
+        "routes": [{"id": b.id, "eta_before": round(b.eta, 2), "eta_after": round(a.eta, 2), "risk_before": round(b.risk * 100), "risk_after": round(a.risk * 100)} for b, a in zip(B.routes, A.routes, strict=True)],
         "explanation": why,
     }

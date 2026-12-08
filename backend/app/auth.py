@@ -189,7 +189,7 @@ def _policy(password: str, username: str) -> None:
     try:
         sec.validate_new_password(password, username)
     except sec.PasswordPolicyError as e:
-        raise HTTPException(422, detail={"code": "WEAK_PASSWORD", "detail": str(e)})
+        raise HTTPException(422, detail={"code": "WEAK_PASSWORD", "detail": str(e)}) from e
 
 
 # ------------------------------------------------------------------------------------------------------------------ users
@@ -313,9 +313,9 @@ def add_user(body: UserCreateIn, request: Request, p: Principal = Depends(admin)
     _policy(body.password, name)
     try:
         u = create_user(db, name, body.password, body.role)
-    except IntegrityError:
+    except IntegrityError as e:
         db.rollback()
-        raise HTTPException(409, detail={"code": "USER_EXISTS", "detail": "A user with that name already exists."})
+        raise HTTPException(409, detail={"code": "USER_EXISTS", "detail": "A user with that name already exists."}) from e
     audit(p.username, "user_create", "success", target=name, ip=get_client_ip(request), detail={"role": body.role}, db=db)
     return _user_dict(u)
 

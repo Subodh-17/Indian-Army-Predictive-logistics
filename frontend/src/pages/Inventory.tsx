@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ApiError, get, post, useApi } from '../api'
+import { ApiError, get, post, useApi, useCatalog } from '../api'
 import IotFlow, { type FlowState } from '../components/IotFlow'
 import { useApp } from '../state'
 import { useAuth } from '../auth'
@@ -9,14 +9,13 @@ import { LineChartBox } from '../components/Charts'
 import { fx } from '../format'
 import type { InvItem, IotEvent } from '../types'
 
-const LOCS = ['Base_01', 'Base_02', 'Base_03', 'Base_04', 'Base_05']
-const SUPS = ['Food', 'Fuel', 'Water', 'Medical', 'Maintenance', 'Engineering', 'Clothing', 'Comms', 'Spares', 'Shelter']
 interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number }
 interface IotResult { event_id?: number; stock_before: number; stock_after: number; clipped_at_zero: boolean; item: { days_left: number; status: string } | null; location_status: string | null; dashboard: { critical_items: number; warning_items: number; risk_index: number }; notice: string; request?: { event_type: string; location_id: string; supply_id: string; quantity: number } }
 
 export default function Inventory() {
   const pal = usePalette()
   const { sq, refreshKey, refresh } = useApp()
+  const { locs: LOCS, sups: SUPS } = useCatalog(refreshKey)
   const [f, setF] = useState({ l: '', t: '', s: '' })
   const [selKey, setSelKey] = useState<string | null>(null)
   const [flow, setFlow] = useState<FlowState | null>(null)
@@ -60,7 +59,7 @@ export default function Inventory() {
       </Card>
       <IotFlow state={flow} />
       <GridHalf>
-        <IotControls onDone={refresh} onFlow={setFlow} />
+        <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
         <Card title="RECENT SIMULATED RFID / ESP32 EVENTS · POSTGRESQL iot_events">
           <Async state={events} what="IoT events">{ev => (
             <Table head={['ID', 'DEVICE', 'TYPE', 'LOCATION', 'SUPPLY', 'QTY', 'STOCK']}>
@@ -99,7 +98,7 @@ function RiskBasis({ refreshKey }: { refreshKey?: number }) {
   )
 }
 
-function IotControls({ onDone, onFlow }: { onDone: () => void; onFlow: (s: FlowState | null) => void }) {
+function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () => void; onFlow: (s: FlowState | null) => void; locs: string[]; sups: string[] }) {
   const { can } = useAuth()
   const [v, setV] = useState({ event_type: 'RECEIVE', location_id: 'Base_04', supply_id: 'Medical', quantity: 2000 })
   const [busy, setBusy] = useState(false)

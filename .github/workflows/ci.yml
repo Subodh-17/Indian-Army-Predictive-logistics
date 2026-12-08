@@ -44,7 +44,7 @@ jobs:
           cache-dependency-path: frontend/package.json
       - name: Install Dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci
       - name: Run TypeScript Check
         working-directory: frontend
         run: npm run typecheck
@@ -62,10 +62,16 @@ jobs:
           cache-dependency-path: frontend/package.json
       - name: Install Dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci
       - name: Run Production Build
         working-directory: frontend
         run: npm run build
+      - name: Set up Python (Terminology Dist Audit)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Terminology Audit (--dist)
+        run: python scripts/audit_terminology.py --dist
 
   test-backend:
     name: Backend & ML Integration Tests (PostGIS)

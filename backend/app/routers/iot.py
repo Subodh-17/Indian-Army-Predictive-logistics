@@ -37,11 +37,11 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
     try:
         out = repo.apply_iot_event(db, ev, commit=False)
     except repo.NotFound as e:
-        raise HTTPException(404, str(e))
-    except repo.Duplicate:
-        raise HTTPException(409, detail={"code": "DUPLICATE_EVENT", "detail": "An event with this event_id was already applied; it was not applied again."})
+        raise HTTPException(404, str(e)) from e
+    except repo.Duplicate as e:
+        raise HTTPException(409, detail={"code": "DUPLICATE_EVENT", "detail": "An event with this event_id was already applied; it was not applied again."}) from e
     except iot_svc.IotError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     repo.persist_baseline(db, commit=False)
     snap = repo.load_snapshot(db)
     res = engine.compute(snap, Params())
@@ -81,7 +81,7 @@ def simulate(body: IotSimulateIn, request: Request, p: auth.Principal = Depends(
     res = engine.compute(snap, Params())
     seed = 1000 + len(repo.list_iot_events(db, 200))
     evs = iot_svc.generate_events(res, allocate(res, snap), body.count, seed)
-    results = [r | {"request": ev} for r, ev in zip(_ingest(db, evs), evs)]
+    results = [r | {"request": ev} for r, ev in zip(_ingest(db, evs), evs, strict=True)]
     auth.audit(p.username, "iot_simulate", "success", ip=auth.get_client_ip(request), detail={"events": len(results)})
     return {"notice": NOTICE, "generated": len(results), "events": results}
 

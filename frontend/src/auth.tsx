@@ -20,7 +20,7 @@ export const useAuth = () => useContext(C)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [checking, setChecking] = useState(false)
+  const [checking, setChecking] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
   const adopt = useCallback((s: Session) => { setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
   useEffect(() => {
