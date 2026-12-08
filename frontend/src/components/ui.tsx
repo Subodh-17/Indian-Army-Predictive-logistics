@@ -118,8 +118,10 @@ export function Loading({ what = 'data' }: { what?: string }) {
 
 export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   const title = error.code === 'BACKEND_UNREACHABLE' ? 'Backend unavailable'
+    : error.code === 'BACKEND_TIMEOUT' ? 'Request timed out'
     : error.code === 'DB_UNAVAILABLE' ? 'Database unavailable' : error.code === 'NOT_READY' ? 'Service not ready' : error.code === 'FORBIDDEN' ? 'Not permitted' : error.code === 'RATE_LIMITED' ? 'Too many requests' : 'Request failed'
   const hint = error.code === 'BACKEND_UNREACHABLE' ? 'Check your connection, then retry. If it persists, contact the administrator.'
+    : error.code === 'BACKEND_TIMEOUT' ? 'The backend did not respond in time (it may be waking from sleep). Retry shortly.'
     : error.code === 'DB_UNAVAILABLE' || error.code === 'NOT_READY' ? 'Retry in a moment. If it persists, the administrator can check the system status and server logs.'
     : error.code === 'FORBIDDEN' ? 'Your role does not allow this action.' : ''
   return (

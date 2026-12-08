@@ -55,7 +55,12 @@ class Principal:
 
 def get_client_ip(request: Request) -> str:
     peer = request.client.host if request.client else None
-    return sec.client_ip(peer, request.headers.get("x-forwarded-for"), config.settings.trusted_proxy_hops)
+    return sec.client_ip(
+        peer,
+        request.headers.get("x-forwarded-for"),
+        config.settings.trusted_proxy_hops,
+        forwarded=request.headers.get("forwarded"),
+    )
 
 
 # ------------------------------------------------------------------------------------------------------------- audit trail

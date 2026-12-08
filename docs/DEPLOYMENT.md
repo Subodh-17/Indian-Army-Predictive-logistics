@@ -41,6 +41,10 @@ BOOTSTRAP_ADMIN_USERNAME=admin BOOTSTRAP_ADMIN_PASSWORD='<long password>' uvicor
 Create the database, the two roles and `CREATE EXTENSION postgis` once, with an administrator (`db/init/10-roles.sh` shows exactly what to run). Serve `frontend/dist` and proxy `/api` with `frontend/nginx.conf.template` (variables `BACKEND_HOSTPORT`, `NGINX_LOCAL_RESOLVERS`, `TRUSTED_PROXY_CIDR`; `scripts/local_stack.sh` renders it). Terminate TLS in front: production cookies are `Secure`.
 
 ## 3. Reverse proxies and client addresses
+**Supported topologies:**
+* **Bundled nginx (`docker-compose.yml` / `render.yaml`):** `nginx` overwrites `X-Forwarded-For` with the peer IP and `TRUSTED_PROXY_HOPS=1` reads that single trusted hop (plus RFC 7239 `Forwarded` fallback if XFF is absent; malformed non-IP tokens fall back to the socket peer).
+* **Vercel Edge Proxy -> Render API (`vercel.json`):** traffic crosses two proxies (Vercel edge + Render proxy), so set `TRUSTED_PROXY_HOPS=2` on the API service to resolve the client IP without trusting attacker-supplied left-hand `X-Forwarded-For` entries. For production database least-privilege hardening (`db/migrations/0005_production_least_privilege.sql`), run migrations out-of-band as owner, switch `DATABASE_URL` to `plsd_app`, and set `AUTO_MIGRATE=0`.
+
 nginx overwrites `X-Forwarded-For` with the client address it sees and the API trusts exactly one hop (`TRUSTED_PROXY_HOPS=1`). If another proxy or cloud load balancer sits **in front of nginx**, set `TRUSTED_PROXY_CIDR` on the web container to that proxy's address range: nginx then takes the client address from `X-Forwarded-For` (only when the TCP peer is in the range, `real_ip_recursive on`). Without it every client shares the load balancer's address, so the per-address rate limits and sign-in lock-outs apply to everyone at once. Executed locally: with the peer listed, a request carrying `X-Forwarded-For: 203.0.113.7` was recorded in the audit log as `203.0.113.7`; with a different range listed the same header was ignored and the peer address was recorded. The correct range for a hosted platform was **not** verified.
 
 ## 4. Upgrading from V6/V7

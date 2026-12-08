@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 8080",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "test": "tsc src/format.ts src/recommend.ts src/types.ts --outDir node_modules/.cache/unit-tests --module commonjs --moduleResolution node --target es2022 --skipLibCheck --esModuleInterop && node --test tests/helpers.test.mjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

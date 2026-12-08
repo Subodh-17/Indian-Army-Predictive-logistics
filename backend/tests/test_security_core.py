@@ -103,7 +103,12 @@ def test_sliding_window_limiter_bounds_max_keys():
 def test_client_ip_trusts_only_the_configured_proxy_hops():
     assert sec.client_ip("10.0.0.5", "1.2.3.4", 0) == "10.0.0.5"                       # header ignored when no proxy is trusted
     assert sec.client_ip("10.0.0.5", "6.6.6.6, 1.2.3.4", 1) == "1.2.3.4"               # spoofed left-hand entry ignored
+    assert sec.client_ip("10.0.0.5", "6.6.6.6, 203.0.113.10, 198.51.100.2", 2) == "203.0.113.10"  # 2-hop CDN/Vercel -> Render chain ignores spoofed prefix
     assert sec.client_ip("10.0.0.5", "1.2.3.4", 2) == "10.0.0.5"                       # fewer hops than trusted: fall back to peer
+    assert sec.client_ip("10.0.0.5", "6.6.6.6, not-an-ip", 1) == "10.0.0.5"            # malformed token rejected safely
+    assert sec.client_ip("10.0.0.5", "203.0.113.9:43210, [2001:db8::1]:443", 2) == "203.0.113.9"
+    assert sec.client_ip("10.0.0.5", "[2001:db8::5]:8080", 1) == "2001:db8::5"
+    assert sec.client_ip("10.0.0.5", None, 2, forwarded='for=6.6.6.6, for=203.0.113.7;proto=https, for="[2001:db8::2]:443"') == "203.0.113.7"
     assert sec.client_ip(None, None, 0) == "unknown"
 
 
