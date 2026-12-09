@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("seed-scenario")
     ga = sub.add_parser("grant-app-role", help="give an existing LOGIN role least-privilege access (DML only) to the application tables")
     ga.add_argument("role")
-    sub.add_parser("verify-schema", help="check that the database is at the newest migration (read-only)")
+    sub.add_parser("verify-schema", help="check that the database is at this release's newest migration or later (read-only)")
     cu = sub.add_parser("create-user")
     cu.add_argument("username")
     cu.add_argument("--role", choices=["viewer", "operator", "admin"], default="viewer")
