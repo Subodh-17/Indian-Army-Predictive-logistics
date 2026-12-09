@@ -280,6 +280,73 @@ def test_lru_evicts_the_least_recently_used_result_and_snapshot(snap):
     assert cache.stats()["snapshot_entries"] == 2 and cache.stats()["result_entries"] == 2
 
 
+
+def test_derived_result_ttl_cannot_exceed_parent_snapshot_ttl(snap):
+    now = [100.0]
+    loads = 0
+    computes = 0
+
+    def load_fn(_db):
+        nonlocal loads
+        loads += 1
+        return snap
+
+    def compute_fn(s, p):
+        nonlocal computes
+        computes += 1
+        return engine.compute(s, p)
+
+    cache = SnapshotCache(
+        ttl_s=30.0,
+        clock=lambda: now[0],
+        version_fn=lambda _db: ("v1",),
+        snapshot_fn=load_fn,
+        compute_fn=compute_fn,
+    )
+    cache.get_or_load(None, Params(demand=0.0))  # type: ignore[arg-type]
+    now[0] = 129.9
+    cache.get_or_load(None, Params(demand=0.1))  # type: ignore[arg-type]
+    assert loads == 1 and computes == 2
+    now[0] = 130.0
+    cache.get_or_load(None, Params(demand=0.1))  # type: ignore[arg-type]
+    assert loads == 2 and computes == 3
+
+
+def test_version_read_rechecks_if_invalidated_before_lock():
+    versions = iter(["V_old", "V_new"])
+    loads: list[str] = []
+    entered = threading.Event()
+    proceed = threading.Event()
+
+    def ver_fn(_db):
+        v = next(versions)
+        if v == "V_old":
+            entered.set()
+            assert proceed.wait(timeout=5.0)
+        return (v,)
+
+    cache = SnapshotCache(version_fn=ver_fn, snapshot_fn=lambda _db: (loads.append("L") or "SNAP"), compute_fn=lambda s, p: ("RES", s))
+
+    # Simulates invalidate() running while version_fn was still returning V_old.
+    cache_invalidation_done = threading.Event()
+    def trigger():
+        assert entered.wait(timeout=5.0)
+        cache.invalidate()
+        cache_invalidation_done.set()
+        proceed.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        inv = pool.submit(trigger)
+        res = pool.submit(cache.get_or_load, None, Params())  # type: ignore[arg-type]
+        inv.result(timeout=5.0)
+        assert cache_invalidation_done.is_set()
+        assert res.result(timeout=5.0)[0] == "SNAP"
+
+    assert ("V_old",) not in cache._snapshots
+    assert ("V_new",) in cache._snapshots
+    assert (("V_old",), (0.0, 0.0, 0.0, 1.0)) not in cache._results
+    assert (("V_new",), (0.0, 0.0, 0.0, 1.0)) in cache._results
+
 # ---------------------------------------------------------------------------- live PostGIS & API integration tests (AC-5)
 def test_consecutive_gets_call_load_snapshot_once_and_reuse_snapshot_across_scenarios(client, monkeypatch):
     calls = {"load": 0}

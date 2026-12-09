@@ -124,10 +124,10 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 
 ### Implemented Changes
 - Added `backend/app/services/snapshot_cache.py`:
-  - Process-local, lock-guarded, single-flight `SnapshotCache` storing `(Snapshot, engine.Result)` keyed by a single-round-trip DB version token (`max(iot_events.id)`, `max(inventory.updated_at)`, `max(forecasts.generated_at)`) and exact scenario `Params`.
+  - Process-local, lock-guarded, single-flight `SnapshotCache` storing `(Snapshot, engine.Result)` keyed by a single-round-trip DB version token (`max(iot_events.id)`, `count(iot_events)`, `max(inventory.updated_at)`, `max(forecasts.generated_at)`) and exact scenario `Params`.
   - Coalesces concurrent cold cache fills via `_InFlight` events (never caches exceptions), fences concurrent fills with `_generation` to block stale write-backs across mid-flight invalidations, and enforces bounded TTL (`DEFAULT_TTL_S = 30.0`) and LRU eviction (`DEFAULT_MAX_ENTRIES = 64`).
 - Wired `Ctx` (`backend/app/routers/common.py`), `/api/dashboard` baseline fallback (`backend/app/routers/decision.py`), `/api/iot/simulate` snapshot read (`backend/app/routers/iot.py`), and `/api/simulation/run` snapshot read (`backend/app/routers/simulation.py`) through `snapshot_cache`.
-- Added explicit `snapshot_cache.invalidate()` after commit on `POST /api/iot/update`, `POST /api/iot/simulate`, `POST /api/iot/reset`, `POST /api/forecast/recompute`, `POST /api/simulation/run`, and commit-mode repository mutators (`ensure_forecasts`, `persist_baseline`, `apply_iot_event`, `reset_inventory`).
+- Added explicit `snapshot_cache.invalidate()` after commit on `POST /api/iot/update`, `POST /api/iot/simulate`, `POST /api/iot/reset`, `POST /api/forecast/recompute`, and commit-mode repository mutators (`ensure_forecasts`, `persist_baseline`, `apply_iot_event`, `reset_inventory`).
 - Cleared warm cache explicitly before monkeypatched fault-injection tests in `backend/tests/test_api_hardening.py`.
 - Added `backend/tests/test_snapshot_cache.py` covering 10-thread single-flight coalescing, error non-caching/waiter recovery, mid-flight invalidation fencing, bounded TTL/LRU eviction, consecutive GET deduplication, every mutation endpoint invalidation, byte-identical golden JSON across 9 endpoints/scenario parameters, and live PostGIS 10-request latency comparison.
 
@@ -143,11 +143,11 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 | Frontend `typecheck` + `npm test` + `npm run build` + `audit_terminology --dist` | Local + CI (`48270746229`) | `tsc -b --noEmit` exit `0`, **`13 passed, 0 failed, 0 skipped`**, `0` audit vulns, `0 match(es) in 112 files scanned` |
 | `Security E2E` (`e2e_v6_security_workflows.py`) | CI `48270746229` (`plsd_owner`/`plsd_app`, `0006`, `AUTO_MIGRATE=0`) | **`54 collected \| 52 passed \| 0 failed \| 2 skipped`** |
 | **Perf (in-memory, 50 calls)** | Local Windows (`SnapshotCache` `ttl=0` vs `ttl=30`) | `uncached=264.28ms` vs `cached=0.09ms` (`2844.8x`) |
-| **Perf (HTTP + Live PostGIS, 10 requests)** | CI (`48270746229`, `/dashboard`, `/priority`, `/allocation`, `/alerts`, `/inventory` x2) | `uncached=176.2ms` vs `cached=79.3ms` (`2.2x` speedup end-to-end) |
+| **Perf (HTTP + Live PostGIS, 10 requests)** | CI (`48270746229`, `/dashboard`, `/priority`, `/allocation`, `/alerts`, `/inventory` x2) | `uncached=176.2ms` vs `cached=79.3ms` (see post-review note below) |
 
 **Not verified / held:**
 - Live DB suites (`REQUIRE_DB=1`) and standalone Playwright regression scripts (`e2e_playwright.py`, `e2e_ui_enhancements.py`, `e2e_v4_polish.py`) could not run locally on Windows because no local PostgreSQL credentials / Docker daemon are running (`Backend & ML Integration Tests (PostGIS)` and `Security E2E` verified the full PostGIS suite and `e2e_v6_security_workflows.py` in GitHub Actions CI).
-- Production Supabase (`fyiyzqrjkynxxnhyccvq`), Render, Vercel, and `0005` migrations remain untouched.
+- Production Supabase, Render, Vercel, and `0005`/`0006` migrations remain untouched.
 
 ### W-5 post-review fixes (independent review of `17483d2`)
 
