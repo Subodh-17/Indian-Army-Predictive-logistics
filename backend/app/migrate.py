@@ -165,13 +165,26 @@ def expected_version(directory: Path | None = None) -> str:
     return discover(directory or config.MIGRATIONS_DIR)[-1].version
 
 
-def verify_schema(url: str | None = None, directory: Path | None = None) -> str:
-    """Read-only check used when AUTO_MIGRATE=0: the database must already be at the newest migration (needs only SELECT)."""
-    have, want = current_version(url), expected_version(directory)
-    if have != want:
+def check_schema_version(have: str | None, want: str) -> str:
+    """Decide whether a database at migration `have` can run a release that ships migrations up to `want`.
+
+    An older (or missing) schema is refused. A *newer* schema is accepted with a warning: migrations are written to stay backward
+    compatible with the previous release (expand first, contract in a later release), so the schema can be migrated before the new
+    code is deployed, and the code can be rolled back without rolling the schema back. Requiring an exact match made both report
+    "not ready".
+    """
+    if have is None or int(have) < int(want):
         raise MigrationError(f"database schema is at version {have or 'none'} but this release needs {want}: run `python -m app.cli migrate` "
                              "with a DDL-capable role (MIGRATION_DATABASE_URL) before starting the application")
+    if int(have) > int(want):
+        log.warning("database schema is at version %s, newer than this release's %s: running on the assumption that the newer "
+                    "migrations are backward compatible (expected during a migrate-first release or a code rollback)", have, want)
     return have
+
+
+def verify_schema(url: str | None = None, directory: Path | None = None) -> str:
+    """Read-only check used when AUTO_MIGRATE=0: the database must be at this release's newest migration or later (needs only SELECT)."""
+    return check_schema_version(current_version(url), expected_version(directory))
 
 
 _SCOPED_CLAUSES: dict[tuple[str, str], str] = {
