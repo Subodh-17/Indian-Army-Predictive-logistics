@@ -13,6 +13,9 @@ COPY db /db
 COPY ml/artifacts /ml/artifacts
 COPY ml/reports /ml/reports
 ENV DB_DIR=/db ML_DIR=/ml
+# build provenance, reported by /api/health (docker build --build-arg GIT_SHA=$(git rev-parse HEAD) ...). Falls back to RENDER_GIT_COMMIT.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
 RUN chmod -R a-w /ml /db /app
 USER appuser
 EXPOSE 8000

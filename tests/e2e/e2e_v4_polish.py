@@ -95,7 +95,7 @@ with sync_playwright() as p:
 
     # ---------------------------------------------------------------- 6. what-if recommended response
     go('Simulation'); pg.wait_for_selector('text=SCENARIO CONTROLS')
-    for i, v in (('sd', 30), ('sw', 100), ('sr', 100), ('sv', 40)): pg.eval_on_selector('#' + i, setr, str(v))
+    for i, v in (('sd', 30), ('sw', 100), ('sr', 100), ('sv', 60)): pg.eval_on_selector('#' + i, setr, str(v))
     pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('[data-testid=response-list]', timeout=20000); pg.wait_for_timeout(1500)
     sim = api('/api/simulation/run', 'POST', {'demand_increase': .3, 'weather_severity': 1, 'road_degradation': 1, 'vehicle_availability': .6})
     rt = pg.inner_text('[data-testid=response-list]'); n = pg.locator('[data-testid=response-list] > li').count(); rise = sim['after']['mean_route_risk'] - sim['before']['mean_route_risk']
