@@ -7,6 +7,8 @@ import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
 import LogisticsMap from '../components/LogisticsMap'
 import { Async, Btn, DataTable, EmptyState, Metric, PageHeader, Panel, Tag } from '../components/ui'
+import { DashboardLegacyFallback } from '../components/DashboardLegacyFallback'
+import { shouldUseLegacyDashboardFallback } from '../dashboardFallback'
 
 function heatCellClass(status: string): string {
   if (status === 'CRITICAL') return 'bg-cr/15 text-cr border-cr/40'
@@ -16,7 +18,7 @@ function heatCellClass(status: string): string {
 
 export default function Dashboard() {
   const { route, navigate, sq, refreshKey, go, scenarioActive, resetScenario, setHeaderMeta } = useApp()
-  const summary = useApi<DashboardSummary>('/api/dashboard/summary' + sq, refreshKey)
+  const summary = useApi<DashboardSummary>('/api/dashboard/summary' + (sq ? sq + '&' : '?') + 'limit=20', refreshKey)
   const [mobileMapOpen, setMobileMapOpen] = useState(false)
 
   // The selection lives in the URL (/dashboard?loc=&route=) so it survives reload and can be shared. It replaces the
@@ -82,7 +84,10 @@ export default function Dashboard() {
         }
       />
 
-      <Async state={summary} what="operational summary">
+      {summary.error && !summary.data && shouldUseLegacyDashboardFallback(summary.error) ? (
+        <DashboardLegacyFallback />
+      ) : (
+        <Async state={summary} what="operational summary">
         {data => {
           const k = data.kpis
           const forwardCount = data.locations.filter(l => l.kind === 'FORWARD').length
@@ -147,7 +152,7 @@ export default function Dashboard() {
                   className="lg:col-span-7"
                   action={
                     <div className="flex items-center gap-2">
-                      {selectedLoc && (
+                      {(selectedLoc || selectedRoute) && (
                         <Btn onClick={() => setSelection(null, null)} className="text-xs px-2 py-1">
                           Clear filter (Esc)
                         </Btn>
@@ -406,7 +411,8 @@ export default function Dashboard() {
             </div>
           )
         }}
-      </Async>
+        </Async>
+      )}
     </div>
   )
 }
