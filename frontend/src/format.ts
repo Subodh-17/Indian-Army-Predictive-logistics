@@ -1,11 +1,40 @@
 export const fx = (v: number | null | undefined, d = 0) =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
+  v === null || v === undefined || !Number.isFinite(v)
+    ? '—'
+    : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
+
 export const dd = (iso: string) => {
   const d = new Date(iso + (iso.length === 10 ? 'T00:00:00Z' : ''))
   return `${d.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]}`
 }
-export const statusColor = (s: string | null) => s === 'CRITICAL' ? '#e5534b' : s === 'WARNING' ? '#e0b83a' : '#3fbf7f'
-export const riskColor = (r: number) => r < 0.3 ? '#3fbf7f' : r < 0.5 ? '#e0b83a' : '#e5534b'
-export const riskLevel = (r: number) => r < 0.3 ? 'LOW' : r < 0.5 ? 'MODERATE' : 'HIGH'
-export const weatherLabel = (v: number) => v === 0 ? 'Normal' : v < 0.5 ? 'Elevated' : v < 1 ? 'Heavy' : 'Severe'
-export const roadLabel = (v: number) => v === 0 ? 'Good' : v < 0.5 ? 'Fair' : 'Poor'
+
+export const utcStamp = (iso: string | null | undefined) => {
+  if (!iso) return 'unknown'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return 'unknown'
+  return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
+}
+
+export const utcDate = (iso: string | null | undefined) => {
+  if (!iso) return 'unknown'
+  return dd(iso.slice(0, 10)) + ' ' + iso.slice(0, 4)
+}
+
+export const forecastAgeDays = (iso: string | null | undefined, nowMs = Date.now()): number | null => {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  return Math.max(0, Math.floor((nowMs - ms) / 86_400_000))
+}
+
+/** Semantic CSS token references for status and risk (never hardcoded hex, spec §3.3 / F-23). */
+export const statusColor = (s: string | null) =>
+  s === 'CRITICAL' ? 'rgb(var(--cr))' : s === 'WARNING' ? 'rgb(var(--wr))' : 'rgb(var(--ok))'
+
+export const riskColor = (r: number) =>
+  r < 0.3 ? 'rgb(var(--ok))' : r < 0.5 ? 'rgb(var(--wr))' : 'rgb(var(--cr))'
+
+export const riskLevel = (r: number) => (r < 0.3 ? 'LOW' : r < 0.5 ? 'MODERATE' : 'HIGH')
+export const weatherLabel = (v: number) => (v === 0 ? 'Normal' : v < 0.5 ? 'Elevated' : v < 1 ? 'Heavy' : 'Severe')
+export const roadLabel = (v: number) => (v === 0 ? 'Good' : v < 0.5 ? 'Fair' : 'Poor')
+export const statusGlyph = (s: string | null) => (s === 'CRITICAL' ? 'C' : s === 'WARNING' ? 'W' : 'O')

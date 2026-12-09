@@ -2,7 +2,6 @@ import { Area, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, Respon
 import { dd, fx } from '../format'
 import { usePalette } from '../theme'
 
-
 export interface Pt { date: string; [k: string]: number | string | null | number[] | undefined }
 
 export function LineChartBox({ data, lines, band, height = 250, xFormat = dd, refLine, zoom = false, label = 'Line chart' }: {
@@ -10,9 +9,8 @@ export function LineChartBox({ data, lines, band, height = 250, xFormat = dd, re
   xFormat?: (s: string) => string; refLine?: { y: number; label: string }; zoom?: boolean; label?: string
 }) {
   const pal = usePalette()
-  const AX = { stroke: pal.grid, tick: { fill: pal.axis, fontSize: 10 } }
+  const AX = { stroke: pal.grid, tick: { fill: pal.axis, fontSize: 12 } }
   const TT = { contentStyle: { background: pal.ttBg, border: `1px solid ${pal.ttBorder}`, fontSize: 12, color: pal.tx }, labelStyle: { color: pal.tx }, itemStyle: { color: pal.tx } }
-  // zoom: fit the y-axis to the data instead of starting at 0 (used for demand charts where the level is large vs. the variation)
   let domain: [number, number] | undefined
   if (zoom) {
     const vs: number[] = []
@@ -30,7 +28,7 @@ export function LineChartBox({ data, lines, band, height = 250, xFormat = dd, re
           <Legend />
           {band && <Area dataKey={band.key} name={band.name} stroke="none" fill={pal.accent} fillOpacity={0.18} isAnimationActive={false} />}
           {lines.map(l => <Line key={l.key} dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={1.8} dot={false} strokeDasharray={l.dashed ? '5 4' : undefined} connectNulls={false} isAnimationActive={false} />)}
-          {refLine && <ReferenceLine y={refLine.y} stroke={pal.danger} strokeDasharray="4 4" label={{ value: refLine.label, fill: pal.danger, fontSize: 10, position: 'insideTopRight' }} />}
+          {refLine && <ReferenceLine y={refLine.y} stroke={pal.danger} strokeDasharray="4 4" label={{ value: refLine.label, fill: pal.danger, fontSize: 12, position: 'insideTopRight' }} />}
         </ComposedChart>
       </ResponsiveContainer>
     </div>
