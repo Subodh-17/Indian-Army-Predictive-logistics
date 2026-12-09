@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from . import config, models as m
+from .errors import NotReadyError
 from .ml.features import eligibility
 from .services import allocation as alloc_svc
 from .services import engine, forecasting as F, iot as iot_svc, model_service as ms
@@ -67,10 +68,10 @@ def load_snapshot(db: Session) -> Snapshot:
             else:
                 f = fut.get((l.id, s.id))
                 if not f or len(f) < NF:
-                    raise RuntimeError("forecasts missing - call ensure_forecasts() first")
+                    raise NotReadyError("forecasts missing - call ensure_forecasts() first")
                 positions.append(Position(l.id, s.id, float(row.stock), float(row.safety_stock), F.mean_first(f), tuple(f), hist7.get((l.id, s.id), 0.0)))
     if not positions or len(weather) < ND + NF:
-        raise RuntimeError("database is not seeded")
+        raise NotReadyError("database is not seeded")
     return Snapshot(locs, sups, routes, vehicles, positions, depot_stock, weather)
 
 

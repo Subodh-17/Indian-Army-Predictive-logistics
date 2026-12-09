@@ -11,6 +11,7 @@ from .. import auth, models as m
 from .. import repository as repo
 from .. import config
 from ..database import get_db
+from ..errors import NotReadyError
 from ..services import challenger as ch
 from ..services import forecasting as F
 from ..services import model_service as ms
@@ -37,7 +38,7 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
     bt = F.backtest(a, f)
     meta = repo.forecast_meta(db, location, supply)
     if not meta["models"]:
-        raise RuntimeError("forecasts have not been generated yet")
+        raise NotReadyError("forecasts have not been generated yet")
     if s["fut_lo"] is not None:
         band = [[s["fut_lo"][k], s["fut_hi"][k]] for k in range(NF)][:horizon]
         interval = {"level": 0.8, "source": "trained model: per-horizon quantiles of benchmark-validation residuals, scaled to the series; aggregates combine series half-widths as independent errors"}

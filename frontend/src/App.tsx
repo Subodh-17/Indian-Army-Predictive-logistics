@@ -5,6 +5,7 @@ import { AppProvider, useApp, type Tab } from './state'
 import { ThemeProvider, useTheme } from './theme'
 import type { Health } from './types'
 import { Btn, Loading } from './components/ui'
+import { describeBuild } from './apiBase'
 import { roadLabel, weatherLabel } from './format'
 import { createPoller, healthSignature } from './polling'
 import Login from './pages/Login'
@@ -95,6 +96,7 @@ function Shell() {
   useEffect(() => { get<{ active_forecast_model: { model_id: string; family: string } }>('/api/ml/models').then(m => setModel({ id: m.active_forecast_model.model_id, family: m.active_forecast_model.family })).catch(() => setModel(null)) }, [refreshKey])
   useEffect(() => { document.title = `${NAV.find(n => n[0] === tab)?.[1] ?? ''} · Predictive Logistics Decision Support` }, [tab])
   const down = hErr !== null || (health !== null && health.status !== 'ok')
+  const build = describeBuild(import.meta.env.VITE_GIT_SHA, health?.build?.git_sha)
   const fcStatus = health?.components?.forecast_model?.status
   const page = {
     dash: <Dashboard />,
@@ -190,7 +192,10 @@ function Shell() {
           <div>
             <b>Decision Support Only</b> — Illustrative scenario: fictional locations and simulated telemetry, not operational records. Final logistics decisions remain with authorised personnel.
           </div>
-          <div className="font-mono text-[10px] text-mu">V8.0 COMMAND CENTRE</div>
+          <div className="font-mono text-[12px] text-mu" data-testid="build-stamp" title="Commit the web app and the API were built from">
+            web {build.web ?? 'dev'} · api {build.api ?? (health ? 'unknown' : '…')}
+            {build.skew && <span className="text-wr ml-2" data-testid="build-skew">· versions differ</span>}
+          </div>
         </div>
       </main>
     </div>

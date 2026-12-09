@@ -5,6 +5,7 @@ import { useAuth } from '../auth'
 import { BASELINE, type Scenario, type SimResult } from '../types'
 import { Btn, Card, ErrorBox, Grid2, Loading, Note, PageTitle, StatusTag, Table } from '../components/ui'
 import { fx, roadLabel, weatherLabel } from '../format'
+import { VEHICLE_SLIDER, sliderToVehicles, vehiclesToSlider } from '../simulationControls'
 import RecommendedResponse from '../components/RecommendedResponse'
 
 interface SavedRun { id: number; created_at: string; params: { demand: number; weather: number; road: number; vehicles: number } }
@@ -116,7 +117,7 @@ export default function Simulation() {
           {slider('Demand increase', 'sd', 0, 50, Math.round(p.demand * 100), n => setP({ ...p, demand: n / 100 }), '+' + Math.round(p.demand * 100) + '%')}
           {slider('Weather severity', 'sw', 0, 100, Math.round(p.weather * 100), n => setP({ ...p, weather: n / 100 }), weatherLabel(p.weather))}
           {slider('Road condition', 'sr', 0, 100, Math.round(p.road * 100), n => setP({ ...p, road: n / 100 }), roadLabel(p.road))}
-          {slider('Vehicle availability', 'sv', 0, 50, Math.round((1 - p.vehicles) * 100), n => setP({ ...p, vehicles: 1 - n / 100 }), Math.round(p.vehicles * 100) + '%')}
+          {slider('Vehicle availability', 'sv', VEHICLE_SLIDER.min, VEHICLE_SLIDER.max, vehiclesToSlider(p.vehicles), n => setP({ ...p, vehicles: sliderToVehicles(n) }), vehiclesToSlider(p.vehicles) + '%')}
           <div className="flex flex-wrap gap-2">
             <Btn primary disabled={busy || !canRun} onClick={() => { void run(p) }}>{busy ? 'RUNNING…' : 'RUN SIMULATION'}</Btn>
             <Btn disabled={busy} onClick={async () => {

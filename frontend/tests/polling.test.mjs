@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const cacheDir = path.resolve(__dirname, '../node_modules/.cache/unit-tests')
 fs.mkdirSync(cacheDir, { recursive: true })
-fs.writeFileSync(path.join(cacheDir, 'package.json'), JSON.stringify({ type: 'commonjs' }))
+const pkgFile = path.join(cacheDir, 'package.json')
+if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
 const { POLL, nextDelay, createPoller, healthSignature } = require(path.join(cacheDir, 'polling.js'))
