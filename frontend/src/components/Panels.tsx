@@ -5,11 +5,11 @@ import { Btn, Card, KV, Kpi, KpiGrid, LevelTag, Note, StatusTag, Table, Tag, Why
 
 export function InsightPanel({ i, showCompare = false }: { i: Insight | null; showCompare?: boolean }) {
   const { pick } = useApp()
-  if (!i) return <div className="text-[15px]">No actionable shortages under current conditions.</div>
+  if (!i) return <div className="text-md">No actionable shortages under current conditions.</div>
   return (
     <div>
-      <div className="mb-1.5"><Tag>RULE-BASED ENGINE</Tag> <span className="text-[11px] text-mu">not machine learning · not an LLM</span></div>
-      <div className="text-[15px] mb-2">{i.headline}</div>
+      <div className="mb-1.5"><Tag>RULE-BASED ENGINE</Tag> <span className="text-xs text-mu">not machine learning · not an LLM</span></div>
+      <div className="text-md mb-2">{i.headline}</div>
       <KV rows={[['Location', i.location], ['Supply', i.supply], ['Predicted demand (14 d)', `${fx(i.predicted_demand_14d)} units`], ['Current stock', `${fx(i.stock)} units`],
         ['Safety stock', `${fx(i.safety_stock)} units`], ['Expected shortage', <span className="text-cr">{i.days_cover.toFixed(1)} days · {dd(i.stockout_date)}</span>],
         ['Recommended replenishment', `${fx(i.replenish_qty)} units`], ['Source / Vehicle / Route', i.source ? `${i.source} · ${i.vehicle} · ${i.route}` : '—']]} />
@@ -22,7 +22,7 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
 export function WhyAtRisk({ why }: { why: Why }) {
   return (
     <div className="mb-3">
-      <div className="mb-2"><b>{why.location}</b> <StatusTag s={why.status} /> <span className="font-mono text-mu text-[12px] ml-1">weather index {why.weather_index.toFixed(2)} · best route {why.best_route}: {why.best_route_risk_level} ({why.best_route_risk}/100)</span></div>
+      <div className="mb-2"><b>{why.location}</b> <StatusTag s={why.status} /> <span className="font-mono text-mu text-sm ml-1">weather index {why.weather_index.toFixed(2)} · best route {why.best_route}: {why.best_route_risk_level} ({why.best_route_risk}/100)</span></div>
       <Table head={['SUPPLY', 'DEMAND Δ', 'STOCK', 'COVER', 'SAFETY', 'LEAD TIME']}>
         {why.items.map(x => (
           <tr key={x.supply}><td>{x.supply}</td><td className={x.demand_change_pct > 0 ? 'text-cr' : 'text-ok'}>{x.demand_change_pct > 0 ? '+' : ''}{x.demand_change_pct.toFixed(0)}%</td>
@@ -54,7 +54,7 @@ export function PriorityQueue({ rows }: { rows: Priority[] }) {
               </div>
             </td>
             <td>{p.days_cover.toFixed(1)} d · {dd(p.stockout_date)}</td>
-            <td>{p.route_feasible ? <span className="font-mono text-act">{p.best_route}</span> : <span className="text-cr font-mono text-[11px]">NO VEHICLE</span>}</td>
+            <td>{p.route_feasible ? <span className="font-mono text-act">{p.best_route}</span> : <span className="text-cr font-mono text-xs">NO VEHICLE</span>}</td>
             <td className="tabular-nums font-semibold">{fx(p.replenish_qty)}</td>
           </tr>
         ))}
@@ -72,7 +72,7 @@ export function AllocationPanel({ a }: { a: Allocation }) {
     <Card title="ALLOCATION PLAN">
       <div className="flex items-center gap-2 mb-3">
         <span className="w-1.5 h-1.5 rounded-full bg-ac" />
-        <span className="font-mono text-act text-[11px] uppercase tracking-wide">{a.label}</span>
+        <span className="font-mono text-act text-xs uppercase tracking-wide">{a.label}</span>
       </div>
       <KpiGrid>
         <Kpi label="TOTAL NEED" value={fx(a.total_need)} sub="units" /><Kpi label="FLEET CAPACITY" value={fx(a.fleet_capacity)} sub="units" />
@@ -91,7 +91,7 @@ export function AllocationPanel({ a }: { a: Allocation }) {
             <td className="tabular-nums">{fx(o.need)}</td>
             <td className="tabular-nums font-semibold text-ok">{fx(o.allocated)}</td>
             <td className={`tabular-nums ${o.unmet ? 'text-cr font-semibold' : 'text-mu'}`}>{fx(o.unmet)}</td>
-            <td className="font-mono text-[11.5px]">{o.legs.map(g => `${g.vehicle} via ${g.route}: ${fx(g.quantity)}`).join('; ') || '—'}</td>
+            <td className="font-mono text-xs">{o.legs.map(g => `${g.vehicle} via ${g.route}: ${fx(g.quantity)}`).join('; ') || '—'}</td>
             <td>{o.unmet === 0 ? <Tag tone="ok">FULL</Tag> : o.allocated ? <Tag tone="wr">PARTIAL</Tag> : <Tag tone="cr">NOT SERVED</Tag>}</td>
           </tr>
         ))}
@@ -108,8 +108,8 @@ export function AllocationPanel({ a }: { a: Allocation }) {
 export function IotFeed({ containers, notice }: { containers: Container[]; notice: string }) {
   return (
     <Card title="SIMULATED IoT INVENTORY FEED · SIMULATED SENSOR DATA">
-      <div className="border border-wr/50 bg-warnbg text-wr px-3 py-1.5 rounded-sm text-[12px] mb-3 flex items-center gap-2">
-        <span className="w-1.5 h-1.5 rounded-full bg-wr animate-pulse" />
+      <div className="border border-wr/50 bg-warnbg text-wr px-3 py-1.5 rounded text-sm mb-3 flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-wr" />
         <span>{notice}</span>
       </div>
       <Table head={['CONTAINER ID', 'SOURCE', 'DESTINATION', 'SUPPLY', 'QUANTITY', 'STATUS', 'SIMULATED LAST UPDATE']}>
@@ -121,7 +121,7 @@ export function IotFeed({ containers, notice }: { containers: Container[]; notic
             <td className="font-medium text-tx">{c.supply}</td>
             <td className="tabular-nums font-semibold">{fx(c.quantity)}</td>
             <td><Tag>{c.status}</Tag></td>
-            <td className="font-mono text-[11.5px] text-mu">{c.last_update_sim.slice(11, 16)}Z (sim)</td>
+            <td className="font-mono text-xs text-mu">{c.last_update_sim.slice(11, 16)}Z (sim)</td>
           </tr>
         ))}
         {!containers.length && <tr><td colSpan={7}>No containers in the feed.</td></tr>}

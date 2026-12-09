@@ -28,14 +28,14 @@ export default function RouteSelection({ data }: { data: Compare }) {
   return (
     <Card title="ROUTE SELECTION EXPLAINED · SOURCE → DESTINATION" className="mb-3" accent>
       {sel ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2 text-[15px]" data-testid="route-selected">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2 text-md" data-testid="route-selected">
           <span className="font-mono"><b>{sel.depot}</b> <span className="text-act">→</span> <b>{sel.destination}</b></span>
           <Tag tone="ok">SELECTED {sel.id}</Tag><LevelTag level={sel.risk_level} />
-          <span className="text-mu text-[12px]">{sel.distance_km} km · ETA {sel.eta_h.toFixed(1)} h · {fx(data.required_units)} units to move</span>
+          <span className="text-mu text-sm">{sel.distance_km} km · ETA {sel.eta_h.toFixed(1)} h · {fx(data.required_units)} units to move</span>
         </div>
       ) : <div className="text-cr mb-2" data-testid="no-feasible-route">{data.reason}</div>}
-      <div className="font-mono text-[11px] tracking-[.12em] text-act mb-1" data-testid="why-this-route">WHY THIS ROUTE?</div>
-      <div className="mb-3 text-[13px] text-soft" data-testid="route-reason"><b>Decision:</b> {data.reason}</div>
+      <div className="font-mono text-xs tracking-[.12em] text-act mb-1" data-testid="why-this-route">WHY THIS ROUTE?</div>
+      <div className="mb-3 text-base text-soft" data-testid="route-reason"><b>Decision:</b> {data.reason}</div>
       {sel && (
         <div className="grid gap-2.5 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-3">
           {[['DISTANCE & TIME', `${sel.distance_km} km · ETA ${sel.eta_h.toFixed(1)} h`, `effective ${sel.effective_speed_kmh.toFixed(0)} km/h vs nominal ${sel.nominal_speed_kmh} (delay +${sel.delay_h.toFixed(1)} h)`],
@@ -43,10 +43,10 @@ export default function RouteSelection({ data }: { data: Compare }) {
             ['WEATHER RISK', sel.weather_level, 'amplified by terrain exposure'], ['TERRAIN RISK', `${sel.terrain.type} · ${Math.round(sel.terrain.risk * 100)}/100`, `${sel.terrain.elevation_label} — lowers speed, raises ETA`],
             ['TOTAL ROUTE RISK', `${sel.risk_level} · ${Math.round(sel.risk * 100)}/100`, 'road + weather + terrain + distance, weighted'],
             ['ALTERNATIVES', alts.length ? alts.map(a => a.id).join(', ') : 'None (single corridor)', alts.length ? alts.map(a => `${a.id}: ${whyNot(a, sel)}`).join(' | ') : 'no other route serves this destination']].map(([l, v, s]) => (
-            <div key={l} className="bg-ins/90 border border-ln/70 px-3 py-2.5 rounded-sm">
-              <span className="block font-mono text-[10px] tracking-[.12em] text-mu uppercase font-semibold">{l}</span>
-              <span className="block font-semibold text-[13px] text-tx mt-0.5">{v}</span>
-              <span className="block text-[11px] text-soft mt-0.5 leading-snug">{s}</span>
+            <div key={l} className="bg-ins/90 border border-ln/70 px-3 py-2.5 rounded">
+              <span className="block font-mono text-xs tracking-[.12em] text-mu uppercase font-semibold">{l}</span>
+              <span className="block font-semibold text-base text-tx mt-0.5">{v}</span>
+              <span className="block text-xs text-soft mt-0.5 leading-snug">{s}</span>
             </div>))}
         </div>)}
       <Table head={['ROUTE', 'FROM → TO', 'COMBINED SCORE', 'ETA H', 'ROUTE RISK', 'CAPACITY', 'VERDICT', 'WHY / WHY NOT']}>
@@ -58,8 +58,8 @@ export default function RouteSelection({ data }: { data: Compare }) {
             <td className="whitespace-normal min-w-[220px]">{r.id === data.selected ? 'Lowest combined score' : whyNot(r, sel)}</td>
           </tr>))}
       </Table>
-      {alts.length === 0 && <div className="text-[12px] text-mu mt-2">Only one corridor serves this location, so there is no alternative to compare.</div>}
-      <div className="text-[11px] text-mu mt-2">{data.formula}. “score +x” is how much higher an alternative's combined score is than the selected route (lower is better).</div>
+      {alts.length === 0 && <div className="text-sm text-mu mt-2">Only one corridor serves this location, so there is no alternative to compare.</div>}
+      <div className="text-xs text-mu mt-2">{data.formula}. “score +x” is how much higher an alternative's combined score is than the selected route (lower is better).</div>
     </Card>
   )
 }

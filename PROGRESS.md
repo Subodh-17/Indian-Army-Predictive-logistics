@@ -166,3 +166,39 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
   - `pytest backend/tests`: 522 collected, 0 failed, 207 skipped (DB suites).
   - `ruff check backend`: passed.
 - The DB-backed tests, including the new out-of-order commit test, run only in CI.
+
+---
+
+## 2026-12-09: W-6 / W-7 / W-8 Predictive Logistics Frontend Redesign (`feat/ui-ux-w6-w8`)
+
+### Implemented Changes
+- **Backend additive summary endpoint (W-8 consolidation):**
+  - Updated `backend/app/routers/decision.py` to extract `_kpis_dict` and add `GET /api/dashboard/summary` powered by the W-5 cached snapshot (`Ctx = Depends()`), returning `kpis`, `scenario`, `scenario_active`, `freshness` (`history_through`, `last_inventory_event_at`, `forecasts_generated_at`, `models`), `model`, top ranked `decisions` (`limit=7` default, joined priority + allocation legs + route risk/ETA + insight reason + components), `locations`, `routes`, `inventory_matrix`, `vehicles`, `transport`, and `recent_events`.
+  - Updated `backend/tests/test_terminology.py` and `backend/tests/test_snapshot_cache.py` to include `/api/dashboard/summary`.
+- **W-6 Real History API Routing:**
+  - Added `frontend/src/router.ts` (`parseRoute`, `buildPath`, `encodeScenarioParam`, `decodeScenarioParam`, `sameScenario`) covering `/dashboard` (`/` normalized via `replaceState`), `/map?loc=&route=`, `/forecast?loc=&sup=&h=`, `/inventory?loc=&status=`, `/simulation?preview=&scenario=`, `/models`, `/system`, `/admin/users`, and fallback `NotFound` (`frontend/src/pages/NotFound.tsx`).
+  - Updated `frontend/src/state.tsx` to sync browser Back/Forward (`popstate`), persist `scenario` query state across view transitions, sync `document.title`, and share header freshness/critical metadata with the shell without duplicate network calls.
+  - Updated `frontend/src/api.ts` with a bounded (`MAX_CACHE_ENTRIES = 40`) in-memory response cache invalidated on mutations (`post`/`patch`) and slow-wakeup feedback (`waking` after 3,000 ms).
+  - Added `frontend/tests/router.test.mjs` and `frontend/tests/mapViewport.test.mjs`, and updated `frontend/package.json` `test` script (`20` unit tests passing across `5` files).
+- **W-7 Operational Design System & Standardized Components:**
+  - Updated `frontend/tailwind.config.js`, `frontend/src/index.css`, `frontend/src/theme.tsx`, and `frontend/src/format.ts` for accessible Dark + Light palettes, 6-step font scale (`12px` minimum inside main/tables/charts), `4px` borders, `prefers-reduced-motion: reduce`, UTC date/time formatting (`utcStamp`, `utcDate`, `forecastAgeDays`), `en-IN` numbers (`fx`), and status glyphs (`C`/`W`/`O`).
+  - Replaced legacy `.bento-card*`, sub-12px classes, and `animate-pulse`/`animate-ping` animations across `frontend/src/components/` (`ui.tsx`, `Charts.tsx`, `DecisionCard.tsx`, `FreshnessStamp.tsx`, `LogisticsMap.tsx`, `CommandBriefing.tsx`, `DecisionFlow.tsx`, `IotFlow.tsx`, `ModelRoles.tsx`, `Panels.tsx`, `RecommendedResponse.tsx`, `RouteSelection.tsx`, `WhyRecommendation.tsx`) and `frontend/src/pages/`.
+  - Upgraded interactive `LogisticsMap` with `C`/`W`/`O` circle markers, explicit route selection emphasis (`4px` `pal.info` vs `2px` dashed alternatives), off-by-default terrain overlay toggle (`Layers`), `Reset view` control, and `"Fictional positions · illustrative scenario"` watermark.
+- **W-8 Dashboard & Responsive Subpage Overhaul:**
+  - Rewrote `frontend/src/pages/Dashboard.tsx` around `GET /api/dashboard/summary` (reducing initial `/dashboard` load to **3 API calls**: `/api/health`, `/api/auth/session`, `/api/dashboard/summary`), presenting 4 header `Metric` cards and 5 structured sections (`A. Decisions needed` with expandable `Why` and `Map →`/`Forecast →` links, `B. Situation map`, `C. Risk by location × supply` compact heat table + mobile cards, `D. Transport capacity`, `E. Recent inventory events`).
+  - Upgraded `frontend/src/App.tsx` with a collapsible desktop left rail (`220px` <-> `56px` persisted in `localStorage`), tablet icon rail (`56px`), mobile bottom navigation bar (`Dashboard`, `Map`, `Inventory`, `More` with `48px` touch targets), condensed `<56px` header status bar, `ToastProvider`, and global keyboard shortcuts (`/` search focus, `g d/m/f/i/s` navigation, `Escape` clear).
+  - Updated `Gis.tsx`, `Forecast.tsx`, `Inventory.tsx`, `Simulation.tsx`, `Models.tsx` (now renders `DecisionFlow`), `System.tsx`, `Users.tsx`, `Login.tsx`, and aligned `tests/e2e/e2e_v6_security_workflows.py` selectors and W-6 routing assertions.
+
+### Local Verification Results
+| Check | Scope / Environment | Result |
+|---|---|---|
+| `npm run typecheck` (`tsc -b --noEmit`) | `frontend/` | Exit `0` |
+| `npm test` | `frontend/tests/` (`guards`, `helpers`, `polling`, `router`, `mapViewport`) | **`20 passed, 0 failed`** |
+| `npm run build` | `frontend/` (`vite build`) | Exit `0` (`dist/` built) |
+| `VITE_API_BASE=https://evil.example.com npm run build` | Build guard check | Exited `1` with `[build guard]` error (intended) |
+| Legacy token / sub-12px scan | `frontend/src/` | `0` `.bento-card` / sub-12px hits |
+| `ruff check backend` | `backend/` | `All checks passed!` |
+| `pytest ml/tests/test_pipeline.py` | Local Windows | `14 passed` |
+| `pytest backend/tests` (local, no DB) | Local Windows (`-q --tb=no -rN`) | `312 passed, 207 skipped` (DB suites skipped locally) |
+| `python scripts/audit_terminology.py --dist` | Source + built `dist/` | `0 match(es) in 116 files scanned` |
+| Headless Edge Chromium (`vite preview` + schema-conformant fixture API intercepts) | `1440×900` (Dark + Light, `reduced_motion='reduce'`), `1280×800`, `768×1024`, `375×812` | `/` -> `/dashboard`, `initial_api_requests = 3`, `sub12Count = 0`, `overflow = false` across all 4 viewports, Back/Forward & `/unknown-w6-path` verified, mobile KPI `topY = 106px`, bottom tab `minTouch = 48px` |

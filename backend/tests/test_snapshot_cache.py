@@ -358,7 +358,7 @@ def test_consecutive_gets_call_load_snapshot_once_and_reuse_snapshot_across_scen
 
     monkeypatch.setattr(repo, "load_snapshot", counting_load)
 
-    for path in ("/api/dashboard", "/api/priority", "/api/allocation", "/api/alerts", "/api/inventory", "/api/locations"):
+    for path in ("/api/dashboard/summary", "/api/dashboard", "/api/priority", "/api/allocation", "/api/alerts", "/api/inventory", "/api/locations"):
         r = client.get(path)
         assert r.status_code == 200
     assert calls["load"] == 1
@@ -465,6 +465,7 @@ def test_out_of_order_iot_commits_change_the_version_token(client):
 def test_response_json_is_byte_identical_with_and_without_cache(client, monkeypatch):
     assert client.post("/api/iot/reset").status_code == 200
     endpoints = (
+        "/api/dashboard/summary",
         "/api/dashboard",
         "/api/priority",
         "/api/allocation",

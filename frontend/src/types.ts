@@ -17,7 +17,7 @@ export interface Terrain { type: string; difficulty: number; elevation_band: num
 export interface Route {
   id: string; depot: string; destination: string; distance_km: number; geo_length_km: number | null; road_condition: number; road_label: string
   terrain: Terrain; nominal_speed_kmh: number; effective_speed_kmh: number; eta_h: number; delay_h: number; weather_risk: number; weather_level: string
-  risk: number; risk_level: string; vehicle_capacity: number; feasible: boolean; coordinates: [number, number][]
+  risk: number; risk_level: string; vehicle_capacity: number; feasible: boolean; blocked_reason?: string; coordinates: [number, number][]
   combined_score?: number; decision?: string
 }
 export interface InvItem {
@@ -52,6 +52,55 @@ export interface Dashboard {
   forecast_chart: { date: string; actual: number | null; forecast: number | null }[]
   system_status: { engine: string; ok: boolean; detail: string }[]
   data_coverage: Record<string, number>; pipeline: { stage: string; detail: string }[]
+}
+export interface DecisionItem {
+  rank: number
+  location: string
+  supply: string
+  status: Status
+  score: number
+  days_cover: number
+  stockout_date: string
+  need: number
+  allocated: number
+  unmet: number
+  unmet_reason: string
+  legs: { vehicle: string; route: string; depot: string; quantity: number }[]
+  depot: string | null
+  route_id: string | null
+  eta_h: number | null
+  route_risk: number | null
+  route_risk_level: string | null
+  headline: string
+  reason: string
+  components: Record<string, number>
+}
+export interface TransportSummary {
+  available_units: number
+  committed_units: number
+  short_units: number
+  total_need_units: number
+  unmet_units: number
+  capacity_left_units: number
+}
+export interface DashboardSummary {
+  kpis: Record<string, number | string>
+  scenario: Record<string, number>
+  scenario_active: boolean
+  freshness: {
+    history_through: string | null
+    last_inventory_event_at: string | null
+    forecasts_generated_at: string | null
+    models: Record<string, number>
+  }
+  model: { id: string; family: string; fallback_reason: string | null }
+  decisions: DecisionItem[]
+  locations: Loc[]
+  routes: Route[]
+  inventory_matrix: InvItem[]
+  vehicles: Vehicle[]
+  transport: TransportSummary
+  recent_events: IotEvent[]
 }
 export interface Container { container_id: string; source: string; destination: string; supply: string; quantity: number; status: string; last_update_sim: string; route: string; vehicle: string }
 export interface IotEvent {
