@@ -11,12 +11,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import DataError, DBAPIError, OperationalError
+from psycopg import errors as pg_errors
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import auth, bootstrap, config, migrate, repository as repo
+from . import auth, bootstrap, buildinfo, config, migrate, repository as repo
 from .database import get_db
+from .errors import NotReadyError
 from .observability import configure_logging, metrics, request_id_var, scrub
 from .routers import decision, forecast, gis, inventory, iot, ml, simulation
 from .security import SlidingWindowLimiter
@@ -127,22 +129,56 @@ async def bad_data(_: Request, exc: Exception):
     return _error(422, "INVALID_INPUT", "A submitted value cannot be processed.")
 
 
-@app.exception_handler(OperationalError)
+def _reference(request: Request) -> str:
+    return getattr(request.state, "request_id", "") or request_id_var.get("")
+
+
+def classify_db_error(exc: DBAPIError) -> tuple[int, str, str]:
+    """Map a database exception to (HTTP status, code, safe message). Only connection-class failures are reported as an outage (F-05)."""
+    if isinstance(exc, (OperationalError, InterfaceError)) or getattr(exc, "connection_invalidated", False):
+        return 503, "DB_UNAVAILABLE", "Database unavailable. Check that PostgreSQL/PostGIS is running."
+    if isinstance(exc, IntegrityError):
+        return 409, "CONFLICT", "The change conflicts with the current data (it may already exist or have changed). Reload and try again."
+    if isinstance(exc.orig, pg_errors.InsufficientPrivilege):
+        return 403, "FORBIDDEN", "The database refused this operation for your role."
+    return 500, "INTERNAL_ERROR", "Unexpected database error."
+
+
 @app.exception_handler(DBAPIError)
-async def db_unavailable(_: Request, exc: Exception):
-    metrics.inc("database_errors")
-    log.error("database error: %s", scrub(str(exc).splitlines()[0] if str(exc) else type(exc).__name__))
-    return _error(503, "DB_UNAVAILABLE", "Database unavailable. Check that PostgreSQL/PostGIS is running.")
+async def db_error(request: Request, exc: DBAPIError):
+    status, code, message = classify_db_error(exc)
+    first_line = scrub(str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
+    metrics.inc({503: "database_errors", 409: "database_conflicts", 403: "database_permission_denied"}.get(status, "database_errors_other"))
+    if status == 409:
+        log.warning("database conflict: %s", first_line)
+    else:
+        log.error("database error (%s): %s", code, first_line)
+    if status >= 500 and code == "INTERNAL_ERROR":
+        message = f"{message} Quote reference {_reference(request)} when reporting it."
+    return _error(status, code, message)
 
 
-@app.exception_handler(RuntimeError)
-async def not_ready(_: Request, exc: RuntimeError):
+@app.exception_handler(NotReadyError)
+async def not_ready(_: Request, exc: NotReadyError):
     metrics.inc("not_ready_errors")
     log.error("service not ready: %s", scrub(str(exc)))
     return _error(503, "NOT_READY", "The service is not ready: initial data load or forecast generation has not completed. See the system status page.")
 
 
+@app.exception_handler(RuntimeError)
+async def runtime_error(request: Request, exc: RuntimeError):
+    # a RuntimeError that is not NotReadyError is a defect, not an outage: report 500 so clients do not retry and on-call looks at the code
+    metrics.inc("unhandled_errors")
+    log.error("unexpected runtime error: %s", scrub(str(exc)))
+    return _error(500, "INTERNAL_ERROR", f"Unexpected server error. Quote reference {_reference(request)} when reporting it.")
+
+
 # ------------------------------------------------------------------------------------------------------------------ health
+def _build() -> dict:
+    """Which code is running (F-02/F-18). The commit id is public anyway (open repository); it lets the UI detect version skew."""
+    return {"git_sha": buildinfo.GIT_SHA, "api_version": app.version}
+
+
 def _model_component() -> dict:
     r = ms.resolve_forecast()
     f, ferr = ms.forecaster()
@@ -185,7 +221,7 @@ def ready(db: Session = Depends(get_db)):
 @app.get("/api/health", tags=["health"])
 def health(db: Session = Depends(get_db), user: auth.Principal | None = Depends(auth.optional_principal)):
     """API / database / model status. Anonymous callers get statuses only; signed-in users also get versions and counts."""
-    notice = {"data_notice": config.DATA_NOTICE, "simulated_iot": True}
+    notice = {"data_notice": config.DATA_NOTICE, "simulated_iot": True, "build": _build()}
     ok, err = _db_check(db)
     models = _model_component()
     comps = {"api": {"status": "up"}, "database": {"status": "up" if ok else "down"}, "startup": {"status": "complete" if bootstrap.is_ready() else "pending"},
@@ -236,7 +272,7 @@ def health_detail(db: Session = Depends(get_db), p: auth.Principal | None = Depe
         startup_out = {"complete": bootstrap.is_ready(), "attempts": None, "last_error": None, "last_success_at": None}
         operational = {"counters": {}, "timestamps": {}, "uptime_seconds": snap["uptime_seconds"]}
         reg = _public_registry_status()
-    out = {"environment": config.APP_ENV, "api_version": app.version, "database": {"connected": ok, "schema_version": None},
+    out = {"environment": config.APP_ENV, "api_version": app.version, "build": _build(), "database": {"connected": ok, "schema_version": None},
            "startup": startup_out, "models": reg, "model_state": models["_detail"], "operational": operational}
     if p is not None and p.can("admin"):
         out["database"]["target"] = config.database_target(config.DATABASE_URL)       # host and database name: administrators only
@@ -244,6 +280,7 @@ def health_detail(db: Session = Depends(get_db), p: auth.Principal | None = Depe
         try:
             if p is not None:
                 out["database"]["schema_version"] = migrate.current_version()
+                out["database"]["expected_schema_version"] = migrate.expected_version()
             out["data_freshness"] = repo.data_freshness(db)
             out["forecast_meta"] = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in repo.forecast_meta(db).items()}
         except Exception as e:  # noqa: BLE001

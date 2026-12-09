@@ -79,7 +79,7 @@ To execute deployment on Vercel:
    - **Output Directory**: `dist`
    - **Install Command**: `npm install`
 5. **Environment Variables**:
-   - `VITE_API_BASE`: (Optional) Leave unset if using the `/api` rewrite proxy, or set to your Render backend URL (e.g., `https://<name>.onrender.com`).
+   - `VITE_API_BASE`: **Leave unset.** The app must call the API through the same-origin `/api` rewrite. A cross-origin value such as `https://<name>.onrender.com` is blocked by the CSP (`connect-src 'self'`), and the SameSite=Strict session cookie would not be sent. It took production down on 2026-12-09 (audit F-01). Production builds now fail if it is set to another origin.
 6. Click **Deploy**.
 7. In `frontend/vercel.json`, replace `destination: "https://predictive-logistics-backend.onrender.com/api/:path*"` with your actual live Render service URL if using reverse-proxying.
 8. Once deployed, verify:

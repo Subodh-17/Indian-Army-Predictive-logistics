@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { ApiError, get, post, useApi, useCatalog } from '../api'
 import IotFlow, { type FlowState } from '../components/IotFlow'
 import { useApp } from '../state'
 import { useAuth } from '../auth'
 import { usePalette } from '../theme'
-import { Async, Btn, act, Card, ErrorBox, GridHalf, PageTitle, StatusTag, Table, Tag } from '../components/ui'
+import { Async, Btn, act, Card, ConfirmDialog, ErrorBox, GridHalf, PageTitle, StatusTag, Table, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
 import { fx } from '../format'
 import type { InvItem, IotEvent } from '../types'
@@ -104,6 +104,8 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<ApiError | null>(null)
   const [out, setOut] = useState<IotResult[] | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const closeReset = useCallback(() => setConfirmReset(false), [])
   async function run(fn: () => Promise<IotResult[]>, opts?: { item?: { l: string; s: string }; reset?: boolean; req?: NonNullable<IotResult['request']> & { device_id?: string; tag_id?: string } }) {
     setBusy(true); setErr(null)
     try {
@@ -136,8 +138,13 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
         <label className="text-[11px] text-mu">QUANTITY<br /><input type="number" min={0} step={10} className="w-24" value={v.quantity} onChange={e => setV({ ...v, quantity: Number(e.target.value) })} /></label>
         <Btn type="submit" primary disabled={busy}>SEND SCAN</Btn>
         <Btn disabled={busy} onClick={() => run(async () => (await post<{ events: IotResult[] }>('/api/iot/simulate', { count: 5 })).events)}>RUN SIMULATOR ×5</Btn>
-        {can('admin') && <Btn disabled={busy} onClick={() => run(async () => { await post('/api/iot/reset'); return [] }, { reset: true })}>RESET INVENTORY</Btn>}
+        {can('admin') && <Btn disabled={busy} onClick={() => setConfirmReset(true)} data-testid="reset-inventory">RESET INVENTORY</Btn>}
       </form>
+      {confirmReset && (
+        <ConfirmDialog title="Reset all inventory?" phrase="RESET" confirmLabel="RESET INVENTORY" busy={busy} onCancel={closeReset}
+          onConfirm={() => { setConfirmReset(false); run(async () => { await post('/api/iot/reset'); return [] }, { reset: true }) }}
+          consequence={<>Every stock level returns to its scenario starting value and <b>all recorded IoT and RFID events are deleted</b>. Alerts, priorities and allocations are recalculated. This cannot be undone. The reset is written to the audit log under your name.</>} />
+      )}
       {err && <ErrorBox error={err} />}
       {out && out.length > 0 && (
         <div role="status" data-testid="iot-result" className="text-[12px]">

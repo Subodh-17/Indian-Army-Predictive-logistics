@@ -6,6 +6,7 @@ export interface Health {
   status: 'ok' | 'degraded'; api: string; data_notice: string; simulated_iot: boolean
   database: { connected: boolean; postgis?: string; counts?: Record<string, number>; error?: string }
   components?: Record<string, { status: string; family?: string }>
+  build?: { git_sha: string; api_version: string }
 }
 export interface Loc {
   id: string; name: string; kind: 'DEPOT' | 'FORWARD'; lat: number; lon: number; status: Status | null

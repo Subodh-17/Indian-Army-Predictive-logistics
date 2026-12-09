@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError, post, useApi } from '../api'
 import { useAuth } from '../auth'
+import { describeBuild } from '../apiBase'
 import { Async, Btn, Card, ErrorBox, GridHalf, KV, Note, PageHeader, Tag } from '../components/ui'
 
 interface Detail {
-  environment: string; api_version: string
-  database: { connected: boolean; target?: string; schema_version: string | null }
+  environment: string; api_version: string; build?: { git_sha: string; api_version: string }
+  database: { connected: boolean; target?: string; schema_version: string | null; expected_schema_version?: string }
   startup: { complete: boolean; attempts: number | null; last_error: string | null; last_success_at: string | null }
   models: { mode: string; demand_forecast: { loaded: boolean; error: string | null; loaded_at: string | null; artefact?: { model_id: string; created_utc: string; sha256?: string } | null; promotion?: { status: string } | null }
     shortage_risk: { loaded: boolean; error: string | null; loaded_at: string | null; artefact?: { model_id: string } | null } }
@@ -64,8 +65,12 @@ export default function System() {
         <GridHalf>
           <Card title="SERVICE">
             <KV rows={[['Environment', s.environment], ['API version', s.api_version],
+              ['Build (web · API)', (() => { const b = describeBuild(import.meta.env.VITE_GIT_SHA, s.build?.git_sha)
+                return <span data-testid="sys-build">{b.web ?? 'dev'} · {b.api ?? 'unknown'}{b.skew && <> <Tag tone="wr">DIFFERENT COMMITS</Tag></>}</span> })()],
               ['Database', <span data-testid="sys-db"><Tag tone={s.database.connected ? 'ok' : 'cr'}>{s.database.connected ? 'CONNECTED' : 'DOWN'}</Tag> {s.database.target ?? ''}</span>],
-              ['Schema version', s.database.schema_version ?? 'unknown'],
+              ['Schema version', <span>{s.database.schema_version ?? (user ? 'unknown' : 'sign in to view')}
+                {s.database.expected_schema_version && s.database.schema_version && s.database.expected_schema_version !== s.database.schema_version
+                  && <> <Tag tone="wr">RELEASE EXPECTS {s.database.expected_schema_version}</Tag></>}</span>],
               ['Start-up', <Tag tone={s.startup.complete ? 'ok' : 'wr'}>{s.startup.complete ? 'COMPLETE' : 'PENDING'}</Tag>],
               ['Process uptime', dur(s.operational.uptime_seconds)]]} />
             {s.startup.last_error && <Note>Last start-up error: {s.startup.last_error}</Note>}

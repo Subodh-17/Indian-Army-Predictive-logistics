@@ -1,4 +1,4 @@
-import { Fragment, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { ApiError, type ApiState } from '../api'
 import type { Status } from '../types'
 
@@ -119,11 +119,14 @@ export function Loading({ what = 'data' }: { what?: string }) {
 export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   const title = error.code === 'BACKEND_UNREACHABLE' ? 'Backend unavailable'
     : error.code === 'BACKEND_TIMEOUT' ? 'Request timed out'
-    : error.code === 'DB_UNAVAILABLE' ? 'Database unavailable' : error.code === 'NOT_READY' ? 'Service not ready' : error.code === 'FORBIDDEN' ? 'Not permitted' : error.code === 'RATE_LIMITED' ? 'Too many requests' : 'Request failed'
+    : error.code === 'DB_UNAVAILABLE' ? 'Database unavailable' : error.code === 'NOT_READY' ? 'Service not ready' : error.code === 'FORBIDDEN' ? 'Not permitted' : error.code === 'RATE_LIMITED' ? 'Too many requests'
+    : error.code === 'CONFLICT' ? 'Conflicting change' : error.code === 'INTERNAL_ERROR' ? 'Server error' : 'Request failed'
   const hint = error.code === 'BACKEND_UNREACHABLE' ? 'Check your connection, then retry. If it persists, contact the administrator.'
     : error.code === 'BACKEND_TIMEOUT' ? 'The backend did not respond in time (it may be waking from sleep). Retry shortly.'
     : error.code === 'DB_UNAVAILABLE' || error.code === 'NOT_READY' ? 'Retry in a moment. If it persists, the administrator can check the system status and server logs.'
-    : error.code === 'FORBIDDEN' ? 'Your role does not allow this action.' : ''
+    : error.code === 'FORBIDDEN' ? 'Your role does not allow this action.'
+    : error.code === 'CONFLICT' ? 'The data changed or already exists. Reload, check the current values, then try again.'
+    : error.code === 'INTERNAL_ERROR' ? 'Retrying will not help. Report the reference above to the administrator.' : ''
   return (
     <div role="alert" className="border border-cr/80 bg-errbg text-errtx p-4 rounded shadow-bento">
       <div className="flex items-center gap-2 mb-1">
@@ -184,3 +187,39 @@ export const PageHeader = ({ title, subtitle, meta }: { title: ReactNode; subtit
     {meta && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-mu">{meta}</div>}
   </header>
 )
+
+/**
+ * Typed confirmation for destructive actions (audit F-04): the confirm button stays disabled until the exact phrase is typed.
+ * Escape, Cancel or a click on the backdrop closes it without calling onConfirm; focus returns to the element that opened it.
+ */
+export function ConfirmDialog({ title, consequence, phrase, confirmLabel, busy = false, onConfirm, onCancel }: {
+  title: string; consequence: ReactNode; phrase: string; confirmLabel: string; busy?: boolean; onConfirm: () => void; onCancel: () => void
+}) {
+  const [typed, setTyped] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const opener = useRef<Element | null>(null)
+  useEffect(() => {
+    opener.current = document.activeElement
+    input.current?.focus()
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey); if (opener.current instanceof HTMLElement) opener.current.focus() }
+  }, [onCancel])
+  const ok = typed.trim() === phrase
+  return (
+    <div className="fixed inset-0 z-[2000] bg-black/60 flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+      <form role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc" data-testid="confirm-dialog"
+        onSubmit={e => { e.preventDefault(); if (ok && !busy) onConfirm() }} className="bg-pn border border-cr/70 rounded p-5 w-full max-w-md">
+        <h2 id="confirm-title" className="text-[16px] font-semibold text-tx mb-2">{title}</h2>
+        <div id="confirm-desc" className="text-[14px] text-tx leading-relaxed mb-4">{consequence}</div>
+        <label htmlFor="confirm-input" className="block text-[13px] text-mu mb-1">Type <b className="font-mono text-tx">{phrase}</b> to confirm</label>
+        <input id="confirm-input" ref={input} autoComplete="off" spellCheck={false} value={typed} onChange={e => setTyped(e.target.value)}
+          className="w-full mb-4" data-testid="confirm-input" />
+        <div className="flex justify-end gap-2">
+          <Btn onClick={onCancel} data-testid="confirm-cancel">Cancel</Btn>
+          <Btn type="submit" primary disabled={!ok || busy} data-testid="confirm-submit">{confirmLabel}</Btn>
+        </div>
+      </form>
+    </div>
+  )
+}
