@@ -6,6 +6,7 @@ import { ThemeProvider, useTheme } from './theme'
 import type { Health } from './types'
 import { Btn, Loading } from './components/ui'
 import { roadLabel, weatherLabel } from './format'
+import { createPoller, healthSignature } from './polling'
 import Login from './pages/Login'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -77,10 +78,17 @@ function Shell() {
   useEffect(() => { if (user) setLoginOpen(false) }, [user])
 
   useEffect(() => {
+    // F-17: no polling while the tab is hidden; poll at once when it returns; slow to 60 s while nothing changes.
     let alive = true
-    const poll = () => get<Health>('/api/health').then(h => { if (alive) { setHealth(h); setHErr(null) } }).catch(e => { if (alive) { setHErr(e); setHealth(null) } })
-    poll(); const i = setInterval(poll, 10000)
-    return () => { alive = false; clearInterval(i) }
+    const poller = createPoller(
+      () => get<Health>('/api/health')
+        .then(h => { if (alive) { setHealth(h); setHErr(null) } return healthSignature(h) })
+        .catch(e => { if (alive) { setHErr(e); setHealth(null) } return null }),
+      { isHidden: () => document.visibilityState === 'hidden', setTimer: (fn, ms) => window.setTimeout(fn, ms), clearTimer: id => window.clearTimeout(id as number) })
+    const onVis = () => poller.visibilityChanged()
+    document.addEventListener('visibilitychange', onVis)
+    poller.start()
+    return () => { alive = false; poller.stop(); document.removeEventListener('visibilitychange', onVis) }
   }, [])
   useEffect(() => { get<{ kpis: { critical_shortages: number } }>('/api/dashboard').then(d => setCrit(d.kpis.critical_shortages)).catch(() => setCrit(null)) }, [refreshKey])
   const [model, setModel] = useState<{ id: string; family: string } | null>(null)

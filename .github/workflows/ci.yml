@@ -12,6 +12,8 @@ on:
       - main
       - master
 
+# Versions track production (audit F-20): Python 3.12 (backend/Dockerfile python:3.12-slim) and PostgreSQL 17 (Supabase PG 17.x).
+# PostGIS: production reports 3.3.7; the closest maintained PG17 image is 3.5, so PostGIS-version-specific behaviour is still not covered.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -25,7 +27,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Install Ruff
         run: pip install ruff
       - name: Run Ruff Linting
@@ -75,7 +77,7 @@ jobs:
       - name: Set up Python (Terminology Dist Audit)
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Run Terminology Audit (--dist)
         run: python scripts/audit_terminology.py --dist
 
@@ -84,7 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       db:
-        image: postgis/postgis:16-3.4
+        image: postgis/postgis:17-3.5
         env:
           POSTGRES_DB: logistics_test
           POSTGRES_USER: postgres
@@ -101,7 +103,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
             backend/requirements.txt
@@ -124,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       db:
-        image: postgis/postgis:16-3.4
+        image: postgis/postgis:17-3.5
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -143,7 +145,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
