@@ -184,7 +184,7 @@ with sync_playwright() as p:
 
     # =============================================================== SIMULATION
     go('Simulation'); pg.wait_for_selector('text=SCENARIO CONTROLS')
-    for i, v in (('sd', 30), ('sw', 100), ('sr', 100), ('sv', 40)): pg.eval_on_selector('#' + i, setr, str(v))
+    for i, v in (('sd', 30), ('sw', 100), ('sr', 100), ('sv', 60)): pg.eval_on_selector('#' + i, setr, str(v))
     pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('[data-testid=response-list]', timeout=20000); pg.wait_for_timeout(1500)
     sim = api('/api/simulation/run', 'POST', {'demand_increase': .3, 'weather_severity': 1, 'road_degradation': 1, 'vehicle_availability': .6})
     rl = pg.locator('[data-testid=response-list] > li'); rt = pg.inner_text('[data-testid=response-list]'); vd = pg.inner_text('[data-testid=response-verdict]')
@@ -222,7 +222,7 @@ with sync_playwright() as p:
     pg.locator('[data-testid=iot-flow]').screenshot(path=f'{SHOTS}/iot_flow.png')
     pg.click('button:has-text("RUN SIMULATOR")'); pg.wait_for_timeout(2500)
     check('IoT flow', 'simulator batch shows "latest of 5 scans"', 'latest of 5 scans' in pg.inner_text('[data-testid=iot-flow]'))
-    pg.click('button:has-text("RESET INVENTORY")'); pg.wait_for_selector('text=Inventory restored'); pg.wait_for_timeout(900)
+    pg.click('button:has-text("RESET INVENTORY")'); pg.fill('[data-testid=confirm-input]', 'RESET'); pg.click('[data-testid=confirm-submit]'); pg.wait_for_selector('text=Inventory restored'); pg.wait_for_timeout(900)
     check('IoT flow', 'reset returns the flow to idle and the baseline to 8 critical', 'Waiting for a scan' in pg.inner_text('[data-testid=iot-flow]') and api('/api/dashboard')['kpis']['risk_index'] == 62)
 
     # =============================================================== BOTH THEMES: placeholders, mobile 390px, screenshots
