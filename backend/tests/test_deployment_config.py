@@ -367,10 +367,10 @@ def test_role_init_script_runs_against_a_real_database_and_is_idempotent(db_avai
         assert admin.execute("select pg_get_userbyid(datdba) from pg_database where datname = %s", (db,)).fetchone()[0] == "plsd_owner"
         owner_url = f"postgresql+psycopg://plsd_owner:{env['OWNER_DB_PASSWORD']}@{u.hostname}:{u.port or 5432}/{db}"
         from app import migrate
-        assert migrate.migrate(owner_url) == ["0001", "0002", "0003", "0004", "0005"]      # a NON-superuser owner can run every migration (PostGIS already present)
+        assert migrate.migrate(owner_url) == ["0001", "0002", "0003", "0004", "0005", "0006"]      # a NON-superuser owner can run every migration (PostGIS already present)
         migrate.grant_app_privileges("plsd_app", owner_url)
         app_url = owner_url.replace("plsd_owner:" + env["OWNER_DB_PASSWORD"], "plsd_app:" + env["APP_DB_PASSWORD"])
-        assert migrate.verify_schema(app_url) == "0005"
+        assert migrate.verify_schema(app_url) == "0006"
         with psycopg.connect(app_url.replace("postgresql+psycopg://", "postgresql://"), autocommit=True) as c:
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute("CREATE TABLE nope (i int)")

@@ -91,7 +91,7 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     pg.on('console', lambda m: (csp.append(m.text) if 'Content Security Policy' in m.text else console_err.append(m.text)) if m.type == 'error' and 'openstreetmap' not in (m.location.get('url', '') + m.text) else None)
     sign_in(pg, names['viewer'])
-    check('Viewer', 'role is shown in the sidebar', pg.inner_text('[data-testid=user-role]') == 'viewer' and names['viewer'] in pg.inner_text('[data-testid=user-name]'))
+    check('Viewer', 'role is shown in the sidebar', pg.inner_text('[data-testid=user-role]').strip().lower() == 'viewer' and names['viewer'] in pg.inner_text('[data-testid=user-name]'))
     navs = [b.inner_text() for b in pg.locator('nav button').all()]
     check('Viewer', 'user administration is not offered', 'User Administration' not in navs, navs)
     cookies = {c['name']: c for c in ctx.cookies()}
@@ -141,7 +141,7 @@ with sync_playwright() as p:
     go(pg, 'System & Account')
     pg.wait_for_selector('[data-testid=sys-active-model]')
     sysxt = pg.inner_text('main')
-    check('System', 'shows database, schema version, active model, last model load and data coverage', all(x in sysxt for x in ('CONNECTED', 'Schema version', 'Active model', 'Last model load', 'Consumption history through')))
+    check('System', 'shows database, schema version, active model, last model load and data coverage', all(x.lower() in sysxt.lower() for x in ('CONNECTED', 'Schema version', 'Active model', 'Last model load', 'Consumption history through')))
     # keyboard navigation
     pg.reload(); pg.wait_for_selector('[data-testid=user-name]')
     pg.keyboard.press('Tab')

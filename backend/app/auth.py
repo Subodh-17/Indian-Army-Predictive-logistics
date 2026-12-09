@@ -17,12 +17,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, models as m, security as sec
-from .database import SessionLocal, get_db
+from .database import SessionLocal, get_db, set_db_context
 from .observability import metrics
 
 log = logging.getLogger("logistics.auth")
@@ -70,9 +70,24 @@ def audit(actor: str | None, action: str, outcome: str, *, target: str | None = 
     try:
         own = db is None
         s = db or SessionLocal()
+        if own or "rls_ctx" not in s.info:
+            set_db_context(s, role="auth_lookup")
         try:
-            s.add(m.AuditLogRow(actor=actor, action=action, outcome=outcome, target=target, client_ip=ip, detail=sec.redact(detail or {})))
+            s.execute(
+                insert(m.AuditLogRow).values(
+                    actor=actor,
+                    action=action,
+                    outcome=outcome,
+                    target=target,
+                    client_ip=ip,
+                    detail=sec.redact(detail or {}),
+                )
+            )
             s.commit()
+        except Exception:
+            if not own:
+                s.rollback()
+            raise
         finally:
             if own:
                 s.close()
@@ -98,14 +113,18 @@ def _resolve(request: Request, db: Session) -> Principal | None:
         claims = sec.decode_token(config.settings.jwt_secret, token)
     except sec.TokenError:
         return None
+    set_db_context(db, role="token_verify", actor_id=claims.user_id)
     user = db.get(m.UserRow, claims.user_id)
     if user is None or not user.is_active or user.token_version != claims.token_version:
+        set_db_context(db, role="evaluator")
         return None
     if via == "cookie" and request.method not in SAFE_METHODS:
         if not sec.csrf_ok(config.settings.jwt_secret, claims.jti, request.headers.get("x-csrf-token")):
+            set_db_context(db, role="evaluator")
             metrics.inc("csrf_rejections")
             audit(user.username, "csrf_rejected", "denied", target=request.url.path, ip=get_client_ip(request))
             raise HTTPException(403, detail={"code": "CSRF_FAILED", "detail": "Missing or invalid CSRF token. Reload the page and try again."})
+    set_db_context(db, role=user.role, actor_id=user.id)
     return Principal(user.id, user.username, user.role, claims.jti, via)
 
 
@@ -199,6 +218,8 @@ def _policy(password: str, username: str) -> None:
 
 # ------------------------------------------------------------------------------------------------------------------ users
 def create_user(db: Session, username: str, password: str, role: str) -> m.UserRow:
+    if "rls_ctx" not in db.info:
+        set_db_context(db, role="system")
     username = username.strip().lower()
     if not sec.USERNAME_RE.match(username):
         raise ValueError("User name must be 3-40 characters: lower-case letters, digits, '.', '_' or '-', starting with a letter or digit.")
@@ -213,6 +234,8 @@ def create_user(db: Session, username: str, password: str, role: str) -> m.UserR
 
 def ensure_bootstrap_admin(db: Session) -> str:
     """First-run administrator from BOOTSTRAP_ADMIN_USERNAME / _PASSWORD (only when the users table is empty)."""
+    if "rls_ctx" not in db.info:
+        set_db_context(db, role="system")
     s = config.settings
     if db.scalar(select(func.count()).select_from(m.UserRow)):
         return "users-exist"
@@ -240,6 +263,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
             audit(name, "login", "denied", ip=ip, detail={"reason": "rate_limited"})
             raise HTTPException(429, detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
                                 headers={"Retry-After": str(config.settings.login_window_seconds)})
+    set_db_context(db, role="auth_lookup", auth_username=name)
     user = db.scalar(select(m.UserRow).where(m.UserRow.username == name))
     ok = False
     if user is not None and user.is_active:
@@ -247,11 +271,13 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     else:
         sec.burn_password_check(body.password, config.settings.password_scrypt_log_n)
     if not ok:
+        set_db_context(db, role="evaluator")
         _login_failures.hit(key)
         _login_ip_failures.hit(ip)
         metrics.inc("login_failures")
         audit(name, "login", "failure", ip=ip)
         raise HTTPException(401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."})   # same answer for unknown user / bad password / inactive
+    set_db_context(db, role=user.role, actor_id=user.id)
     _login_failures.reset(key)
     if sec.needs_rehash(user.password_hash, config.settings.password_scrypt_log_n):
         user.password_hash = sec.hash_password(body.password, config.settings.password_scrypt_log_n)

@@ -109,7 +109,9 @@ def current_version(url: str | None = None) -> str | None:
     with psycopg.connect(dsn_of(url or config.DATABASE_URL), autocommit=True) as conn:
         if not _table_exists(conn, "schema_migrations"):
             return None
-        row = conn.execute("select max(version) from schema_migrations").fetchone()
+        with conn.transaction():
+            conn.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
+            row = conn.execute("select max(version) from schema_migrations").fetchone()
         return row[0] if row else None
 
 
@@ -172,11 +174,56 @@ def verify_schema(url: str | None = None, directory: Path | None = None) -> str:
     return have
 
 
-def _ensure_role_policy(conn: psycopg.Connection, table: str, policy_prefix: str, cmd: str, role_ident: psycopg.sql.Identifier) -> None:
+_SCOPED_CLAUSES: dict[tuple[str, str], str] = {
+    ("schema_migrations", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('viewer', 'operator', 'admin', 'system'))",
+    ("users", "SELECT"): (
+        "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system') "
+        "OR ((SELECT app_internal.actor_role()) IN ('viewer', 'operator', 'token_verify') AND id = (SELECT app_internal.actor_id())) "
+        "OR ((SELECT app_internal.actor_role()) = 'auth_lookup' AND username = (SELECT app_internal.auth_username())))"
+    ),
+    ("users", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('admin', 'system') AND role IN ('viewer', 'operator', 'admin'))",
+    ("users", "UPDATE"): (
+        "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system') "
+        "OR ((SELECT app_internal.actor_role()) IN ('viewer', 'operator') AND id = (SELECT app_internal.actor_id()))) "
+        "WITH CHECK (((SELECT app_internal.actor_role()) IN ('admin', 'system') AND role IN ('viewer', 'operator', 'admin')) "
+        "OR ((SELECT app_internal.actor_role()) IN ('viewer', 'operator') AND id = (SELECT app_internal.actor_id()) "
+        "AND role = (SELECT app_internal.actor_role()) AND is_active IS TRUE))"
+    ),
+    ("audit_log", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system'))",
+    ("audit_log", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('admin', 'operator', 'viewer', 'auth_lookup', 'system') AND outcome IN ('success', 'denied', 'failure'))",
+    ("inventory", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
+    ("inventory", "UPDATE"): "USING ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system')) WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND stock >= 0)",
+    ("iot_events", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
+    ("iot_events", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND simulated IS TRUE)",
+    ("iot_events", "DELETE"): "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system'))",
+    ("simulation_runs", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
+    ("simulation_runs", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND pg_catalog.jsonb_typeof(params) = 'object')",
+    ("forecasts", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
+    ("forecasts", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('admin', 'system') AND value >= 0)",
+    ("forecasts", "DELETE"): "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system'))",
+}
+
+
+def _policy_clause(table: str, cmd: str, has_internal: bool) -> str:
+    if not has_internal:
+        return "WITH CHECK (true)" if cmd == "INSERT" else ("USING (true) WITH CHECK (true)" if cmd == "UPDATE" else "USING (true)")
+    if (table, cmd) in _SCOPED_CLAUSES:
+        return _SCOPED_CLAUSES[(table, cmd)]
+    if table in ("alerts", "priority_scores", "allocations"):
+        if cmd == "SELECT":
+            return "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))"
+        if cmd == "INSERT":
+            return "WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND scenario_key = 'baseline')"
+        if cmd == "DELETE":
+            return "USING ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND scenario_key = 'baseline')"
+    return "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))"
+
+
+def _ensure_role_policy(conn: psycopg.Connection, table: str, policy_prefix: str, cmd: str, role_ident: psycopg.sql.Identifier, *, has_internal: bool = True) -> None:
     pname = psycopg.sql.Identifier(f"{policy_prefix}_{cmd.lower()}")
     tbl = psycopg.sql.Identifier(table)
     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON {}").format(pname, tbl))
-    clause = "WITH CHECK (true)" if cmd == "INSERT" else ("USING (true) WITH CHECK (true)" if cmd == "UPDATE" else "USING (true)")
+    clause = _policy_clause(table, cmd, has_internal)
     conn.execute(psycopg.sql.SQL(f"CREATE POLICY {{}} ON {{}} FOR {cmd} TO {{}} {clause}").format(pname, tbl, role_ident))
 
 
@@ -191,12 +238,16 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
         ident = psycopg.sql.Identifier(role)
         db = conn.execute("select current_database()").fetchone()[0]
         policy_prefix = "plsd_app" if role == "plsd_app" else f"app_{role}"[:50]
+        has_internal = bool(conn.execute("select to_regprocedure('app_internal.actor_role()') is not null").fetchone()[0])
         with conn.transaction():
             conn.execute("SET LOCAL lock_timeout = '5s'")
             conn.execute("SET LOCAL statement_timeout = '120s'")
             conn.execute(psycopg.sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(psycopg.sql.Identifier(db), ident))
             conn.execute(psycopg.sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(ident))
             conn.execute(psycopg.sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(ident))
+            if has_internal:
+                conn.execute(psycopg.sql.SQL("GRANT USAGE ON SCHEMA app_internal TO {}").format(ident))
+                conn.execute(psycopg.sql.SQL("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app_internal TO {}").format(ident))
             for t in _ALL_APP_TABLES:
                 if _table_exists(conn, t):
                     conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {} FROM {}").format(psycopg.sql.Identifier(t), ident))
@@ -209,25 +260,39 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
             for t in _READ_ONLY_TABLES:
                 if _table_exists(conn, t):
                     conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE {} TO {}").format(psycopg.sql.Identifier(t), ident))
-                    _ensure_role_policy(conn, t, policy_prefix, "SELECT", ident)
+                    _ensure_role_policy(conn, t, policy_prefix, "SELECT", ident, has_internal=has_internal)
             for t in _APPEND_ONLY_TABLES:
                 if _table_exists(conn, t):
                     conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT ON TABLE {} TO {}").format(psycopg.sql.Identifier(t), ident))
-                    _ensure_role_policy(conn, t, policy_prefix, "SELECT", ident)
-                    _ensure_role_policy(conn, t, policy_prefix, "INSERT", ident)
+                    _ensure_role_policy(conn, t, policy_prefix, "SELECT", ident, has_internal=has_internal)
+                    _ensure_role_policy(conn, t, policy_prefix, "INSERT", ident, has_internal=has_internal)
             if _table_exists(conn, "users"):
                 conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT, UPDATE ON TABLE users TO {}").format(ident))
                 for cmd in ("SELECT", "INSERT", "UPDATE"):
-                    _ensure_role_policy(conn, "users", policy_prefix, cmd, ident)
+                    _ensure_role_policy(conn, "users", policy_prefix, cmd, ident, has_internal=has_internal)
             if _table_exists(conn, "inventory"):
                 conn.execute(psycopg.sql.SQL("GRANT SELECT, UPDATE ON TABLE inventory TO {}").format(ident))
                 for cmd in ("SELECT", "UPDATE"):
-                    _ensure_role_policy(conn, "inventory", policy_prefix, cmd, ident)
+                    _ensure_role_policy(conn, "inventory", policy_prefix, cmd, ident, has_internal=has_internal)
             for t in _CACHE_TABLES:
                 if _table_exists(conn, t):
                     conn.execute(psycopg.sql.SQL("GRANT SELECT, INSERT, DELETE ON TABLE {} TO {}").format(psycopg.sql.Identifier(t), ident))
                     for cmd in ("SELECT", "INSERT", "DELETE"):
-                        _ensure_role_policy(conn, t, policy_prefix, cmd, ident)
+                        _ensure_role_policy(conn, t, policy_prefix, cmd, ident, has_internal=has_internal)
+            if has_internal and _table_exists(conn, "spatial_ref_sys"):
+                owns_spatial = bool(conn.execute(
+                    "SELECT coalesce(bool_or(r.rolsuper OR pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER')), false) "
+                    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                    "CROSS JOIN pg_catalog.pg_roles r "
+                    "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' AND r.rolname = current_user"
+                ).fetchone()[0])
+                if owns_spatial:
+                    conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
+                    sp_pol = psycopg.sql.Identifier(f"{policy_prefix}_spatial_select")
+                    conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON public.spatial_ref_sys").format(sp_pol))
+                    conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))").format(sp_pol, ident))
+                else:
+                    log.info("skipping spatial_ref_sys grant/policy: extension table is not owned by current role")
             for s in _WRITE_SEQUENCES:
                 if _table_exists(conn, s):
                     conn.execute(psycopg.sql.SQL("GRANT USAGE, SELECT ON SEQUENCE {} TO {}").format(psycopg.sql.Identifier(s), ident))
@@ -252,6 +317,8 @@ def reset_database(url: str | None = None, *, confirm_database_name: str) -> Non
                 conn.execute("DROP VIEW IF EXISTS v_consumption_enriched")
                 conn.execute("DROP TABLE IF EXISTS audit_log, users, simulation_runs, iot_events, allocations, priority_scores, alerts, forecasts, "
                              "consumption, inventory, weather, terrain, routes, vehicles, depots, locations, supplies, schema_migrations CASCADE")
+                conn.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
+                conn.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
         finally:
             conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
     log.warning("database %s reset", name)

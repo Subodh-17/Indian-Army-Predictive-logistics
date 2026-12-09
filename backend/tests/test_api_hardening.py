@@ -185,7 +185,7 @@ def test_health_degraded_until_startup_completes(anon_client, monkeypatch):
 
 def test_health_detail_exposes_model_freshness_and_counters_but_no_secrets(client):
     j = client.get("/api/health/detail").json()
-    assert j["environment"] == "test" and j["startup"]["complete"] is True and j["database"]["schema_version"] == "0005"
+    assert j["environment"] == "test" and j["startup"]["complete"] is True and j["database"]["schema_version"] == "0006"
     assert j["model_state"]["active_model_id"] and "forecasts_generated_at" in j["data_freshness"] and j["data_freshness"]["history_through"]
     assert "counters" in j["operational"] and j["models"]["demand_forecast"]["loaded_at"]
     blob = json.dumps(j)

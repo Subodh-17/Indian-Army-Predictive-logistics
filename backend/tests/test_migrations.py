@@ -47,11 +47,11 @@ def q(url, sql, *a):
 
 def test_fresh_database_initialises_and_is_repeatable(scratch):
     done = migrate.migrate(scratch)
-    assert done == ["0001", "0002", "0003", "0004", "0005"] and migrate.current_version(scratch) == "0005"
+    assert done == ["0001", "0002", "0003", "0004", "0005", "0006"] and migrate.current_version(scratch) == "0006"
     assert migrate.migrate(scratch) == []                                    # second run: nothing to do
     assert migrate.seed_scenario(scratch) is True and migrate.seed_scenario(scratch) is False     # seeding is also repeatable
     assert q(scratch, "select count(*) from consumption")[0][0] == 5500
-    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 5
+    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 6
 
 
 def test_modified_migration_is_refused(scratch, tmp_path):
@@ -88,7 +88,7 @@ def test_v5_database_is_adopted_not_recreated(scratch):
     q(scratch, (MIGRATIONS / "0001_baseline.sql").read_text())            # what V5 had: tables, no history table
     q(scratch, "INSERT INTO supplies (id, base_daily_demand, weather_sensitivity, criticality_weight) VALUES ('Keep', 1, 0.1, 0.5)")
     done = migrate.migrate(scratch)
-    assert done == ["0002", "0003", "0004", "0005"]                                        # baseline recorded as adopted, newer ones applied
+    assert done == ["0002", "0003", "0004", "0005", "0006"]                                # baseline recorded as adopted, newer ones applied
     assert q(scratch, "select adopted from schema_migrations where version='0001'")[0][0] is True
     assert q(scratch, "select count(*) from supplies where id='Keep'")[0][0] == 1       # existing data untouched
 
@@ -97,7 +97,7 @@ def test_v5_legacy_database_without_forecast_intervals_migrates_cleanly(scratch)
     q(scratch, (MIGRATIONS / "0001_baseline.sql").read_text())
     q(scratch, "ALTER TABLE forecasts DROP COLUMN lo, DROP COLUMN hi, DROP COLUMN generated_at")
     done = migrate.migrate(scratch)
-    assert done == ["0002", "0003", "0004", "0005"]
+    assert done == ["0002", "0003", "0004", "0005", "0006"]
     cols = {r[0] for r in q(scratch, "SELECT column_name FROM information_schema.columns WHERE table_name='forecasts'")}
     assert {"lo", "hi", "generated_at"}.issubset(cols)
 
@@ -131,7 +131,7 @@ def test_destructive_reset_is_guarded(scratch, monkeypatch):
     with pytest.raises(migrate.MigrationError, match="production"):
         migrate.reset_database(scratch, confirm_database_name=name)
     monkeypatch.undo()
-    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 5
+    assert q(scratch, "select count(*) from schema_migrations")[0][0] == 6
     migrate.reset_database(scratch, confirm_database_name=name)
     assert q(scratch, "select to_regclass('public.locations')")[0][0] is None
 
@@ -197,13 +197,22 @@ def app_role(seeded):
 
 def test_application_role_can_do_everything_the_application_does(app_role):
     name, url = app_role
-    q(url, "UPDATE inventory SET stock = stock WHERE location_id = 'Base_01'")
-    q(url, "INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) VALUES ('d-1','t-1','COUNT','Base_01','Food',1,1,1)")
-    q(url, "INSERT INTO audit_log (action, outcome) VALUES ('x', 'success')")
-    q(url, "INSERT INTO users (username, password_hash, role) VALUES ('role_check', 'h', 'viewer')")
-    q(url, "DELETE FROM iot_events")
-    q(url, "DELETE FROM forecasts")
-    assert migrate.verify_schema(url) == "0005"                                   # reads the migration history without write access
+    # Default-deny: without verified transaction-local actor context, RLS hides rows & blocks mutations
+    assert q(url, "SELECT count(*) FROM locations")[0][0] == 0
+    assert q(url, "SELECT count(*) FROM users")[0][0] == 0
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        q(url, "INSERT INTO users (username, password_hash, role) VALUES ('noctx', 'h', 'viewer')")
+
+    with psycopg.connect(migrate.dsn_of(url), autocommit=False) as c:
+        c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
+        c.execute("UPDATE inventory SET stock = stock WHERE location_id = 'Base_01'")
+        c.execute("INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) VALUES ('d-1','t-1','COUNT','Base_01','Food',1,1,1)")
+        c.execute("INSERT INTO audit_log (action, outcome) VALUES ('x', 'success')")
+        c.execute("INSERT INTO users (username, password_hash, role) VALUES ('role_check', 'h', 'viewer')")
+        c.execute("DELETE FROM iot_events")
+        c.execute("DELETE FROM forecasts")
+        c.commit()
+    assert migrate.verify_schema(url) == "0006"                                   # reads the migration history without write access
 
 
 @pytest.mark.parametrize("sql", ["CREATE TABLE evil (id int)", "DROP TABLE inventory", "ALTER TABLE inventory ADD COLUMN x int", "TRUNCATE inventory",
@@ -220,8 +229,8 @@ def test_verify_schema_refuses_an_outdated_database_and_grants_validate_the_role
     d = tmp_path / "m"
     shutil.copytree(MIGRATIONS, d)
     migrate.migrate(scratch, d)
-    (d / "0006_next.sql").write_text("CREATE TABLE next_one (id int);\n")
-    with pytest.raises(migrate.MigrationError, match="needs 0006"):
+    (d / "0007_next.sql").write_text("CREATE TABLE next_one (id int);\n")
+    with pytest.raises(migrate.MigrationError, match="needs 0007"):
         migrate.verify_schema(scratch, d)
     with pytest.raises(migrate.MigrationError, match="role name"):
         migrate.grant_app_privileges("bad name; drop", scratch)
@@ -242,8 +251,8 @@ def test_cli_migrate_reports_the_version_with_the_migration_connection(scratch, 
         monkeypatch.setattr(config, "DATABASE_URL", app_url)                                               # the restricted role, NOT yet granted anything
         monkeypatch.setattr(config, "settings", replace(config.settings, database_url=app_url, migration_database_url=scratch))
         assert cli.main(["migrate"]) == 0
-        assert "version: 0005" in capsys.readouterr().out
-        assert cli.main(["grant-app-role", name]) == 0 and migrate.verify_schema(app_url) == "0005"
+        assert "version: 0006" in capsys.readouterr().out
+        assert cli.main(["grant-app-role", name]) == 0 and migrate.verify_schema(app_url) == "0006"
     finally:
         monkeypatch.undo()
         with psycopg.connect(_admin_dsn(), autocommit=True) as c:
@@ -259,13 +268,15 @@ def test_migration_checksums_are_lf_deterministic_and_gitattributes_pinned():
         "0003": "a3a2ac6c2b39eb05f9a788bc5e1f516c3d9508bc1748726d315cb27b7ab615ea",
         "0004": "7b2422c28d0fcf25f4fbc79edf74473b194f9833e28fa2aaab132c5629ab4982",
         "0005": "6cf8b317197dc70d4173b41c181a7f6b7c853dd232cc5b395ce69b76fb9a093b",
+        "0006": "9baaadef259f24c3a91da0ba4f4348555e582bfa419ac2c531859d9d52522b4e",
     }
     files = {f.version: f for f in migrate.discover(MIGRATIONS)}
-    assert list(files) == ["0001", "0002", "0003", "0004", "0005"]
+    assert list(files) == ["0001", "0002", "0003", "0004", "0005", "0006"]
     for ver, want_sha in expected_lf.items():
         assert files[ver].checksum == want_sha
-    raw_0005 = files["0005"].path.read_bytes()
-    assert b"\r" not in raw_0005 and hashlib.sha256(raw_0005).hexdigest() == expected_lf["0005"]
+    for ver in ("0005", "0006"):
+        raw_v = files[ver].path.read_bytes()
+        assert b"\r" not in raw_v and hashlib.sha256(raw_v).hexdigest() == expected_lf[ver]
     gitattrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "db/migrations/*.sql text eol=lf" in gitattrs
 

@@ -9,7 +9,7 @@ import time
 from sqlalchemy import func, select, text
 
 from . import auth, config, migrate, models as m, repository as repo
-from .database import SessionLocal, engine
+from .database import engine, system_session
 from .observability import metrics
 
 log = logging.getLogger("logistics.bootstrap")
@@ -44,7 +44,8 @@ def _wait_for_db() -> None:
 
 
 def _scenario_present() -> bool:
-    with engine.connect() as c:
+    with engine.begin() as c:
+        c.execute(text("SELECT pg_catalog.set_config('app.actor_role', 'system', true)"))
         ok = c.execute(text("select to_regclass('public.locations') is not null and to_regclass('public.consumption') is not null")).scalar()
         return bool(ok and c.execute(text("select count(*) from consumption")).scalar())
 
@@ -67,7 +68,7 @@ def initialise() -> dict:
                 raise RuntimeError("the database holds no scenario data and AUTO_SEED_SCENARIO=0; load data first or set AUTO_SEED_SCENARIO=1 "
                                    "to load the illustrative scenario (it is fictional and is not operational data)")
             seeded = migrate.seed_scenario()
-        with SessionLocal() as db:
+        with system_session() as db:
             admin_state = auth.ensure_bootstrap_admin(db)
             n = repo.ensure_forecasts(db)
             if n or not db.scalar(select(func.count()).select_from(m.AlertRow)):
