@@ -132,6 +132,8 @@ def test_cors_allows_only_configured_origins_and_never_wildcard(anon_client):
 
 
 def test_unhandled_exception_returns_generic_error_with_reference(client, monkeypatch):
+    from app.services import snapshot_cache
+    snapshot_cache.invalidate()
     monkeypatch.setattr(repo, "load_snapshot", lambda db: (_ for _ in ()).throw(ZeroDivisionError("internal detail /srv/app/secret.py")))
     r = client.get("/api/locations")
     assert r.status_code == 500 and r.json()["code"] == "INTERNAL_ERROR" and "secret.py" not in r.text
@@ -140,12 +142,16 @@ def test_unhandled_exception_returns_generic_error_with_reference(client, monkey
 
 def test_runtime_not_ready_message_is_generic(client, monkeypatch):
     from app.errors import NotReadyError
+    from app.services import snapshot_cache
+    snapshot_cache.invalidate()
     monkeypatch.setattr(repo, "load_snapshot", lambda db: (_ for _ in ()).throw(NotReadyError("PostgreSQL not reachable at 10.1.2.3 user=svc")))
     r = client.get("/api/locations")
     assert r.status_code == 503 and r.json()["code"] == "NOT_READY" and "10.1.2.3" not in r.text
 
 
 def test_plain_runtime_error_is_a_500_defect_not_a_503_outage(client, monkeypatch):
+    from app.services import snapshot_cache
+    snapshot_cache.invalidate()
     monkeypatch.setattr(repo, "load_snapshot", lambda db: (_ for _ in ()).throw(RuntimeError("bug at 10.1.2.3")))
     r = client.get("/api/locations")
     assert r.status_code == 500 and r.json()["code"] == "INTERNAL_ERROR" and "10.1.2.3" not in r.text

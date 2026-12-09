@@ -7,7 +7,7 @@ from .. import auth, repository as repo
 from ..database import get_db
 from ..schemas import IotEventOut, IotSimulateIn, IotUpdateIn
 from ..serializers import sim_iso
-from ..services import engine, iot as iot_svc
+from ..services import engine, iot as iot_svc, snapshot_cache
 from ..services.allocation import allocate
 from ..services.domain import Params
 from .common import Ctx
@@ -58,6 +58,7 @@ def _ingest(db: Session, evs: list[dict]) -> list[dict]:
     try:
         results = [_apply_in_transaction(db, ev) for ev in evs]
         db.commit()
+        snapshot_cache.invalidate()
         return results
     except BaseException:
         db.rollback()
@@ -77,8 +78,7 @@ def update(body: IotUpdateIn, request: Request, p: auth.Principal = Depends(auth
 @router.post("/simulate")
 def simulate(body: IotSimulateIn, request: Request, p: auth.Principal = Depends(auth.operator), db: Session = Depends(get_db)):
     """Run the built-in ESP32/RFID simulator: generates `count` deterministic events and applies them all-or-nothing."""
-    snap = repo.load_snapshot(db)
-    res = engine.compute(snap, Params())
+    snap, res = snapshot_cache.get_or_load(db, Params())
     seed = 1000 + len(repo.list_iot_events(db, 200))
     evs = iot_svc.generate_events(res, allocate(res, snap), body.count, seed)
     results = [r | {"request": ev} for r, ev in zip(_ingest(db, evs), evs, strict=True)]
@@ -93,6 +93,7 @@ def reset(request: Request, p: auth.Principal = Depends(auth.admin), db: Session
         n = repo.reset_inventory(db, commit=False)
         repo.persist_baseline(db, commit=False)
         db.commit()
+        snapshot_cache.invalidate()
     except BaseException:
         db.rollback()
         raise
