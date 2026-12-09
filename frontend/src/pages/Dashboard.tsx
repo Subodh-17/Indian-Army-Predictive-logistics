@@ -16,7 +16,7 @@ function heatCellClass(status: string): string {
 
 export default function Dashboard() {
   const { route, navigate, sq, refreshKey, go, scenarioActive, resetScenario, setHeaderMeta } = useApp()
-  const summary = useApi<DashboardSummary>('/api/dashboard/summary' + sq, refreshKey)
+  const summary = useApi<DashboardSummary>('/api/dashboard/summary' + (sq ? sq + '&' : '?') + 'limit=20', refreshKey)
   const [mobileMapOpen, setMobileMapOpen] = useState(false)
 
   // The selection lives in the URL (/dashboard?loc=&route=) so it survives reload and can be shared. It replaces the
@@ -147,7 +147,7 @@ export default function Dashboard() {
                   className="lg:col-span-7"
                   action={
                     <div className="flex items-center gap-2">
-                      {selectedLoc && (
+                      {(selectedLoc || selectedRoute) && (
                         <Btn onClick={() => setSelection(null, null)} className="text-xs px-2 py-1">
                           Clear filter (Esc)
                         </Btn>

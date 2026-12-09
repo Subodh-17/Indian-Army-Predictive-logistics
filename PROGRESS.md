@@ -176,10 +176,10 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
   - Updated `backend/app/routers/decision.py` to extract `_kpis_dict` and add `GET /api/dashboard/summary` powered by the W-5 cached snapshot (`Ctx = Depends()`), returning `kpis`, `scenario`, `scenario_active`, `freshness` (`history_through`, `last_inventory_event_at`, `forecasts_generated_at`, `models`), `model`, top ranked `decisions` (`limit=7` default, joined priority + allocation legs + route risk/ETA + insight reason + components), `locations`, `routes`, `inventory_matrix`, `vehicles`, `transport`, and `recent_events`.
   - Updated `backend/tests/test_terminology.py` and `backend/tests/test_snapshot_cache.py` to include `/api/dashboard/summary`.
 - **W-6 Real History API Routing:**
-  - Added `frontend/src/router.ts` (`parseRoute`, `buildPath`, `encodeScenarioParam`, `decodeScenarioParam`, `sameScenario`) covering `/dashboard` (`/` normalized via `replaceState`), `/map?loc=&route=`, `/forecast?loc=&sup=&h=`, `/inventory?loc=&status=`, `/simulation?scenario=`, `/models`, `/system`, `/admin/users`, and fallback `NotFound` (`frontend/src/pages/NotFound.tsx`).
+  - Added `frontend/src/router.ts` (`parseRoute`, `buildPath`, `encodeScenarioParam`, `decodeScenarioParam`, `sameScenario`) covering `/dashboard` (`/` normalized via `replaceState`), `/map?loc=&route=`, `/forecast?loc=&sup=&h=`, `/inventory?loc=&status=`, `/simulation?preview=&scenario=`, `/models`, `/system`, `/admin/users`, and fallback `NotFound` (`frontend/src/pages/NotFound.tsx`).
   - Updated `frontend/src/state.tsx` to sync browser Back/Forward (`popstate`), persist `scenario` query state across view transitions, sync `document.title`, and share header freshness/critical metadata with the shell without duplicate network calls.
   - Updated `frontend/src/api.ts` with a bounded (`MAX_CACHE_ENTRIES = 40`) in-memory response cache invalidated on mutations (`post`/`patch`) and slow-wakeup feedback (`waking` after 3,000 ms).
-  - Added `frontend/tests/router.test.mjs` and updated `frontend/package.json` `test` script (`16` unit tests passing).
+  - Added `frontend/tests/router.test.mjs` and `frontend/tests/mapViewport.test.mjs`, and updated `frontend/package.json` `test` script (`20` unit tests passing across `5` files).
 - **W-7 Operational Design System & Standardized Components:**
   - Updated `frontend/tailwind.config.js`, `frontend/src/index.css`, `frontend/src/theme.tsx`, and `frontend/src/format.ts` for accessible Dark + Light palettes, 6-step font scale (`12px` minimum inside main/tables/charts), `4px` borders, `prefers-reduced-motion: reduce`, UTC date/time formatting (`utcStamp`, `utcDate`, `forecastAgeDays`), `en-IN` numbers (`fx`), and status glyphs (`C`/`W`/`O`).
   - Replaced legacy `.bento-card*`, sub-12px classes, and `animate-pulse`/`animate-ping` animations across `frontend/src/components/` (`ui.tsx`, `Charts.tsx`, `DecisionCard.tsx`, `FreshnessStamp.tsx`, `LogisticsMap.tsx`, `CommandBriefing.tsx`, `DecisionFlow.tsx`, `IotFlow.tsx`, `ModelRoles.tsx`, `Panels.tsx`, `RecommendedResponse.tsx`, `RouteSelection.tsx`, `WhyRecommendation.tsx`) and `frontend/src/pages/`.
@@ -193,7 +193,7 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 | Check | Scope / Environment | Result |
 |---|---|---|
 | `npm run typecheck` (`tsc -b --noEmit`) | `frontend/` | Exit `0` |
-| `npm test` | `frontend/tests/` (`guards`, `helpers`, `polling`, `router`) | **`16 passed, 0 failed`** |
+| `npm test` | `frontend/tests/` (`guards`, `helpers`, `polling`, `router`, `mapViewport`) | **`20 passed, 0 failed`** |
 | `npm run build` | `frontend/` (`vite build`) | Exit `0` (`dist/` built) |
 | `VITE_API_BASE=https://evil.example.com npm run build` | Build guard check | Exited `1` with `[build guard]` error (intended) |
 | Legacy token / sub-12px scan | `frontend/src/` | `0` `.bento-card` / sub-12px hits |
