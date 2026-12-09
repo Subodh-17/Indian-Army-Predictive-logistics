@@ -5,9 +5,8 @@ from typing import Annotated
 from fastapi import Depends, Path, Query
 from sqlalchemy.orm import Session
 
-from .. import repository as repo
 from ..database import get_db
-from ..services import engine
+from ..services import snapshot_cache
 from ..services.domain import Params
 
 
@@ -19,12 +18,11 @@ def scenario(demand: float = Query(0.0, ge=0.0, le=0.5, description="demand incr
 
 
 class Ctx:
-    """Per-request context: DB snapshot + scenario-aware engine result."""
+    """Per-request context: cached DB snapshot + scenario-aware engine result."""
 
     def __init__(self, db: Session = Depends(get_db), p: Params = Depends(scenario)):
         self.db, self.p = db, p
-        self.snap = repo.load_snapshot(db)
-        self.res = engine.compute(self.snap, p)
+        self.snap, self.res = snapshot_cache.get_or_load(db, p)
 
 
 ID_PATTERN = r"^[A-Za-z0-9_.-]{1,40}$"
