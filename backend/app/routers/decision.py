@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query
 
 from .. import repository as repo
 from ..schemas import PriorityOut
-from ..serializers import insight_dict, iso_date
-from ..services import forecasting as F, snapshot_cache
+from ..serializers import insight_dict, iso_date, item_dict, location_dict, route_dict
+from ..services import forecasting as F, model_service as ms, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
 from ..services.domain import ND, NF, Params, day_date
@@ -75,12 +75,32 @@ def insights(c: Ctx = Depends()):
     }
 
 
+def _kpis_dict(snap, res) -> dict:
+    crit = [i for i in res.items if i.status == "CRITICAL"]
+    band, level = risk_band(res.risk_index)
+    return {
+        "locations": len(snap.locations),
+        "depots": len(snap.depots),
+        "forward": len(snap.forward),
+        "critical_shortages": len(crit),
+        "warning_locations": sum(1 for l in res.locs if l.status == "WARNING"),
+        "critical_locations": sum(1 for l in res.locs if l.status == "CRITICAL"),
+        "vehicles_available": sum(1 for _, (_d, cp) in res.vehicles_eff.items() if cp),
+        "vehicles_total": len(snap.vehicles),
+        "transport_capacity": res.capacity,
+        "supplies_at_risk_units": res.short_total,
+        "risk_index": res.risk_index,
+        "risk_band": band,
+        "risk_level": level,
+        "transport_need": res.need,
+        "capacity_deficit": res.deficit,
+    }
+
+
 @router.get("/dashboard")
 def dashboard(c: Ctx = Depends()):
     """KPIs, aggregate forecast chart, system status, data coverage and data-pipeline summary."""
     res, snap, db = c.res, c.snap, c.db
-    crit = [i for i in res.items if i.status == "CRITICAL"]
-    band, level = risk_band(res.risk_index)
     s = repo.forecast_series(db, None, None)
     sc = 1 + res.params.demand if res.params.demand else 1
     chart = [{"date": day_date(d).date().isoformat(), "actual": s["actual"][d], "forecast": None} for d in range(ND - 30, ND)]
@@ -92,11 +112,7 @@ def dashboard(c: Ctx = Depends()):
     base_res = res if res.params.is_baseline else snapshot_cache.get_or_load(db, Params())[1]
     at_risk = [i for i in res.items if i.status != "NORMAL"]
     return {
-        "kpis": {"locations": len(snap.locations), "depots": len(snap.depots), "forward": len(snap.forward), "critical_shortages": len(crit),
-                 "warning_locations": sum(1 for l in res.locs if l.status == "WARNING"), "critical_locations": sum(1 for l in res.locs if l.status == "CRITICAL"),
-                 "vehicles_available": sum(1 for _, (d, cp) in res.vehicles_eff.items() if cp), "vehicles_total": len(snap.vehicles),
-                 "transport_capacity": res.capacity, "supplies_at_risk_units": res.short_total, "risk_index": res.risk_index, "risk_band": band, "risk_level": level,
-                 "transport_need": res.need, "capacity_deficit": res.deficit},
+        "kpis": _kpis_dict(snap, res),
         "forecast_chart": chart, "scenario": res.params.as_dict(), "scenario_active": not res.params.is_baseline,
         "system_status": st.engine_status(snap, res, base_res, n_rec, bt.mape, len(snap.positions)),
         "data_coverage": {"historical_days": ND, "forward_locations": len(snap.forward), "supply_types": len(snap.supplies), "historical_records": n_rec,
@@ -107,4 +123,79 @@ def dashboard(c: Ctx = Depends()):
                      {"stage": "Prediction Engine", "detail": f"{len(snap.positions)} forecasts \u00b7 {NF}-day outlook"},
                      {"stage": "Risk Engine", "detail": f"{res.n_critical} critical \u00b7 {res.n_warning} warning items"},
                      {"stage": "Recommendation Engine", "detail": f"{len(at_risk)} prioritised actions \u00b7 route selection"}],
+    }
+
+
+@router.get("/dashboard/summary")
+def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
+    """Consolidated dashboard payload from a single cached snapshot: decisions, map overlay, risk matrix, transport, recent events and freshness."""
+    res, snap, db = c.res, c.snap, c.db
+    alloc = allocate(res, snap)
+    alloc_by_key = {(r.prio.item.location_id, r.prio.item.supply_id): r for r in alloc.rows}
+    lens = repo.route_geo_lengths(db)
+    routes_list = [route_dict(e, res, lens.get(e.id)) for e in res.routes]
+    routes_by_id = {r["id"]: r for r in routes_list}
+
+    decisions = []
+    for k, p in enumerate(prioritise(res)[:limit], 1):
+        arow = alloc_by_key.get((p.item.location_id, p.item.supply_id))
+        legs = [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in (arow.legs if arow else [])]
+        route_id = legs[0]["route"] if legs else p.best_route
+        rinfo = routes_by_id.get(route_id) if route_id else None
+        ins = insight_dict(p.item, res)
+        decisions.append({
+            "rank": k,
+            "location": p.item.location_id,
+            "supply": p.item.supply_id,
+            "status": p.item.status,
+            "score": p.score,
+            "days_cover": round(p.item.days, 2),
+            "stockout_date": iso_date(p.item.stockout_date),
+            "need": arow.need if arow else p.item.qty,
+            "allocated": arow.allocated if arow else 0,
+            "unmet": arow.unmet if arow else p.item.qty,
+            "unmet_reason": arow.unmet_reason if arow else "",
+            "legs": legs,
+            "depot": (legs[0]["depot"] if legs else (rinfo["depot"] if rinfo else ins["source"])),
+            "route_id": route_id,
+            "eta_h": rinfo["eta_h"] if rinfo else None,
+            "route_risk": rinfo["risk"] if rinfo else None,
+            "route_risk_level": rinfo["risk_level"] if rinfo else None,
+            "headline": ins["headline"],
+            "reason": ins["reason"],
+            "components": {ck: round(cv, 3) for ck, cv in p.components.items()},
+        })
+
+    mf = ms.resolve_forecast()
+    fmeta = repo.forecast_meta(db)
+    return {
+        "kpis": _kpis_dict(snap, res),
+        "scenario": res.params.as_dict(),
+        "scenario_active": not res.params.is_baseline,
+        "freshness": {**repo.data_freshness(db), "models": fmeta["models"]},
+        "model": {"id": mf.model_id, "family": mf.family, "fallback_reason": mf.reason},
+        "decisions": decisions,
+        "locations": [location_dict(l, res, snap) for l in snap.locations],
+        "routes": routes_list,
+        "inventory_matrix": [item_dict(i) for i in res.items],
+        "vehicles": [
+            {
+                "id": v.id,
+                "depot_id": v.depot_id,
+                "vehicle_type": v.vehicle_type,
+                "capacity": v.capacity,
+                "effective_capacity": res.vehicles_eff[v.id][1],
+                "available": v.available,
+            }
+            for v in snap.vehicles
+        ],
+        "transport": {
+            "available_units": res.capacity,
+            "committed_units": alloc.used,
+            "short_units": res.deficit,
+            "total_need_units": res.need,
+            "unmet_units": alloc.unmet,
+            "capacity_left_units": alloc.capacity_left,
+        },
+        "recent_events": repo.list_iot_events(db, 10),
     }
