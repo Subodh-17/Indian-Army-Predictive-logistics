@@ -78,6 +78,20 @@ function Shell() {
   const [health, setHealth] = useState<Health | null>(null)
   const [hErr, setHErr] = useState<ApiError | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+  const moreSheetRef = useRef<HTMLDivElement>(null)
+  const moreOpenerRef = useRef<Element | null>(null)
+  useEffect(() => {
+    if (moreOpen) {
+      moreOpenerRef.current = document.activeElement
+      const id = window.setTimeout(() => {
+        moreSheetRef.current?.querySelector<HTMLElement>('button')?.focus()
+      }, 0)
+      return () => window.clearTimeout(id)
+    } else if (moreOpenerRef.current instanceof HTMLElement && moreOpenerRef.current.isConnected) {
+      moreOpenerRef.current.focus()
+      moreOpenerRef.current = null
+    }
+  }, [moreOpen])
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem('rail-collapsed') === '1' } catch { return false }
   })
@@ -316,7 +330,7 @@ function Shell() {
                   type="button"
                   onClick={() => go('dash')}
                   data-testid="critical-chip"
-                  className="cursor-pointer border border-cr/60 text-cr px-2 py-0.5 rounded bg-cr/10 hover:bg-cr/20 font-mono text-xs font-semibold flex items-center gap-1"
+                  className="cursor-pointer border border-cr/60 text-cr min-h-[32px] px-2.5 py-0.5 rounded bg-cr/10 hover:bg-cr/20 font-mono text-xs font-semibold flex items-center gap-1"
                 >
                   ▲ {critCount} CRITICAL
                 </button>
@@ -409,7 +423,14 @@ function Shell() {
       {/* Mobile More Sheet */}
       {moreOpen && (
         <div className="md:hidden fixed inset-0 z-[1190] bg-black/50 flex items-end pb-[49px]" onClick={() => setMoreOpen(false)}>
-          <div className="w-full bg-pn border-t border-ln p-3 space-y-2" onClick={e => e.stopPropagation()}>
+          <div
+            ref={moreSheetRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="More navigation and settings"
+            className="w-full bg-pn border-t border-ln p-3 space-y-2"
+            onClick={e => e.stopPropagation()}
+          >
             <div className="grid grid-cols-2 gap-2">
               {([['fc', 'Forecast'], ['sim', 'Simulation'], ['mdl', 'Models'], ['sys', 'System'], ...(can('admin') ? [['usr', 'Users'] as [Tab, string]] : [])] as [Tab, string][]).map(([k, label]) => (
                 <button

@@ -151,7 +151,7 @@ export default function Models() {
               {!e.available && <div role="status" className="border border-ln bg-pn p-4 mb-3">Evaluation reports are not present. Run the training pipeline (see ml/README.md).</div>}
               {b && (
                 <Card title="1 · Demand forecast · Benchmark test split (chronological)" className="mb-3">
-                  <DataTable head={['Model', 'WAPE', 'MAE', 'RMSE', 'Bias', 'WAPE d1–7', 'WAPE d8–14', 'WAPE d15–30']}>
+                  <DataTable label="Demand forecast benchmark metrics" head={['Model', 'WAPE', 'MAE', 'RMSE', 'Bias', 'WAPE d1–7', 'WAPE d8–14', 'WAPE d15–30']}>
                     {Object.entries(b.test.overall).map(([k, v]) => (
                       <tr key={k}>
                         <td>{NAME[k] ?? k}{k === b.test.best_baseline && <> <Tag>BEST BASELINE</Tag></>}</td>
@@ -175,7 +175,7 @@ export default function Models() {
               )}
               {s && (
                 <Card title="2 · Same models on this illustrative scenario (rolling-origin holdout)" className="mb-3">
-                  <DataTable head={['Model', 'WAPE (d1–30)', 'MAE', 'RMSE']}>
+                  <DataTable label="Illustrative scenario rolling-origin holdout" head={['Model', 'WAPE (d1–30)', 'MAE', 'RMSE']}>
                     {Object.entries(s.overall).map(([k, v]) => (
                       <tr key={k}><td>{NAME[k] ?? k}</td><td className="font-mono tabular-nums">{pc(v.wape)}</td><td className="font-mono tabular-nums">{v.mae.toFixed(1)}</td><td className="font-mono tabular-nums">{v.rmse.toFixed(1)}</td></tr>
                     ))}
@@ -187,7 +187,7 @@ export default function Models() {
               )}
               {h && (
                 <Card title="3 · Shortage-onset risk · Benchmark test (7-day, item-days with no backlog)" className="mb-3">
-                  <DataTable head={['Model', 'ROC-AUC', 'PR-AUC', 'Brier', 'Calibration error (ECE)']}>
+                  <DataTable label="Shortage-onset risk benchmark metrics" head={['Model', 'ROC-AUC', 'PR-AUC', 'Brier', 'Calibration error (ECE)']}>
                     {Object.entries(h.test_onset_population).map(([k, v]) => (
                       <tr key={k}><td>{NAME[k] ?? k}</td><td className="font-mono tabular-nums">{v.roc_auc.toFixed(3)}</td><td className="font-mono tabular-nums">{v.pr_auc.toFixed(3)}</td><td className="font-mono tabular-nums">{v.brier.toFixed(4)}</td><td className="font-mono tabular-nums">{v.ece.toFixed(4)}</td></tr>
                     ))}

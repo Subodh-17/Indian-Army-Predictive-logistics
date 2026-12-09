@@ -109,7 +109,7 @@ export default function Gis() {
                           ['Risk level', l.status ?? '—'],
                         ]}
                       />
-                      <DataTable compact head={['Supply', 'Days left', 'Status']}>
+                      <DataTable compact label="Location supply status" head={['Supply', 'Days left', 'Status']}>
                         {d.items.slice(0, 5).map(i => (
                           <tr key={i.supply} className="row" {...act(() => go('fc', { loc: l.id, sup: i.supply }))}>
                             <td>{i.supply}</td>
@@ -160,7 +160,7 @@ export default function Gis() {
       <Card title="All corridors · Transport">
         <Async state={routes} what="routes">
           {rs => (
-            <DataTable stickyFirstCol head={['ID', 'From', 'To', 'km', 'ETA (h)', 'Road', 'Terrain · Risk', 'Weather', 'Capacity', 'Risk']}>
+            <DataTable stickyFirstCol label="Corridor routes" head={['ID', 'From', 'To', 'km', 'ETA (h)', 'Road', 'Terrain · Risk', 'Weather', 'Capacity', 'Risk']}>
               {rs.map(r => (
                 <tr key={r.id} className={`row ${sel.kind === 'rt' && sel.id === r.id ? 'sel' : ''}`} {...act(() => pick('rt', r.id, r.destination))}>
                   <td className="font-mono font-semibold">{r.id}</td>

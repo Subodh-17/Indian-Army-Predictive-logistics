@@ -120,13 +120,15 @@ export default function Dashboard() {
                 />
                 <Metric
                   label="14-day shortfall"
-                  value={`${fx(shortfallUnits)} u`}
+                  value={fx(shortfallUnits)}
+                  unit="units"
                   sub={`${fx(criticalItems)} critical positions`}
                   tone={shortfallUnits > 0 ? 'cr' : 'ok'}
                 />
                 <Metric
                   label="Transport short"
-                  value={`${fx(data.transport.short_units)} u`}
+                  value={fx(data.transport.short_units)}
+                  unit="units"
                   sub={`${fx(data.transport.committed_units)} committed / ${fx(data.transport.available_units)} available`}
                   tone={data.transport.short_units > 0 ? 'wr' : 'ok'}
                 />
@@ -338,7 +340,7 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <div className="hidden md:block">
-                    <DataTable compact head={['Vehicle', 'Depot', 'Type', 'Effective cap.', 'State']}>
+                    <DataTable compact label="Vehicle fleet capacity" head={['Vehicle', 'Depot', 'Type', 'Effective cap.', 'State']}>
                       {data.vehicles.map(v => (
                         <tr key={v.id}>
                           <td className="font-mono font-semibold">{v.id}</td>
@@ -368,7 +370,7 @@ export default function Dashboard() {
                   action={<Btn onClick={() => go('inv')}>Open Inventory →</Btn>}
                 >
                   <div className="hidden md:block" data-testid="events-panel">
-                    <DataTable compact head={['Timestamp (UTC)', 'Location · Supply', 'Event', 'Qty', 'After']}>
+                    <DataTable compact label="Recent inventory events" head={['Timestamp (UTC)', 'Location · Supply', 'Event', 'Qty', 'After']}>
                       {data.recent_events.slice(0, 8).map(e => (
                         <tr key={e.id}>
                           <td className="font-mono text-xs text-mu whitespace-nowrap">{utcStamp(e.event_time)}</td>

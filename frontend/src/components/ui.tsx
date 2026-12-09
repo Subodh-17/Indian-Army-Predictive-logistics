@@ -145,7 +145,7 @@ export const GridHalf = ({ children }: { children: ReactNode }) => (
 )
 
 export function DataTable({
-  head, label = 'Data table', compact = false, stickyFirstCol = false, children,
+  head, label, compact = false, stickyFirstCol = false, children,
 }: {
   head: ReactNode[]
   label?: string
@@ -157,7 +157,7 @@ export function DataTable({
     <div
       className={`overflow-x-auto border border-ln rounded bg-pn ${compact ? '[&_th]:py-1.5 [&_td]:py-1.5' : ''} ${stickyFirstCol ? '[&_th:first-child]:sticky [&_th:first-child]:left-0 [&_th:first-child]:z-10 [&_th:first-child]:bg-pn2 [&_td:first-child]:sticky [&_td:first-child]:left-0 [&_td:first-child]:z-10 [&_td:first-child]:bg-pn [&_td:first-child]:border-r [&_td:first-child]:border-ln' : ''}`}
       tabIndex={0}
-      role="region"
+      role={label ? 'region' : undefined}
       aria-label={label}
     >
       <table>
@@ -175,11 +175,11 @@ export const Table = ({ head, children }: { head: ReactNode[]; children: ReactNo
 )
 
 export const KV = ({ rows }: { rows: [string, ReactNode][] }) => (
-  <dl className="grid grid-cols-[minmax(130px,auto)_1fr] gap-x-4 gap-y-2 my-1 text-sm">
+  <dl className="grid grid-cols-[minmax(115px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 my-1 text-sm">
     {rows.map(([k, v]) => (
       <Fragment key={k}>
         <dt className="text-mu text-xs font-medium self-center">{k}</dt>
-        <dd className="m-0 font-medium text-tx break-words">{v}</dd>
+        <dd className="m-0 min-w-0 font-medium text-tx break-words [overflow-wrap:anywhere]">{v}</dd>
       </Fragment>
     ))}
   </dl>
