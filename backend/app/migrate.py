@@ -280,13 +280,19 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
                     for cmd in ("SELECT", "INSERT", "DELETE"):
                         _ensure_role_policy(conn, t, policy_prefix, cmd, ident, has_internal=has_internal)
             if has_internal and _table_exists(conn, "spatial_ref_sys"):
-                try:
+                owns_spatial = bool(conn.execute(
+                    "SELECT coalesce(bool_or(r.rolsuper OR pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER')), false) "
+                    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                    "CROSS JOIN pg_catalog.pg_roles r "
+                    "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' AND r.rolname = current_user"
+                ).fetchone()[0])
+                if owns_spatial:
                     conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
                     sp_pol = psycopg.sql.Identifier(f"{policy_prefix}_spatial_select")
                     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON public.spatial_ref_sys").format(sp_pol))
                     conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))").format(sp_pol, ident))
-                except psycopg.errors.InsufficientPrivilege:
-                    pass
+                else:
+                    log.info("skipping spatial_ref_sys grant/policy: extension table is not owned by current role")
             for s in _WRITE_SEQUENCES:
                 if _table_exists(conn, s):
                     conn.execute(psycopg.sql.SQL("GRANT USAGE, SELECT ON SEQUENCE {} TO {}").format(psycopg.sql.Identifier(s), ident))

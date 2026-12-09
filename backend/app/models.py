@@ -197,6 +197,7 @@ class UserRow(Base):
 
 class AuditLogRow(Base):
     __tablename__ = "audit_log"
+    __table_args__ = {"implicit_returning": False}
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     actor: Mapped[str | None] = mapped_column(String, nullable=True)

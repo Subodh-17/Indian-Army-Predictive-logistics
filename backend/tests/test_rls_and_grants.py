@@ -81,7 +81,12 @@ def hardened_scratch(db_available):
 
 
 def test_migration_0005_and_0006_enable_rls_and_ban_always_true_policies(hardened_scratch):
+    with psycopg.connect(_admin_dsn(), autocommit=True) as ac:
+        for rname in ("plsd_app", "plsd_worker"):
+            if not ac.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (rname,)).fetchone():
+                ac.execute(f"CREATE ROLE {rname} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
     with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
+        c.execute((MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8"))
         rows = c.execute(
             "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
             "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
@@ -152,9 +157,11 @@ def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
             c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
             assert c.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 8
             assert c.execute("SELECT count(*) FROM public.v_consumption_enriched").fetchone()[0] == 5500
-            assert c.execute("SELECT ST_Y(geom), ST_AsGeoJSON(geom) FROM public.locations WHERE id='Base_01'").fetchone() is not None
             assert c.execute(
-                "SELECT ST_X(ST_Transform(geom, 3857)), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
+                "SELECT ST_X(ST_Transform(geom, 3857)), ST_Y(geom), ST_AsGeoJSON(geom) FROM public.locations WHERE id='Base_01'"
+            ).fetchone() is not None
+            assert c.execute(
+                "SELECT ST_X(ST_StartPoint(ST_Transform(geom, 3857))), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
             ).fetchone() is not None
             assert c.execute("SELECT public.postgis_version()").fetchone()[0]
             plan = "\n".join(r[0] for r in c.execute(
@@ -203,6 +210,8 @@ def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
                 c.rollback()
                 c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
     finally:
+        with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
+            c.execute(f"DROP OWNED BY {role}")
         with psycopg.connect(_admin_dsn(), autocommit=True) as c:
             c.execute(f"DROP ROLE IF EXISTS {role}")
 
@@ -336,9 +345,9 @@ def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(harden
         assert c.execute("SELECT count(*) FROM public.users").fetchone()[0] == 0
         assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
         assert c.execute("SELECT count(*) FROM public.schema_migrations").fetchone()[0] == 0
+        assert c.execute("UPDATE public.inventory SET stock = 0").rowcount == 0
         for bad in (
             "INSERT INTO public.users (username, password_hash, role) VALUES ('ev_adm','h','admin')",
-            "UPDATE public.inventory SET stock = 0",
             "INSERT INTO public.iot_events (device_id,tag_id,event_type,location_id,supply_id,quantity,stock_before,stock_after) VALUES ('d','t','COUNT','Base_01','Food',1,1,1)",
             "INSERT INTO public.simulation_runs (params,before,after,explanation) VALUES ('{}','{}','{}','{}')",
             "INSERT INTO public.audit_log (action, outcome) VALUES ('ev','success')",
@@ -361,15 +370,18 @@ def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(harden
         assert c.execute("SELECT id, username FROM public.users").fetchall() == [(v_id, "alice_v")]
         assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
         assert c.execute("UPDATE public.users SET token_version = token_version + 1 WHERE id = %s", (o_id,)).rowcount == 0
-        # Permitted self password/token_version update without role/active change
+        # Permitted self password/token_version update without role/active change + non-returning audit INSERT
         c.execute("UPDATE public.users SET token_version = token_version + 1 WHERE id = %s", (v_id,))
+        c.execute("INSERT INTO public.audit_log (actor, action, outcome) VALUES ('alice_v', 'viewer_probe', 'success')")
+        assert c.execute("UPDATE public.inventory SET stock = 10").rowcount == 0
+        assert c.execute("DELETE FROM public.forecasts").rowcount == 0
         for bad in (
             f"UPDATE public.users SET role = 'admin' WHERE id = {v_id}",
             f"UPDATE public.users SET is_active = false WHERE id = {v_id}",
             "INSERT INTO public.users (username, password_hash, role) VALUES ('x_esc','h','admin')",
-            "UPDATE public.inventory SET stock = 10",
+            "INSERT INTO public.audit_log (actor, action, outcome) VALUES ('alice_v', 'ret_probe', 'success') RETURNING id",
             "INSERT INTO public.simulation_runs (params,before,after,explanation) VALUES ('{}','{}','{}','{}')",
-            "DELETE FROM public.forecasts",
+            "INSERT INTO public.forecasts (location_id,supply_id,day_index,forecast_date,kind,value) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',1)",
             "INSERT INTO public.routes (id,depot_id,destination_id,distance_km,road_condition,nominal_speed_kmh,geom) VALUES ('R9','Depot_A','Base_01',5,0.2,40,ST_GeomFromText('LINESTRING(1 1,2 2)',4326))",
         ):
             c.execute("SAVEPOINT sp")
@@ -483,6 +495,8 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                     c.execute(f"CREATE ROLE plsd_app LOGIN PASSWORD '{pw_app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
 
             assert migrate.migrate(owner_url, MIGRATIONS) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+            # Non-superuser owner running grant_app_privileges over extension-owned PostGIS must succeed cleanly without transaction abort
+            migrate.grant_app_privileges("plsd_app", owner_url)
             assert migrate.seed_scenario(owner_url) is True
 
             from sqlalchemy import create_engine, select
@@ -543,31 +557,59 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                     hd = client.get("/api/health/detail", headers=spoof_headers)
                     assert hd.status_code == 200 and hd.json()["database"]["schema_version"] is None
 
-                    # Sign in as bootstrapped admin -> create viewer + operator -> verify RBAC + self password change
-                    adm = client.post("/api/auth/login", json={"username": "sec_boot_admin", "password": "Boot-Admin-Pass-2026!"})
-                    assert adm.status_code == 200
-                    ah = {"Authorization": f"Bearer {adm.json()['access_token']}"}
-                    assert client.get("/api/users", headers=ah).status_code == 200
-                    assert client.get("/api/audit-log", headers=ah).status_code == 200
-                    assert client.post("/api/users", headers=ah, json={"username": "op_live", "password": "Op-Live-Pass-2026!", "role": "operator"}).status_code == 201
-                    assert client.post("/api/users", headers=ah, json={"username": "vw_live", "password": "Vw-Live-Pass-2026!", "role": "viewer"}).status_code == 201
+                    # Sign in as bootstrapped admin -> verify audit log + create viewer + operator -> verify RBAC & audit trail
+                    auth_mod.configure_limiters(2, 60)
+                    try:
+                        # Failed login + rate-limited login must write audit_log rows cleanly under RLS without errors
+                        assert client.post("/api/auth/login", json={"username": "locked_probe", "password": "wrong"}).status_code == 401
+                        assert client.post("/api/auth/login", json={"username": "locked_probe", "password": "wrong"}).status_code == 401
+                        assert client.post("/api/auth/login", json={"username": "locked_probe", "password": "wrong"}).status_code == 429
 
-                    vw = client.post("/api/auth/login", json={"username": "vw_live", "password": "Vw-Live-Pass-2026!"})
-                    assert vw.status_code == 200
-                    vh = {"Authorization": f"Bearer {vw.json()['access_token']}"}
-                    assert client.get("/api/auth/me", headers=vh).status_code == 200
-                    assert client.get("/api/users", headers=vh).status_code == 403
-                    assert client.get("/api/audit-log", headers=vh).status_code == 403
-                    assert client.post("/api/simulation/run", headers=vh, json={}).status_code == 403
-                    assert client.post("/api/auth/change-password", headers=vh, json={"current_password": "Vw-Live-Pass-2026!", "new_password": "Vw-Live-Pass-2026!#2"}).status_code == 200
+                        adm = client.post("/api/auth/login", json={"username": "sec_boot_admin", "password": "Boot-Admin-Pass-2026!"})
+                        assert adm.status_code == 200
+                        ah = {"Authorization": f"Bearer {adm.json()['access_token']}"}
+                        assert client.get("/api/users", headers=ah).status_code == 200
+                        assert client.post("/api/users", headers=ah, json={"username": "op_live", "password": "Op-Live-Pass-2026!", "role": "operator"}).status_code == 201
+                        assert client.post("/api/users", headers=ah, json={"username": "vw_live", "password": "Vw-Live-Pass-2026!", "role": "viewer"}).status_code == 201
 
-                    op = client.post("/api/auth/login", json={"username": "op_live", "password": "Op-Live-Pass-2026!"})
-                    assert op.status_code == 200
-                    oh = {"Authorization": f"Bearer {op.json()['access_token']}"}
-                    assert client.post("/api/simulation/run", headers=oh, json={"demand_increase": 0.1}).status_code == 200
-                    assert client.post("/api/iot/update", headers=oh, json={"device_id": "ESP32-1", "tag_id": "RFID-1", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 100}).status_code == 200
-                    assert client.post("/api/iot/reset", headers=oh).status_code == 403
-                    assert client.post("/api/iot/reset", headers=ah).status_code == 200
+                        vw = client.post("/api/auth/login", json={"username": "vw_live", "password": "Vw-Live-Pass-2026!"})
+                        assert vw.status_code == 200
+                        vh = {"Authorization": f"Bearer {vw.json()['access_token']}"}
+                        assert client.get("/api/auth/me", headers=vh).status_code == 200
+                        assert client.get("/api/users", headers=vh).status_code == 403
+                        assert client.get("/api/audit-log", headers=vh).status_code == 403
+                        assert client.post("/api/simulation/run", headers=vh, json={}).status_code == 403
+                        assert client.post("/api/auth/change-password", headers=vh, json={"current_password": "Vw-Live-Pass-2026!", "new_password": "Vw-Live-Pass-2026!#2"}).status_code == 200
+
+                        op = client.post("/api/auth/login", json={"username": "op_live", "password": "Op-Live-Pass-2026!"})
+                        assert op.status_code == 200
+                        oh = {"Authorization": f"Bearer {op.json()['access_token']}"}
+                        assert client.get("/api/audit-log", headers=oh).status_code == 403
+                        assert client.post("/api/simulation/run", headers=oh, json={"demand_increase": 0.1}).status_code == 200
+                        assert client.post("/api/iot/update", headers=oh, json={"device_id": "ESP32-1", "tag_id": "RFID-1", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 100}).status_code == 200
+                        assert client.post("/api/iot/reset", headers=oh).status_code == 403
+                        assert client.post("/api/iot/reset", headers=ah).status_code == 200
+
+                        # Verify PostGIS transform query works as plsd_app when spatial_ref_sys is superuser/extension-owned
+                        with psycopg.connect(migrate.dsn_of(app_url), autocommit=False) as ac:
+                            ac.execute("SELECT pg_catalog.set_config('app.actor_role', 'viewer', true)")
+                            assert ac.execute(
+                                "SELECT ST_X(ST_StartPoint(ST_Transform(geom, 3857))), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
+                            ).fetchone() is not None
+                            assert ac.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
+
+                        # Admin reads full audit trail produced under real plsd_app RLS
+                        audit_res = client.get("/api/audit-log?limit=100", headers=ah)
+                        assert audit_res.status_code == 200
+                        entries = {(e["action"], e["outcome"], e.get("actor")) for e in audit_res.json()}
+                        assert ("bootstrap_admin_created", "success", None) in entries
+                        assert ("login", "failure", "locked_probe") in entries
+                        assert ("login", "denied", "locked_probe") in entries
+                        assert ("login", "success", "sec_boot_admin") in entries
+                        assert ("login", "success", "vw_live") in entries
+                        assert ("login", "success", "op_live") in entries
+                    finally:
+                        auth_mod.configure_limiters(config.settings.login_max_failures, config.settings.login_window_seconds)
             finally:
                 main_mod.app.dependency_overrides.pop(db_mod.get_db, None)
                 eng.dispose()

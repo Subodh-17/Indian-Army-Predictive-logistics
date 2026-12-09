@@ -200,24 +200,36 @@ END $$;
 -- On hosted Supabase (`supabase_admin`-owned PostGIS), catch `insufficient_privilege` and emit remediation NOTICE.
 DO $$
 DECLARE
-  v_obj text;
-  v_sig text;
-  v_r   text;
+  v_obj   text;
+  v_sig   text;
+  v_r     text;
   v_roles text[] := '{}';
+  v_owned boolean;
 BEGIN
   FOREACH v_obj IN ARRAY ARRAY['spatial_ref_sys', 'geometry_columns', 'geography_columns'] LOOP
     IF pg_catalog.to_regclass(pg_catalog.format('public.%I', v_obj)) IS NOT NULL THEN
-      BEGIN
-        EXECUTE pg_catalog.format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM PUBLIC', v_obj);
-        FOREACH v_r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-          IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_r) THEN
-            EXECUTE pg_catalog.format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM %I', v_obj, v_r);
-          END IF;
-        END LOOP;
-      EXCEPTION
-        WHEN insufficient_privilege THEN
-          RAISE NOTICE '0006: cannot revoke Data API privileges on supabase_admin-owned public.% as %; remove `public` from PostgREST Exposed Schemas in Supabase API settings', v_obj, current_user;
-      END;
+      SELECT (r.rolsuper OR pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER'))
+        INTO v_owned
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_roles r ON r.rolname = current_user
+      WHERE n.nspname = 'public' AND c.relname = v_obj;
+
+      IF coalesce(v_owned, false) THEN
+        BEGIN
+          EXECUTE pg_catalog.format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM PUBLIC', v_obj);
+          FOREACH v_r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+            IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_r) THEN
+              EXECUTE pg_catalog.format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM %I', v_obj, v_r);
+            END IF;
+          END LOOP;
+        EXCEPTION
+          WHEN insufficient_privilege THEN
+            RAISE NOTICE '0006: cannot revoke Data API privileges on extension-owned public.% as %; remove `public` from PostgREST Exposed Schemas in Supabase API settings', v_obj, current_user;
+        END;
+      ELSE
+        RAISE NOTICE '0006: skipping privilege revoke on extension-owned public.% (not owned by %); remove `public` from PostgREST Exposed Schemas or run as extension owner', v_obj, current_user;
+      END IF;
     END IF;
   END LOOP;
 
@@ -225,21 +237,32 @@ BEGIN
     SELECT coalesce(array_agg(rolname), '{}') INTO v_roles
     FROM pg_catalog.pg_roles WHERE rolname IN ('plsd_app', 'plsd_worker');
 
-    BEGIN
-      ALTER TABLE public.spatial_ref_sys ENABLE ROW LEVEL SECURITY;
-      DROP POLICY IF EXISTS plsd_spatial_select ON public.spatial_ref_sys;
-      IF array_length(v_roles, 1) IS NOT NULL THEN
-        FOREACH v_r IN ARRAY v_roles LOOP
-          EXECUTE pg_catalog.format('GRANT SELECT ON TABLE public.spatial_ref_sys TO %I', v_r);
-        END LOOP;
-        EXECUTE 'CREATE POLICY plsd_spatial_select ON public.spatial_ref_sys FOR SELECT TO '
-          || (SELECT string_agg(quote_ident(r), ', ') FROM unnest(v_roles) AS r)
-          || ' USING ((SELECT app_internal.actor_role()) IN (''evaluator'', ''viewer'', ''operator'', ''admin'', ''system'', ''token_verify'', ''auth_lookup''))';
-      END IF;
-    EXCEPTION
-      WHEN insufficient_privilege THEN
-        RAISE NOTICE '0006: cannot enable RLS on supabase_admin-owned public.spatial_ref_sys as %; remove `public` from PostgREST Exposed Schemas or run spatial_ref_sys hardening as supabase_admin', current_user;
-    END;
+    SELECT (r.rolsuper OR pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER'))
+      INTO v_owned
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_catalog.pg_roles r ON r.rolname = current_user
+    WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys';
+
+    IF coalesce(v_owned, false) THEN
+      BEGIN
+        ALTER TABLE public.spatial_ref_sys ENABLE ROW LEVEL SECURITY;
+        DROP POLICY IF EXISTS plsd_spatial_select ON public.spatial_ref_sys;
+        IF array_length(v_roles, 1) IS NOT NULL THEN
+          FOREACH v_r IN ARRAY v_roles LOOP
+            EXECUTE pg_catalog.format('GRANT SELECT ON TABLE public.spatial_ref_sys TO %I', v_r);
+          END LOOP;
+          EXECUTE 'CREATE POLICY plsd_spatial_select ON public.spatial_ref_sys FOR SELECT TO '
+            || (SELECT string_agg(quote_ident(r), ', ') FROM unnest(v_roles) AS r)
+            || ' USING ((SELECT app_internal.actor_role()) IN (''evaluator'', ''viewer'', ''operator'', ''admin'', ''system'', ''token_verify'', ''auth_lookup''))';
+        END IF;
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          RAISE NOTICE '0006: cannot enable RLS on extension-owned public.spatial_ref_sys as %; remove `public` from PostgREST Exposed Schemas or run spatial_ref_sys hardening as extension owner', current_user;
+      END;
+    ELSE
+      RAISE NOTICE '0006: skipping RLS on extension-owned public.spatial_ref_sys (not owned by %); remove `public` from PostgREST Exposed Schemas or run spatial_ref_sys hardening as extension owner', current_user;
+    END IF;
   END IF;
 
   FOREACH v_sig IN ARRAY ARRAY[
@@ -247,18 +270,30 @@ BEGIN
     'public.st_estimatedextent(text, text, text)',
     'public.st_estimatedextent(text, text, text, boolean)'
   ] LOOP
-    BEGIN
-      EXECUTE 'REVOKE EXECUTE ON FUNCTION ' || v_sig || ' FROM PUBLIC';
-      FOREACH v_r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-        IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_r) THEN
-          EXECUTE 'REVOKE EXECUTE ON FUNCTION ' || v_sig || pg_catalog.format(' FROM %I', v_r);
-        END IF;
-      END LOOP;
-    EXCEPTION
-      WHEN undefined_function THEN NULL;
-      WHEN insufficient_privilege THEN
-        RAISE NOTICE '0006: cannot revoke EXECUTE on supabase_admin-owned % as %; remove `public` from PostgREST Exposed Schemas', v_sig, current_user;
-    END;
+    IF pg_catalog.to_regprocedure(v_sig) IS NOT NULL THEN
+      SELECT (r.rolsuper OR pg_catalog.pg_has_role(current_user, p.proowner, 'MEMBER'))
+        INTO v_owned
+      FROM pg_catalog.pg_proc p
+      JOIN pg_catalog.pg_roles r ON r.rolname = current_user
+      WHERE p.oid = pg_catalog.to_regprocedure(v_sig);
+
+      IF coalesce(v_owned, false) THEN
+        BEGIN
+          EXECUTE 'REVOKE EXECUTE ON FUNCTION ' || v_sig || ' FROM PUBLIC';
+          FOREACH v_r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+            IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = v_r) THEN
+              EXECUTE 'REVOKE EXECUTE ON FUNCTION ' || v_sig || pg_catalog.format(' FROM %I', v_r);
+            END IF;
+          END LOOP;
+        EXCEPTION
+          WHEN undefined_function THEN NULL;
+          WHEN insufficient_privilege THEN
+            RAISE NOTICE '0006: cannot revoke EXECUTE on extension-owned % as %; remove `public` from PostgREST Exposed Schemas', v_sig, current_user;
+        END;
+      ELSE
+        RAISE NOTICE '0006: skipping EXECUTE revoke on extension-owned % (not owned by %); remove `public` from PostgREST Exposed Schemas', v_sig, current_user;
+      END IF;
+    END IF;
   END LOOP;
 END $$;
 

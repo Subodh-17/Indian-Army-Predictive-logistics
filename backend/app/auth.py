@@ -17,7 +17,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -73,8 +73,21 @@ def audit(actor: str | None, action: str, outcome: str, *, target: str | None = 
         if own or "rls_ctx" not in s.info:
             set_db_context(s, role="auth_lookup")
         try:
-            s.add(m.AuditLogRow(actor=actor, action=action, outcome=outcome, target=target, client_ip=ip, detail=sec.redact(detail or {})))
+            s.execute(
+                insert(m.AuditLogRow).values(
+                    actor=actor,
+                    action=action,
+                    outcome=outcome,
+                    target=target,
+                    client_ip=ip,
+                    detail=sec.redact(detail or {}),
+                )
+            )
             s.commit()
+        except Exception:
+            if not own:
+                s.rollback()
+            raise
         finally:
             if own:
                 s.close()

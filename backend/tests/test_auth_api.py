@@ -87,12 +87,12 @@ def test_health_detail_redacts_target_for_evaluator_and_viewer(anon_client, view
 
     v_hd = viewer_client.get("/api/health/detail").json()
     assert "target" not in v_hd["database"], "Database target host string leaked to viewer"
-    assert v_hd["database"]["schema_version"] == "0005"
+    assert v_hd["database"]["schema_version"] == "0006"
     assert isinstance(v_hd["startup"]["attempts"], int) and "process_started_at" in v_hd["operational"]
 
     a_hd = client.get("/api/health/detail").json()
     assert "target" in a_hd["database"], "Database target missing for administrator"
-    assert a_hd["database"]["schema_version"] == "0005"
+    assert a_hd["database"]["schema_version"] == "0006"
 
 
 def test_session_probe_is_always_200_and_reports_state(app, anon_client):
