@@ -216,7 +216,7 @@ def test_every_mutation_path_invalidates_cache_and_updates_subsequent_gets(clien
     # 1. POST /api/iot/update (IoT scan ingest)
     r_upd = operator_client.post(
         "/api/iot/update",
-        json={"device_id": "DEV-W5", "tag_id": "TAG-W5", "event_type": "CONSUMED", "location_id": "Base_01", "supply_id": "Food", "quantity": 50},
+        json={"device_id": "DEV-W5", "tag_id": "TAG-W5", "event_type": "ISSUE", "location_id": "Base_01", "supply_id": "Food", "quantity": 50},
     )
     assert r_upd.status_code == 200
     after_upd = _base_food_stock()
