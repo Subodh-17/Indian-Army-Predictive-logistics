@@ -37,7 +37,7 @@ names = {r: f'e2e_{r}_{tag}' for r in ('viewer', 'operator', 'admin2')}
 for r, n in names.items():
     http('/api/users', 'POST', {'username': n, 'password': PW, 'role': 'admin' if r == 'admin2' else r})
 
-PAGES = ['Command Dashboard', 'Demand Forecast', 'GIS Logistics', 'Inventory', 'What-If Simulation', 'Model Evaluation', 'System & Account']
+PAGES = ['Dashboard', 'Forecast', 'Map', 'Inventory', 'Simulation', 'Models', 'System']
 ATTR_JS = """() => ({text: document.body.innerText, title: document.title,
   attrs: [...document.querySelectorAll('[title],[aria-label],[placeholder],[alt]')].map(e => [e.getAttribute('title'), e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.getAttribute('alt')].filter(Boolean).join(' | '))})"""
 
@@ -47,7 +47,7 @@ def sign_in(pg, name):
 
 
 def go(pg, label):
-    pg.locator('nav').get_by_role('button', name=label, exact=True).click(); pg.wait_for_timeout(900)
+    pg.locator('nav[aria-label="Primary navigation"]').get_by_role('button', name=label, exact=True).click(); pg.wait_for_timeout(900)
 
 
 def terminology(pg, area):
@@ -67,7 +67,32 @@ with sync_playwright() as p:
     pg.on('console', lambda m: (csp.append(m.text) if 'Content Security Policy' in m.text else console_err.append(m.text)) if m.type == 'error' and 'openstreetmap' not in (m.location.get('url', '') + m.text) else None)
     pg.goto(URL); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=20000)
     body = pg.inner_text('body')
-    check('Signed out', 'public evaluator mode is shown with sign-in entry point', 'EVALUATOR MODE' in body and 'READ ONLY' in body and 'Command Dashboard' in body)
+    # W-6 / W-8 routing & consolidated summary check
+    check('Routing', 'root URL normalizes cleanly to /dashboard', '/dashboard' in pg.url, pg.url)
+    pg.goto(URL.rstrip('/') + '/map?loc=Base_04'); pg.wait_for_selector('[data-testid=route-banner]', timeout=15000)
+    check('Routing', 'direct /map?loc=Base_04 route renders selected route banner', '/map' in pg.url and 'loc=Base_04' in pg.url, pg.url)
+    pg.go_back(); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    check('Routing', 'browser Back restores /dashboard cleanly', '/dashboard' in pg.url, pg.url)
+    pg.goto(URL.rstrip('/') + '/nonexistent-route-check'); pg.wait_for_selector('[data-testid=not-found-panel]', timeout=15000)
+    check('Routing', 'unknown route renders NotFound with return link', pg.locator('[data-testid=not-found-home]').count() == 1)
+    pg.click('[data-testid=not-found-home]'); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    pg.goto(URL.rstrip('/') + '/dashboard?loc=Base_04'); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    check('Routing', 'direct /dashboard?loc=Base_04 filters the decisions to Base_04',
+          'Base_04' in pg.locator('h2', has_text='Decisions needed').inner_text(), pg.locator('h2', has_text='Decisions needed').inner_text())
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
+    check('Routing', 'Escape clears the dashboard selection from the URL', 'loc=' not in pg.url, pg.url)
+    pg.locator('[data-testid=leaflet-map] .leaflet-marker-icon:has(.loc-glyph)').first.click(); pg.wait_for_timeout(400)
+    check('Routing', 'clicking a map marker on the dashboard records the selection in the URL', '/dashboard' in pg.url and 'loc=' in pg.url, pg.url)
+    mctx = browser.new_context(viewport={'width': 375, 'height': 812}, is_mobile=True, has_touch=True); mpg = mctx.new_page()
+    mpg.goto(URL.rstrip('/') + '/dashboard'); mpg.wait_for_selector('[data-testid=decisions-list]', timeout=20000)
+    mpg.get_by_role('button', name='Preview map').click(); mpg.wait_for_timeout(1500)
+    geo = mpg.evaluate("""() => { const c = document.querySelector('[data-testid=leaflet-map] .leaflet-container').getBoundingClientRect();
+        const m = [...document.querySelectorAll('[data-testid=leaflet-map] .loc-glyph')].map(e => e.getBoundingClientRect());
+        return {w: c.width, h: c.height, markers: m.length,
+                inside: m.filter(r => r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom).length} }""")
+    check('Mobile', 'dashboard map preview places every marker inside the visible map', geo['w'] > 0 and geo['markers'] > 0 and geo['inside'] == geo['markers'], geo)
+    mctx.close()
+    check('Signed out', 'public evaluator mode is shown with sign-in entry point', 'evaluator mode' in body.lower() and 'read only' in body.lower() and 'dashboard' in body.lower())
     dash_status = pg.evaluate("fetch('/api/dashboard').then(r => r.status)")
     check('Signed out', 'evaluator read endpoint allows anonymous GET', dash_status == 200, dash_status)
     prot = pg.evaluate("""async () => {
@@ -92,8 +117,8 @@ with sync_playwright() as p:
     pg.on('console', lambda m: (csp.append(m.text) if 'Content Security Policy' in m.text else console_err.append(m.text)) if m.type == 'error' and 'openstreetmap' not in (m.location.get('url', '') + m.text) else None)
     sign_in(pg, names['viewer'])
     check('Viewer', 'role is shown in the sidebar', pg.inner_text('[data-testid=user-role]').strip().lower() == 'viewer' and names['viewer'] in pg.inner_text('[data-testid=user-name]'))
-    navs = [b.inner_text() for b in pg.locator('nav button').all()]
-    check('Viewer', 'user administration is not offered', 'User Administration' not in navs, navs)
+    navs = [b.inner_text().strip() for b in pg.locator('nav[aria-label="Primary navigation"] button').all()]
+    check('Viewer', 'user administration is not offered', 'Users' not in navs, navs)
     cookies = {c['name']: c for c in ctx.cookies()}
     sc = cookies.get('plsd_session')
     check('Cookie', 'session cookie is HttpOnly, SameSite=Strict and Secure', bool(sc) and sc['httpOnly'] and sc['sameSite'] == 'Strict' and sc['secure'], {k: sc.get(k) for k in ('httpOnly', 'sameSite', 'secure')} if sc else None)
@@ -109,7 +134,7 @@ with sync_playwright() as p:
     check('Risk basis', 'risk explanation states method, 14-day horizon, rules and limitations', all(x in rb for x in ('Method', '14 days', 'CRITICAL', 'Limitations', 'not probabilities')))
     check('Risk basis', 'trained shortage-onset model is reported as NOT used for these statuses', 'Not used for these statuses' in pg.inner_text('[data-testid=shortage-model-status]'))
     # simulation: viewer can apply but not run/save
-    go(pg, 'What-If Simulation')
+    go(pg, 'Simulation')
     check('Viewer', 'run simulation is disabled with an explanation', pg.locator('button:has-text("RUN SIMULATION")').is_disabled() and pg.locator('[data-testid=sim-readonly]').count() == 1)
     pg.fill('#sd', '30') if False else pg.evaluate("() => { const e = document.getElementById('sd'); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, '30'); e.dispatchEvent(new Event('input', {bubbles: true})) }")
     pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=SCENARIO ACTIVE', timeout=15000)
@@ -123,7 +148,7 @@ with sync_playwright() as p:
     nocsrf = pg.evaluate("fetch('/api/simulation/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(r => r.status)")
     check('CSRF', 'state-changing request without the CSRF token is rejected', nocsrf == 403, nocsrf)
     # models page: shortage check
-    go(pg, 'Model Evaluation')
+    go(pg, 'Models')
     pg.wait_for_selector('[data-testid=shortage-form]')
     series = {'demand': ' '.join(['120'] * 30), 'on_hand': ' '.join(['400'] * 30), 'in_transit': ' '.join(['0'] * 30), 'backlog': ' '.join(['0'] * 30), 'new_backlog': ' '.join(['0'] * 30)}
     areas = pg.locator('[data-testid=shortage-form] textarea')
@@ -138,7 +163,7 @@ with sync_playwright() as p:
     areas.nth(0).fill('a b c'); pg.click('button:has-text("SCORE RECORD")'); pg.wait_for_timeout(500)
     check('Shortage check', 'non-numeric input is caught in the browser', 'must be a number' in pg.inner_text('main'))
     # system page
-    go(pg, 'System & Account')
+    go(pg, 'System')
     pg.wait_for_selector('[data-testid=sys-active-model]')
     sysxt = pg.inner_text('main')
     check('System', 'shows database, schema version, active model, last model load and data coverage', all(x.lower() in sysxt.lower() for x in ('CONNECTED', 'Schema version', 'Active model', 'Last model load', 'Consumption history through')))
@@ -151,7 +176,7 @@ with sync_playwright() as p:
     nav_focus = pg.evaluate('document.activeElement.closest("nav") !== null')
     check('Keyboard', 'navigation buttons are reachable by keyboard', nav_focus)
     pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
-    check('Keyboard', 'Enter activates the focused navigation item', pg.locator('nav button[aria-current=page]').count() == 1)
+    check('Keyboard', 'Enter activates the focused navigation item', pg.locator('nav[aria-label="Primary navigation"] button[aria-current=page]').count() == 1)
     # sign out
     pg.click('button:has-text("SIGN OUT")'); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=15000)
     after = pg.evaluate("fetch('/api/auth/me').then(r => r.status)")
@@ -166,10 +191,16 @@ with sync_playwright() as p:
     check('Operator', 'scanner controls are available, reset inventory is not', pg.locator('button:has-text("SEND SCAN")').count() == 1 and pg.locator('button:has-text("RESET INVENTORY")').count() == 0)
     pg.click('button:has-text("SEND SCAN")'); pg.wait_for_selector('[data-testid=iot-result]', timeout=20000)
     check('Operator', 'sending a scan updates stock and shows the recalculated impact', 'stock' in pg.inner_text('[data-testid=iot-result]'))
-    go(pg, 'What-If Simulation')
+    go(pg, 'Simulation')
     check('Operator', 'run simulation is enabled', pg.locator('button:has-text("RUN SIMULATION")').is_enabled())
+    pg.evaluate("() => { const e = document.getElementById('sd'); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, '30'); e.dispatchEvent(new Event('input', {bubbles: true})) }")
     pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('text=Critical items', timeout=20000)
     check('Operator', 'simulation returns before/after results', True)
+    check('Operator', 'a simulation run is recorded as a preview, not an applied scenario', 'preview=' in pg.url and 'scenario=' not in pg.url, pg.url)
+    go(pg, 'Dashboard'); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    pg.go_back(); pg.wait_for_selector('button:has-text("RUN SIMULATION")', timeout=15000); pg.wait_for_timeout(400)
+    check('Operator', 'Back to a simulation preview does not apply the scenario to every screen',
+          pg.locator('[data-testid=scenario-banner]').count() == 0 and pg.inner_text('[data-testid=sd-label]').strip() == '+30%', pg.url)
     forb = pg.evaluate("""async () => { const me = await (await fetch('/api/auth/session')).json();
         return (await fetch('/api/iot/reset', {method: 'POST', headers: {'X-CSRF-Token': me.csrf_token}})).status }""")
     check('Operator', 'server refuses inventory reset (admin only)', forb == 403, forb)
@@ -178,7 +209,7 @@ with sync_playwright() as p:
     # ------------------------------------------------------------------ admin: users, audit, revocation
     ctx = browser.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     sign_in(pg, names['admin2'])
-    go(pg, 'User Administration'); pg.wait_for_selector('[data-testid=user-form]')
+    go(pg, 'Users'); pg.wait_for_selector('[data-testid=user-form]')
     newname = f'e2e_new_{tag}'
     pg.fill('[data-testid=user-form] input:not([type=password])', newname); pg.fill('[data-testid=user-form] input[type=password]', PW)
     pg.click('[data-testid=user-form] button[type=submit]'); pg.wait_for_selector(f'text=User {newname} created')
@@ -205,7 +236,7 @@ with sync_playwright() as p:
     vrow = pg.locator('tr', has=pg.locator(f'td:has-text("{names["viewer"]}")')).first
     vrow.locator('button:has-text("DEACTIVATE")').click(); pg.wait_for_selector(f'text={names["viewer"]} deactivated')
     # protected action from the deactivated viewer triggers 401 -> clears session -> shows notice in sign-in modal
-    vpg.locator('nav').get_by_role('button', name='Model Evaluation', exact=True).click()
+    vpg.locator('nav[aria-label="Primary navigation"]').get_by_role('button', name='Models', exact=True).click()
     vpg.wait_for_selector('[data-testid=shortage-form]', timeout=15000)
     v_areas = vpg.locator('[data-testid=shortage-form] textarea')
     for i in range(5):
@@ -218,7 +249,7 @@ with sync_playwright() as p:
     # axe accessibility on key pages (admin context, so every page type is covered)
     if AXE and os.path.exists(AXE):
         ax = browser.new_context(viewport={'width': 1440, 'height': 1000}, bypass_csp=True); apg = ax.new_page(); sign_in(apg, names['admin2'])
-        for label in PAGES + ['User Administration']:
+        for label in PAGES + ['Users']:
             go(apg, label); apg.wait_for_timeout(1200)
             apg.add_script_tag(path=AXE)
             v = apg.evaluate("axe.run(document, {runOnly: ['wcag2a', 'wcag2aa']}).then(r => r.violations.map(x => ({id: x.id, impact: x.impact, n: x.nodes.length, ex: x.nodes[0].html.slice(0, 90)})))")

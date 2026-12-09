@@ -3,6 +3,8 @@ import type { Scenario } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
 const REQUEST_TIMEOUT_MS = 25_000
+const SLOW_HINT_MS = 3_000
+const MAX_CACHE_ENTRIES = 40
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }
@@ -15,6 +17,10 @@ export const setCsrf = (t: string) => { csrf = t }
 let onUnauthorized: (() => void) | null = null
 export const setUnauthorizedHandler = (fn: (() => void) | null) => { onUnauthorized = fn }
 const PUBLIC = ['/api/auth/login', '/api/auth/session', '/api/health']
+
+// Bounded in-memory SWR response cache keyed by GET path (cleared on any mutation).
+const responseCache = new Map<string, { data: unknown; storedAt: number }>()
+export const invalidateApiCache = () => { responseCache.clear() }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
@@ -29,7 +35,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   try {
     const unsafe = init?.method !== undefined && init.method !== 'GET'
-    res = await fetch(BASE + path, { ...init, signal: controller.signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(unsafe && csrf ? { 'X-CSRF-Token': csrf } : {}), ...(init?.headers ?? {}) } })
+    res = await fetch(BASE + path, {
+      ...init,
+      signal: controller.signal,
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(unsafe && csrf ? { 'X-CSRF-Token': csrf } : {}),
+        ...(init?.headers ?? {}),
+      },
+    })
   } catch {
     if (extSignal?.aborted && !timedOut) throw new ApiError(0, 'ABORTED', 'Request cancelled.')
     if (timedOut) throw new ApiError(0, 'BACKEND_TIMEOUT', 'Backend service did not respond in time (cold start or network interruption) — retry shortly.')
@@ -57,8 +72,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const get = <T,>(path: string, signal?: AbortSignal) => request<T>(path, signal ? { signal } : undefined)
-export const post = <T,>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
-export const patch = <T,>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
+export const post = <T,>(path: string, body?: unknown) => {
+  invalidateApiCache()
+  return request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+}
+export const patch = <T,>(path: string, body: unknown) => {
+  invalidateApiCache()
+  return request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
+}
 
 export const qs = (o: Record<string, string | number | undefined | null>) => {
   const p = new URLSearchParams()
@@ -68,30 +89,69 @@ export const qs = (o: Record<string, string | number | undefined | null>) => {
 }
 export const scenarioQs = (s: Scenario) => ({ demand: s.demand, weather: s.weather, road: s.road, vehicles: s.vehicles })
 
-export interface ApiState<T> { data: T | null; error: ApiError | null; loading: boolean; reload: () => void }
+export interface ApiState<T> {
+  data: T | null
+  error: ApiError | null
+  loading: boolean
+  waking: boolean
+  lastOkAt: number | null
+  reload: () => void
+}
 
-/** Fetch `path` (re-fetched whenever path or `refreshKey` changes). `path === null` skips the request. */
+/** Fetch `path` with bounded in-memory SWR caching + >3s waking indicator (spec §6). */
 export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
-  const [data, setData] = useState<T | null>(null)
+  const cached = path ? (responseCache.get(path) as { data: T; storedAt: number } | undefined) : undefined
+  const [data, setData] = useState<T | null>(cached?.data ?? null)
   const [error, setError] = useState<ApiError | null>(null)
   const [loading, setLoading] = useState(path !== null)
+  const [waking, setWaking] = useState(false)
+  const [lastOkAt, setLastOkAt] = useState<number | null>(cached?.storedAt ?? null)
   const [tick, setTick] = useState(0)
+
   useEffect(() => {
-    if (path === null) { setLoading(false); return }
+    if (path === null) {
+      setLoading(false)
+      setWaking(false)
+      return
+    }
+    const existing = refreshKey === 0 && tick === 0 ? responseCache.get(path) : undefined
+    if (existing) {
+      setData(existing.data as T)
+      setLastOkAt(existing.storedAt)
+    }
     const controller = new AbortController()
     let alive = true
     setLoading(true)
+    setWaking(false)
+    const wakeTimer = window.setTimeout(() => { if (alive) setWaking(true) }, SLOW_HINT_MS)
     get<T>(path, controller.signal)
-      .then(d => { if (alive) { setData(d); setError(null) } })
+      .then(d => {
+        if (!alive) return
+        const now = Date.now()
+        responseCache.delete(path)
+        responseCache.set(path, { data: d, storedAt: now })
+        while (responseCache.size > MAX_CACHE_ENTRIES) {
+          const oldest = responseCache.keys().next().value
+          if (oldest !== undefined) responseCache.delete(oldest)
+          else break
+        }
+        setData(d)
+        setError(null)
+        setLastOkAt(now)
+      })
       .catch(e => {
         if (!alive || (e instanceof ApiError && e.code === 'ABORTED')) return
         setError(e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)))
       })
-      .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false; controller.abort() }
+      .finally(() => {
+        window.clearTimeout(wakeTimer)
+        if (alive) { setLoading(false); setWaking(false) }
+      })
+    return () => { alive = false; window.clearTimeout(wakeTimer); controller.abort() }
   }, [path, refreshKey, tick])
+
   const reload = useCallback(() => setTick(t => t + 1), [])
-  return { data, error, loading, reload }
+  return { data, error, loading, waking, lastOkAt, reload }
 }
 
 export const DEFAULT_LOCS = ['Base_01', 'Base_02', 'Base_03', 'Base_04', 'Base_05']

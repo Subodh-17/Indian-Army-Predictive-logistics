@@ -8,14 +8,14 @@ export interface FlowState { events: FlowEvent[]; before?: { critical: number; r
 function Stage({ n, title, sub, children }: { n: number; title: string; sub: string; children: React.ReactNode }) {
   return (
     <div className="bg-ins border border-ln p-3 min-w-0 flex-1" data-testid={`iot-stage-${n}`}>
-      <div className="font-mono text-[10px] tracking-[.12em] text-act">{n} · {title}</div>
-      <div className="text-[11px] text-mu mb-2">{sub}</div>
-      <div className="text-[12px] space-y-1">{children}</div>
+      <div className="font-mono text-xs tracking-[.12em] text-act">{n} · {title}</div>
+      <div className="text-xs text-mu mb-2">{sub}</div>
+      <div className="text-sm space-y-1">{children}</div>
     </div>
   )
 }
 const VALUE_FLOW = ['ESP32 / RFID TELEMETRY', 'API', 'PostgreSQL', 'INVENTORY / RISK', 'DECISION SUPPORT']
-const Arrow = () => <div aria-hidden className="text-act text-[22px] self-center px-1 rotate-90 md:rotate-0 text-center">→</div>
+const Arrow = () => <div aria-hidden className="text-act text-lg self-center px-1 rotate-90 md:rotate-0 text-center">→</div>
 
 /** Telemetry → Database → Inventory/Risk impact for the latest simulated scan. */
 export default function IotFlow({ state }: { state: FlowState | null }) {
@@ -24,7 +24,7 @@ export default function IotFlow({ state }: { state: FlowState | null }) {
   return (
     <Card title="IoT DATA FLOW · TELEMETRY → DATABASE → INVENTORY / RISK IMPACT (ALL SIMULATED)" className="mb-3">
       <div data-testid="iot-value-flow" className="mb-3">
-        <ol aria-label="IoT value flow" className="list-none p-0 m-0 flex flex-wrap items-center gap-x-1 gap-y-1.5 font-mono text-[11px]">
+        <ol aria-label="IoT value flow" className="list-none p-0 m-0 flex flex-wrap items-center gap-x-1 gap-y-1.5 font-mono text-xs">
           {VALUE_FLOW.map((name, i) => (
             <li key={name} className="flex items-center gap-1">
               <span className={`border px-2 py-1 bg-ins ${i === VALUE_FLOW.length - 1 ? 'border-ac text-act' : 'border-ln text-tx'}`}>{name}</span>
@@ -32,7 +32,7 @@ export default function IotFlow({ state }: { state: FlowState | null }) {
             </li>
           ))}
         </ol>
-        <div className="text-[11px] text-mu mt-1.5">Purpose: every scan updates stock, which updates days of supply and GREEN / YELLOW / RED risk, which refreshes priority and allocation so recommendations follow the latest inventory.
+        <div className="text-xs text-mu mt-1.5">Purpose: every scan updates stock, which updates days of supply and GREEN / YELLOW / RED risk, which refreshes priority and allocation so recommendations follow the latest inventory.
           <b className="text-wr"> All telemetry is simulated — no ESP32 or RFID hardware is connected or required.</b></div>
       </div>
       <div className="flex flex-col md:flex-row gap-2 md:gap-1 items-stretch" data-testid="iot-flow">
