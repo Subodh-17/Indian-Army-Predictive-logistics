@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from .. import auth, repository as repo
 from ..database import get_db
 from ..schemas import ScenarioIn
-from ..services import simulation as sim
+from ..services import simulation as sim, snapshot_cache
 from ..services.domain import Params
 
 router = APIRouter(prefix="/api/simulation", tags=["what-if-simulation"])
@@ -16,9 +16,10 @@ router = APIRouter(prefix="/api/simulation", tags=["what-if-simulation"])
 def run(body: ScenarioIn, request: Request, p: auth.Principal = Depends(auth.operator), db: Session = Depends(get_db)):
     """Recalculate shortage locations, inventory risk, ETA, route risk, transport capacity, allocation and recommendations
     for a scenario; returns before/after metrics and explanations. The run is stored in simulation_runs."""
-    snap = repo.load_snapshot(db)
+    snap = snapshot_cache.get_snapshot(db)
     prm = Params(body.demand_increase, body.weather_severity, body.road_degradation, body.vehicle_availability)
     out = sim.run(snap, prm)
+    # Only `simulation_runs` is written, which the cached Snapshot never reads, so the cache stays warm.
     out["run_id"] = repo.save_simulation(db, out)
     auth.audit(p.username, "simulation_run", "success", target=str(out["run_id"]), ip=auth.get_client_ip(request), detail=prm.as_dict())
     return out

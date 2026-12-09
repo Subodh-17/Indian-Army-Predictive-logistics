@@ -14,7 +14,7 @@ from ..database import get_db
 from ..errors import NotReadyError
 from ..services import challenger as ch
 from ..services import forecasting as F
-from ..services import model_service as ms
+from ..services import model_service as ms, snapshot_cache
 from ..services.domain import ND, NF, day_date
 from .common import OptIdQuery
 
@@ -131,5 +131,6 @@ def recompute(request: Request, p: auth.Principal = Depends(auth.admin), db: Ses
     with _challenger_lock:
         _challenger_cache.clear()
     repo.persist_baseline(db)
+    snapshot_cache.invalidate()
     auth.audit(p.username, "forecast_recompute", "success", ip=auth.get_client_ip(request), detail={"rows": n})
     return {"forecast_rows": n}

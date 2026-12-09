@@ -100,3 +100,69 @@ The audit used a temporary detached worktree of `03d652a` outside the repository
 ### Next
 
 W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to do D-1 and D-2.
+
+
+---
+
+## 2026-12-09: PR #8 Rebase onto `main` (`8eceef9`) & Integration Verification
+
+- Rebased PR `#8` (`feat/audit-w1-w4`) onto `origin/main` (`8eceef9f29e00a66535c4be50854d7b716b71bc9`, post-PR `#9`) in an isolated worktree without modifying the main checkout's local WIP or existing branches.
+- Resolved `frontend/package.json` test-script conflict cleanly, preserving all three frontend unit suites (`helpers.test.mjs`, `guards.test.mjs`, `polling.test.mjs`), and eliminated a Node 22 parallel test runner write race on `node_modules/.cache/unit-tests/package.json` (`fc1b553`).
+- Kept CSP (`connect-src 'self'`) and the W-1 production build guard intact (`VITE_API_BASE=https://evil.example.com npm run build` exits `1` locally with `[build guard]`).
+- **PR `#8` GitHub Actions CI (`fc1b553`, runs `48268904180` / `48268915568`):**
+  - `Backend Code Quality` (`ruff check backend`): `All checks passed!`
+  - `Frontend Typecheck`: `tsc -b --noEmit` + `npm test` (`13 passed, 0 failed, 0 skipped`)
+  - `Frontend Production Build`: `npm run build` + `npm audit` (`0 vulnerabilities`) + `audit_terminology.py --dist` (`0 match(es) in 111 files scanned`)
+  - `Backend & ML Integration Tests (PostGIS)`: ML `14 passed in 1.41s`; Backend live PostGIS `510 passed, 1 warning in 52.54s`
+  - `Security E2E (Least-Privilege Stack & Evaluator Mode)`: `54 collected | 52 passed | 0 failed | 2 skipped` (`local_stack.sh` with `plsd_owner`/`plsd_app`, `0006`, `AUTO_MIGRATE=0`; 2 skips: browser last-admin lock check covered by pytest, `AXE_JS` unset)
+- **Vercel Preview (`dpl_FwR9KRNjEaCNMAUTVizM6ZXoQyWX`):** Failed as expected on the W-1 `[build guard]` because `VITE_API_BASE` is still configured in the Vercel project environment (pending operator action **D-1**).
+- PR `#8` left **`OPEN`** and unmerged.
+
+---
+
+## 2026-12-09: W-5 Snapshot & Engine Result Cache (`feat/audit-w5-snapshot-cache`)
+
+### Implemented Changes
+- Added `backend/app/services/snapshot_cache.py`:
+  - Process-local, lock-guarded, single-flight `SnapshotCache` storing `(Snapshot, engine.Result)` keyed by a single-round-trip DB version token (`max(iot_events.id)`, `count(iot_events)`, `max(inventory.updated_at)`, `max(forecasts.generated_at)`) and exact scenario `Params`.
+  - Coalesces concurrent cold cache fills via `_InFlight` events (never caches exceptions), fences concurrent fills with `_generation` to block stale write-backs across mid-flight invalidations, and enforces bounded TTL (`DEFAULT_TTL_S = 30.0`) and LRU eviction (`DEFAULT_MAX_ENTRIES = 64`).
+- Wired `Ctx` (`backend/app/routers/common.py`), `/api/dashboard` baseline fallback (`backend/app/routers/decision.py`), `/api/iot/simulate` snapshot read (`backend/app/routers/iot.py`), and `/api/simulation/run` snapshot read (`backend/app/routers/simulation.py`) through `snapshot_cache`.
+- Added explicit `snapshot_cache.invalidate()` after commit on `POST /api/iot/update`, `POST /api/iot/simulate`, `POST /api/iot/reset`, `POST /api/forecast/recompute`, and commit-mode repository mutators (`ensure_forecasts`, `persist_baseline`, `apply_iot_event`, `reset_inventory`).
+- Cleared warm cache explicitly before monkeypatched fault-injection tests in `backend/tests/test_api_hardening.py`.
+- Added `backend/tests/test_snapshot_cache.py` covering 10-thread single-flight coalescing, error non-caching/waiter recovery, mid-flight invalidation fencing, bounded TTL/LRU eviction, consecutive GET deduplication, every mutation endpoint invalidation, byte-identical golden JSON across 9 endpoints/scenario parameters, and live PostGIS 10-request latency comparison.
+
+### Verification & Measured Performance
+
+| Check | Scope / Environment | Result |
+|---|---|---|
+| `ruff check backend` | Local + CI (`48270746229`) | `All checks passed!` |
+| `pytest backend/tests/test_snapshot_cache.py -v` | Local Windows (no DB) | `4 passed, 4 skipped` (unit concurrency/TTL/LRU passed; DB tests skipped) |
+| `pytest backend/tests` (local) | Local Windows (`ee6e23e`, no DB) | `312 passed, 206 skipped` (DB-backed suites skipped) |
+| `pytest ml/tests/test_pipeline.py` | Local + CI (`48270746229`) | `14 passed` |
+| `REQUIRE_DB=1 pytest backend/tests -v` | CI Python 3.12 + PostGIS 17-3.5 (`48270746229`) | **`518 passed, 1 warning`** (`0 failed, 0 skipped`; all `8/8` `test_snapshot_cache.py` pass) |
+| Frontend `typecheck` + `npm test` + `npm run build` + `audit_terminology --dist` | Local + CI (`48270746229`) | `tsc -b --noEmit` exit `0`, **`13 passed, 0 failed, 0 skipped`**, `0` audit vulns, `0 match(es) in 112 files scanned` |
+| `Security E2E` (`e2e_v6_security_workflows.py`) | CI `48270746229` (`plsd_owner`/`plsd_app`, `0006`, `AUTO_MIGRATE=0`) | **`54 collected \| 52 passed \| 0 failed \| 2 skipped`** |
+| **Perf (in-memory, 50 calls)** | Local Windows (`SnapshotCache` `ttl=0` vs `ttl=30`) | `uncached=264.28ms` vs `cached=0.09ms` (`2844.8x`) |
+| **Perf (HTTP + Live PostGIS, 10 requests)** | CI (`48270746229`, `/dashboard`, `/priority`, `/allocation`, `/alerts`, `/inventory` x2) | `uncached=176.2ms` vs `cached=79.3ms` (see post-review note below) |
+
+**Not verified / held:**
+- Live DB suites (`REQUIRE_DB=1`) and standalone Playwright regression scripts (`e2e_playwright.py`, `e2e_ui_enhancements.py`, `e2e_v4_polish.py`) could not run locally on Windows because no local PostgreSQL credentials / Docker daemon are running (`Backend & ML Integration Tests (PostGIS)` and `Security E2E` verified the full PostGIS suite and `e2e_v6_security_workflows.py` in GitHub Actions CI).
+- Production Supabase, Render, Vercel, and `0005`/`0006` migrations remain untouched.
+
+### W-5 post-review fixes (independent review of `17483d2`)
+
+- **W5-1 (stale read after a committed write):** `invalidate()` now detaches in-flight fills, so a request that starts after a write never joins a fill that began before it; leaders release only their own in-flight entry. The version token adds `count(iot_events)`, because sequence ids are not commit-ordered and two IoT writes committing out of id order could leave `max(id)` and `max(updated_at)` unchanged.
+- **W5-3:** `POST /api/simulation/run` no longer flushes the cache (it writes only `simulation_runs`, which the snapshot never reads).
+- **W5-5 (tests):**
+  - The mutation test now uses a frozen version token, so it proves each write path calls `invalidate()`.
+  - New tests cover join-after-invalidate, a late detached leader, true LRU order (results and snapshots) and an out-of-order IoT commit on PostGIS.
+  - Concurrency tests wait on cache counters instead of `sleep`.
+  - An autouse fixture empties the process-wide cache around every test.
+  - The PostGIS timing is now informational: warm-up for both sides, alternating order, median of 6 passes, no timing assertion. The earlier "2.2x" figure was a single uncached-first sample.
+- **W5-6:** removed a local machine path from this file.
+- **Local verification (Windows, no DB):**
+  - Snapshot cache unit tests: 7 passed, 0 flaky in 25 repeated runs.
+  - The two new concurrency tests fail on `17483d2` and pass with the fix.
+  - `pytest backend/tests`: 522 collected, 0 failed, 207 skipped (DB suites).
+  - `ruff check backend`: passed.
+- The DB-backed tests, including the new out-of-order commit test, run only in CI.

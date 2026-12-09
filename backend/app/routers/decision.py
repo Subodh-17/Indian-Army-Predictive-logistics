@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from .. import repository as repo
 from ..schemas import PriorityOut
 from ..serializers import insight_dict, iso_date
-from ..services import engine, forecasting as F
+from ..services import forecasting as F, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
 from ..services.domain import ND, NF, Params, day_date
@@ -89,7 +89,7 @@ def dashboard(c: Ctx = Depends()):
     h = repo.health(db)
     bt = F.backtest(s["actual"], s["fit"])
     n_rec = h["counts"]["consumption"]
-    base_res = res if res.params.is_baseline else engine.compute(snap, Params())
+    base_res = res if res.params.is_baseline else snapshot_cache.get_or_load(db, Params())[1]
     at_risk = [i for i in res.items if i.status != "NORMAL"]
     return {
         "kpis": {"locations": len(snap.locations), "depots": len(snap.depots), "forward": len(snap.forward), "critical_shortages": len(crit),
