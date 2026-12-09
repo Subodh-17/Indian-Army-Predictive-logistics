@@ -30,6 +30,22 @@ function along(coords: [number, number][], frac: number) {
   return { pos: coords[0], angle: 0 }
 }
 
+const LABEL_FRACS = [0.24, 0.76, 0.35, 0.65]
+function labelAlong(coords: [number, number][], locs: Loc[]) {
+  if (!locs.length) return along(coords, 0.28)
+  let best = along(coords, LABEL_FRACS[0])
+  let bestDist = -1
+  for (const f of LABEL_FRACS) {
+    const p = along(coords, f)
+    const minDist = Math.min(...locs.map(l => Math.hypot(p.pos[0] - l.lat, p.pos[1] - l.lon)))
+    if (minDist > bestDist) {
+      bestDist = minDist
+      best = p
+    }
+  }
+  return best
+}
+
 const arrowIcon = (color: string, angle: number, big: boolean) => {
   const el = document.createElement('div')
   el.className = 'route-arrow'
@@ -135,7 +151,7 @@ export default function LogisticsMap({
             const dim = !!focus && !isSel && !isAlt
             const col = isSel ? pal.info : isAlt ? pal.mu : palRiskColor(pal, r.risk)
             const mid = along(r.coordinates, 0.62)
-            const lab = along(r.coordinates, 0.42)
+            const lab = isSel ? labelAlong(r.coordinates, locs) : mid
             return (
               <Fragment key={r.id}>
                 <Polyline
@@ -157,7 +173,7 @@ export default function LogisticsMap({
                   <Tooltip sticky>{r.id} · risk {Math.round(r.risk * 100)} · {r.eta_h.toFixed(1)} h</Tooltip>
                 </Polyline>
                 {!dim && <Marker position={mid.pos} icon={arrowIcon(col, mid.angle, isSel)} interactive={false} keyboard={false} zIndexOffset={400} />}
-                {(isSel || isAlt) && (
+                {isSel && (
                   <Marker
                     position={lab.pos}
                     icon={labelIcon(`${r.id} · risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`, col)}
@@ -189,7 +205,7 @@ export default function LogisticsMap({
                 title={`${l.name} · ${l.status ?? 'UNKNOWN'} (${glyph})`}
                 alt={`${l.name} (${l.status ?? 'UNKNOWN'})`}
                 eventHandlers={{ click: () => selectLoc(l.id) }}
-                zIndexOffset={on ? 600 : 300}
+                zIndexOffset={on ? 700 : 600}
               >
                 <Tooltip direction="top" offset={[0, -10]}>
                   {l.id} ({glyph}) · min cover {l.min_days !== null ? `${l.min_days.toFixed(1)} d` : '—'}
@@ -211,7 +227,7 @@ export default function LogisticsMap({
             <button
               type="button"
               onClick={() => setResetNonce(n => n + 1)}
-              className="px-2.5 py-1 text-xs font-medium bg-pn/95 text-tx border border-ln rounded hover:bg-hov cursor-pointer"
+              className="px-2.5 py-1 min-h-[32px] text-xs font-medium bg-pn/95 text-tx border border-ln rounded hover:bg-hov cursor-pointer"
             >
               Reset view
             </button>
@@ -219,7 +235,7 @@ export default function LogisticsMap({
               type="button"
               aria-expanded={layersOpen}
               onClick={() => setLayersOpen(v => !v)}
-              className="px-2.5 py-1 text-xs font-medium bg-pn/95 text-tx border border-ln rounded hover:bg-hov cursor-pointer"
+              className="px-2.5 py-1 min-h-[32px] text-xs font-medium bg-pn/95 text-tx border border-ln rounded hover:bg-hov cursor-pointer"
             >
               Layers ▾
             </button>
@@ -237,7 +253,7 @@ export default function LogisticsMap({
         {/* Persistent fictional overlay watermark (spec §5.1 / F-11) */}
         <div
           data-testid="map-watermark"
-          className="absolute bottom-2.5 left-2.5 z-[450] pointer-events-none bg-pn/90 border border-ln px-2.5 py-1 rounded text-xs font-mono text-soft"
+          className="absolute bottom-7 sm:bottom-2.5 left-2.5 z-[450] pointer-events-none bg-pn/90 border border-ln px-2 py-0.5 sm:px-2.5 sm:py-1 rounded text-xs font-mono text-soft"
         >
           Fictional positions · illustrative scenario
         </div>

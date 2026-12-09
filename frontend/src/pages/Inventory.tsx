@@ -100,7 +100,7 @@ export default function Inventory() {
           {() => (
             <>
               <div className="hidden md:block">
-                <DataTable stickyFirstCol head={['Location', 'Supply', 'Stock', 'Safety', 'Daily use', 'Days left', 'Pred. shortage 14 d', 'Risk']}>
+                <DataTable stickyFirstCol label="Inventory position" head={['Location', 'Supply', 'Stock', 'Safety', 'Daily use', 'Days left', 'Pred. shortage 14 d', 'Risk']}>
                   {rows.map(i => (
                     <tr key={i.location + i.supply} className={`row ${cur && cur.location + cur.supply === i.location + i.supply ? 'sel' : ''}`} {...act(() => setSelKey(i.location + i.supply))}>
                       <td className="font-mono font-semibold">{i.location}</td>
@@ -147,7 +147,7 @@ export default function Inventory() {
         <Card title="Recent simulated RFID / ESP32 events · PostgreSQL iot_events">
           <Async state={events} what="IoT events">
             {ev => (
-              <DataTable compact head={['ID', 'Device', 'Type', 'Location', 'Supply', 'Qty', 'Stock']}>
+              <DataTable compact label="Recent simulated telemetry events" head={['ID', 'Device', 'Type', 'Location', 'Supply', 'Qty', 'Stock']}>
                 {ev.map(e => (
                   <tr key={e.id}>
                     <td className="font-mono">{e.id}</td>

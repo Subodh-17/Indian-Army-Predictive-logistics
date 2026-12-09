@@ -68,7 +68,7 @@ export default function Users() {
       <Card title="Users" className="mb-3">
         <Async state={users} what="users">
           {list => (
-            <DataTable stickyFirstCol head={['User', 'Role', 'Status', 'Last sign-in (UTC)', 'Actions']}>
+            <DataTable stickyFirstCol label="User accounts" head={['User', 'Role', 'Status', 'Last sign-in (UTC)', 'Actions']}>
               {list.map(u => (
                 <tr key={u.id}>
                   <td className="font-mono">{u.username}{u.id === me?.id && <> <Tag>YOU</Tag></>}</td>
@@ -121,7 +121,7 @@ export default function Users() {
       <Card title="Audit trail · Last 30 events">
         <Async state={audit} what="audit trail">
           {rows => (
-            <DataTable stickyFirstCol head={['Time (UTC)', 'User', 'Action', 'Target', 'Outcome', 'Address']}>
+            <DataTable stickyFirstCol label="Security audit trail" head={['Time (UTC)', 'User', 'Action', 'Target', 'Outcome', 'Address']}>
               {rows.map(r => (
                 <tr key={r.id}>
                   <td className="font-mono text-xs whitespace-nowrap">{utcStamp(r.ts)}</td>
