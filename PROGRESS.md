@@ -124,10 +124,10 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 
 ### Implemented Changes
 - Added `backend/app/services/snapshot_cache.py`:
-  - Process-local, lock-guarded, single-flight `SnapshotCache` storing `(Snapshot, engine.Result)` keyed by a single-round-trip DB version token (`max(iot_events.id)`, `max(inventory.updated_at)`, `max(forecasts.generated_at)`) and exact scenario `Params`.
+  - Process-local, lock-guarded, single-flight `SnapshotCache` storing `(Snapshot, engine.Result)` keyed by a single-round-trip DB version token (`max(iot_events.id)`, `count(iot_events)`, `max(inventory.updated_at)`, `max(forecasts.generated_at)`) and exact scenario `Params`.
   - Coalesces concurrent cold cache fills via `_InFlight` events (never caches exceptions), fences concurrent fills with `_generation` to block stale write-backs across mid-flight invalidations, and enforces bounded TTL (`DEFAULT_TTL_S = 30.0`) and LRU eviction (`DEFAULT_MAX_ENTRIES = 64`).
 - Wired `Ctx` (`backend/app/routers/common.py`), `/api/dashboard` baseline fallback (`backend/app/routers/decision.py`), `/api/iot/simulate` snapshot read (`backend/app/routers/iot.py`), and `/api/simulation/run` snapshot read (`backend/app/routers/simulation.py`) through `snapshot_cache`.
-- Added explicit `snapshot_cache.invalidate()` after commit on `POST /api/iot/update`, `POST /api/iot/simulate`, `POST /api/iot/reset`, `POST /api/forecast/recompute`, `POST /api/simulation/run`, and commit-mode repository mutators (`ensure_forecasts`, `persist_baseline`, `apply_iot_event`, `reset_inventory`).
+- Added explicit `snapshot_cache.invalidate()` after commit on `POST /api/iot/update`, `POST /api/iot/simulate`, `POST /api/iot/reset`, `POST /api/forecast/recompute`, and commit-mode repository mutators (`ensure_forecasts`, `persist_baseline`, `apply_iot_event`, `reset_inventory`).
 - Cleared warm cache explicitly before monkeypatched fault-injection tests in `backend/tests/test_api_hardening.py`.
 - Added `backend/tests/test_snapshot_cache.py` covering 10-thread single-flight coalescing, error non-caching/waiter recovery, mid-flight invalidation fencing, bounded TTL/LRU eviction, consecutive GET deduplication, every mutation endpoint invalidation, byte-identical golden JSON across 9 endpoints/scenario parameters, and live PostGIS 10-request latency comparison.
 
@@ -143,11 +143,11 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 | Frontend `typecheck` + `npm test` + `npm run build` + `audit_terminology --dist` | Local + CI (`48270746229`) | `tsc -b --noEmit` exit `0`, **`13 passed, 0 failed, 0 skipped`**, `0` audit vulns, `0 match(es) in 112 files scanned` |
 | `Security E2E` (`e2e_v6_security_workflows.py`) | CI `48270746229` (`plsd_owner`/`plsd_app`, `0006`, `AUTO_MIGRATE=0`) | **`54 collected \| 52 passed \| 0 failed \| 2 skipped`** |
 | **Perf (in-memory, 50 calls)** | Local Windows (`SnapshotCache` `ttl=0` vs `ttl=30`) | `uncached=264.28ms` vs `cached=0.09ms` (`2844.8x`) |
-| **Perf (HTTP + Live PostGIS, 10 requests)** | CI (`48270746229`, `/dashboard`, `/priority`, `/allocation`, `/alerts`, `/inventory` x2) | `uncached=176.2ms` vs `cached=79.3ms` (`2.2x` speedup end-to-end) |
+| **Perf (HTTP + Live PostGIS, 10 requests)** | CI (`48270746229`, `/dashboard`, `/priority`, `/allocation`, `/alerts`, `/inventory` x2) | `uncached=176.2ms` vs `cached=79.3ms` (see post-review note below) |
 
 **Not verified / held:**
 - Live DB suites (`REQUIRE_DB=1`) and standalone Playwright regression scripts (`e2e_playwright.py`, `e2e_ui_enhancements.py`, `e2e_v4_polish.py`) could not run locally on Windows because no local PostgreSQL credentials / Docker daemon are running (`Backend & ML Integration Tests (PostGIS)` and `Security E2E` verified the full PostGIS suite and `e2e_v6_security_workflows.py` in GitHub Actions CI).
-- Production Supabase (`fyiyzqrjkynxxnhyccvq`), Render, Vercel, and `0005` migrations remain untouched.
+- Production Supabase, Render, Vercel, and `0005`/`0006` migrations remain untouched.
 
 ### W-5 post-review fixes (independent review of `17483d2`)
 
@@ -176,10 +176,10 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
   - Updated `backend/app/routers/decision.py` to extract `_kpis_dict` and add `GET /api/dashboard/summary` powered by the W-5 cached snapshot (`Ctx = Depends()`), returning `kpis`, `scenario`, `scenario_active`, `freshness` (`history_through`, `last_inventory_event_at`, `forecasts_generated_at`, `models`), `model`, top ranked `decisions` (`limit=7` default, joined priority + allocation legs + route risk/ETA + insight reason + components), `locations`, `routes`, `inventory_matrix`, `vehicles`, `transport`, and `recent_events`.
   - Updated `backend/tests/test_terminology.py` and `backend/tests/test_snapshot_cache.py` to include `/api/dashboard/summary`.
 - **W-6 Real History API Routing:**
-  - Added `frontend/src/router.ts` (`parseRoute`, `buildPath`, `encodeScenarioParam`, `decodeScenarioParam`, `sameScenario`) covering `/dashboard` (`/` normalized via `replaceState`), `/map?loc=&route=`, `/forecast?loc=&sup=&h=`, `/inventory?loc=&status=`, `/simulation?scenario=`, `/models`, `/system`, `/admin/users`, and fallback `NotFound` (`frontend/src/pages/NotFound.tsx`).
+  - Added `frontend/src/router.ts` (`parseRoute`, `buildPath`, `encodeScenarioParam`, `decodeScenarioParam`, `sameScenario`) covering `/dashboard` (`/` normalized via `replaceState`), `/map?loc=&route=`, `/forecast?loc=&sup=&h=`, `/inventory?loc=&status=`, `/simulation?preview=&scenario=`, `/models`, `/system`, `/admin/users`, and fallback `NotFound` (`frontend/src/pages/NotFound.tsx`).
   - Updated `frontend/src/state.tsx` to sync browser Back/Forward (`popstate`), persist `scenario` query state across view transitions, sync `document.title`, and share header freshness/critical metadata with the shell without duplicate network calls.
   - Updated `frontend/src/api.ts` with a bounded (`MAX_CACHE_ENTRIES = 40`) in-memory response cache invalidated on mutations (`post`/`patch`) and slow-wakeup feedback (`waking` after 3,000 ms).
-  - Added `frontend/tests/router.test.mjs` and updated `frontend/package.json` `test` script (`16` unit tests passing).
+  - Added `frontend/tests/router.test.mjs` and `frontend/tests/mapViewport.test.mjs`, and updated `frontend/package.json` `test` script (`20` unit tests passing across `5` files).
 - **W-7 Operational Design System & Standardized Components:**
   - Updated `frontend/tailwind.config.js`, `frontend/src/index.css`, `frontend/src/theme.tsx`, and `frontend/src/format.ts` for accessible Dark + Light palettes, 6-step font scale (`12px` minimum inside main/tables/charts), `4px` borders, `prefers-reduced-motion: reduce`, UTC date/time formatting (`utcStamp`, `utcDate`, `forecastAgeDays`), `en-IN` numbers (`fx`), and status glyphs (`C`/`W`/`O`).
   - Replaced legacy `.bento-card*`, sub-12px classes, and `animate-pulse`/`animate-ping` animations across `frontend/src/components/` (`ui.tsx`, `Charts.tsx`, `DecisionCard.tsx`, `FreshnessStamp.tsx`, `LogisticsMap.tsx`, `CommandBriefing.tsx`, `DecisionFlow.tsx`, `IotFlow.tsx`, `ModelRoles.tsx`, `Panels.tsx`, `RecommendedResponse.tsx`, `RouteSelection.tsx`, `WhyRecommendation.tsx`) and `frontend/src/pages/`.
@@ -193,7 +193,7 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 | Check | Scope / Environment | Result |
 |---|---|---|
 | `npm run typecheck` (`tsc -b --noEmit`) | `frontend/` | Exit `0` |
-| `npm test` | `frontend/tests/` (`guards`, `helpers`, `polling`, `router`) | **`16 passed, 0 failed`** |
+| `npm test` | `frontend/tests/` (`guards`, `helpers`, `polling`, `router`, `mapViewport`) | **`20 passed, 0 failed`** |
 | `npm run build` | `frontend/` (`vite build`) | Exit `0` (`dist/` built) |
 | `VITE_API_BASE=https://evil.example.com npm run build` | Build guard check | Exited `1` with `[build guard]` error (intended) |
 | Legacy token / sub-12px scan | `frontend/src/` | `0` `.bento-card` / sub-12px hits |
