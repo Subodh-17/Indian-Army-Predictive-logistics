@@ -7,6 +7,8 @@ import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
 import LogisticsMap from '../components/LogisticsMap'
 import { Async, Btn, DataTable, EmptyState, Metric, PageHeader, Panel, Tag } from '../components/ui'
+import { DashboardLegacyFallback } from '../components/DashboardLegacyFallback'
+import { shouldUseLegacyDashboardFallback } from '../dashboardFallback'
 
 function heatCellClass(status: string): string {
   if (status === 'CRITICAL') return 'bg-cr/15 text-cr border-cr/40'
@@ -82,7 +84,10 @@ export default function Dashboard() {
         }
       />
 
-      <Async state={summary} what="operational summary">
+      {summary.error && !summary.data && shouldUseLegacyDashboardFallback(summary.error) ? (
+        <DashboardLegacyFallback />
+      ) : (
+        <Async state={summary} what="operational summary">
         {data => {
           const k = data.kpis
           const forwardCount = data.locations.filter(l => l.kind === 'FORWARD').length
@@ -406,7 +411,8 @@ export default function Dashboard() {
             </div>
           )
         }}
-      </Async>
+        </Async>
+      )}
     </div>
   )
 }
