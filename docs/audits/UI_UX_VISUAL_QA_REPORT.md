@@ -3,7 +3,7 @@
 **Date:** 2026-12-09
 **Branch:** `feat/ui-ux-w6-w8`
 **Worktree:** a separate git worktree of `feat/ui-ux-w6-w8`, outside the main checkout
-**Audit Base HEAD:** `6cee698` (`tests/docs: align Security E2E selectors and document W-6..W-8 progress`)
+**Branch Base:** `main` (re-verified cleanly on `feat/ui-ux-w6-w8` after PR #12 merged)
 **Tooling:** Headless Google Chrome via Playwright, `axe-core` (isolated temp install outside repo), live FastAPI backend + Vite dev server against ephemeral PostGIS 17-3.5 container (`0001`–`0006` migrations + `seed-scenario`).
 
 ---
@@ -145,11 +145,11 @@ All fixes are minimal, surgical, preserve API contracts and the flat command-and
 All checks below ran after the final frontend edit:
 
 - `cd frontend && npm run typecheck`: **PASS** (`tsc -b --noEmit`, exit `0`)
-- `cd frontend && npm test`: **PASS** (`16/16` unit tests across `helpers.test.mjs`, `guards.test.mjs`, `polling.test.mjs`, `router.test.mjs`; `0` failures, `0` skipped)
-- `cd frontend && npm run build`: **PASS** (`vite build`, `722` modules transformed, clean bundle)
+- `cd frontend && npm test`: **PASS** (`20/20` unit tests across `helpers.test.mjs`, `guards.test.mjs`, `polling.test.mjs`, `router.test.mjs`, `mapViewport.test.mjs`; `0` failures, `0` skipped)
+- `cd frontend && npm run build`: **PASS** (`vite build`, `723` modules transformed, clean bundle)
 - `ruff check backend`: **PASS** (`All checks passed!`)
-- `pytest backend/tests` (with `APP_ENV=test` and no `DATABASE_URL` pointing at a test DB): **`312 passed, 207 skipped`** (`0` failures; Postgres/PostGIS DB-dependent suites skipped with `PostgreSQL/PostGIS test database not reachable or DATABASE_URL not set`; live DB behavior was separately exercised via Pass 3 end-to-end tests against migrated + seeded PostGIS 17-3.5).
-- `python scripts/audit_terminology.py --dist`: **PASS** (`0 match(es) in 116 files scanned`)
+- `pytest backend/tests` (with `APP_ENV=test` and no `DATABASE_URL` pointing at a test DB): **`317 passed, 208 skipped`** (`0` failures; Postgres/PostGIS and host-tool suites skipped when `DATABASE_URL`/`nginx`/`psql` are unavailable; live DB behavior was separately verified against ephemeral PostGIS 17-3.5 and CI).
+- `python scripts/audit_terminology.py --dist`: **PASS** (`0 match(es) in 117 files scanned`)
 - Pass 3 Chromium 4-Viewport / 2-Theme Audit (`ui_qa_pass3`): **PASS** (`0` console errors, `0` page errors, `0` failed requests, `0` `axe-core` violations, `0` unintended overlaps/clipping/tiny-text/small-targets/horizontal-overflow; `mobile375 /dashboard` intentionally collapses the preview map behind "Preview map" so embedded map width reads `0×0` until toggled). *Correction:* the map was not checked after toggling; it rendered broken (markers stacked in the top-left corner, one tile loaded). Fixed in §11.
 
 ---
@@ -159,14 +159,13 @@ All checks below ran after the final frontend edit:
 - **Non-blocking observations:**
   - `pytest backend/tests` skipped `207` DB-dependent tests in offline test mode when run standalone without `DATABASE_URL`; live stack end-to-end API flows passed in Pass 3 against ephemeral `postgis/postgis:17-3.5` (container & volume cleaned up).
   - Scratch QA scripts and screenshots (`ui_qa_pass1..3`) live solely under the conversation scratch directory and were not added to the git repository.
-- **Worktree Safety Confirmed:**
-  - The main checkout (`feat/audit-w1-w4`) remains clean at `e1fad76`.
-  - The `feat/audit-w5-snapshot-cache` worktree remains clean at `17483d2`.
-  - Focused fixes and this report are committed only on `feat/ui-ux-w6-w8` (audit base `6cee698`; see `git log -1` on `feat/ui-ux-w6-w8` for the post-fix commit SHA).
+- **Worktree & Branch Notes:**
+  - Focused fixes and this report live on `feat/ui-ux-w6-w8` (synced with `main`).
+  - Post-review updates additionally resolved light-theme WCAG AA contrast (`.loc-glyph` white text, refined light `--ok`/`--wr`/`--cr`) and Dashboard `?limit=20` `?loc=` filter coverage.
 
 ---
 
-## 11. Post-review corrections (independent code review of `7f441dc`)
+## 11. Post-review corrections
 
 An independent review of the full `feat/audit-w5-snapshot-cache...feat/ui-ux-w6-w8` diff found defects this QA pass missed. The following were fixed on this branch:
 

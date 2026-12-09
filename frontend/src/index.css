@@ -21,7 +21,7 @@ html[data-theme='light'] {
   --bg: 246 247 248;   --pn: 255 255 255;  --pn2: 239 242 244; --ln: 218 223 227;
   --tx: 20 24 27;      --mu: 89 99 106;    --soft: 56 64 70;   --hi: 10 14 16;
   --ac: 138 90 0;      --act: 138 90 0;    --onac: 255 255 255;
-  --ok: 30 122 76;     --wr: 138 97 0;     --wrf: 180 124 0;   --cr: 179 38 30;   --info: 29 95 153;
+  --ok: 18 104 60;     --wr: 120 80 0;     --wrf: 180 124 0;   --cr: 166 30 22;   --info: 29 95 153;
   --ins: 246 247 248;  --hov: 236 240 242; --rowln: 226 230 233; --bar: 222 226 230; --side: 240 242 244;
   --errbg: 253 236 234; --errtx: 122 21 15; --warnbg: 255 244 214; --footbg: 240 242 244;
   --map-bg: #e5e8ea;
@@ -99,6 +99,7 @@ input[type=range] { @apply w-full; accent-color: rgb(var(--ac)); }
 .leaflet-control-attribution { font-size: 12px !important; background: rgb(var(--pn) / 0.9) !important; color: rgb(var(--mu)) !important; }
 .depot-icon { width: 16px; height: 16px; background: rgb(var(--ac)); border: 2px solid rgb(var(--bg)); border-radius: 2px; }
 .loc-glyph { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 9999px; border: 2px solid rgb(var(--bg)); font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace; color: #0e1113; }
+html[data-theme='light'] .loc-glyph { color: #ffffff; }
 .loc-glyph-sel { width: 26px; height: 26px; outline: 2px solid rgb(var(--info)); outline-offset: 2px; }
 .route-arrow { font-size: 14px; line-height: 14px; text-align: center; text-shadow: 0 0 3px rgb(var(--pn)), 0 0 3px rgb(var(--pn)); pointer-events: none; }
 .route-label { white-space: nowrap; font: 600 12px/16px "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; padding: 2px 6px; border: 1px solid currentColor; background: rgb(var(--pn)); color: rgb(var(--tx)); border-radius: 3px; pointer-events: none; }
