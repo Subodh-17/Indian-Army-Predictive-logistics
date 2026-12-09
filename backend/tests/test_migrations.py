@@ -238,6 +238,17 @@ def test_verify_schema_refuses_an_outdated_database_and_grants_validate_the_role
         migrate.grant_app_privileges("no_such_role_xyz", scratch)
 
 
+def test_verify_schema_accepts_a_database_newer_than_the_release(scratch, tmp_path):
+    """Code rolled back (or not yet deployed) against a migrated database: the older release must still report ready."""
+    migrate.migrate(scratch, MIGRATIONS)
+    older_release = tmp_path / "m"
+    shutil.copytree(MIGRATIONS, older_release)
+    sorted(older_release.glob("*.sql"))[-1].unlink()
+    newest = migrate.expected_version(MIGRATIONS)
+    assert int(migrate.expected_version(older_release)) < int(newest)
+    assert migrate.verify_schema(scratch, older_release) == newest
+
+
 def test_cli_migrate_reports_the_version_with_the_migration_connection(scratch, monkeypatch, capsys):
     """Regression: `migrate` printed the version using the (not yet granted) application connection and failed with 'permission denied'
     when DATABASE_URL was the restricted role and MIGRATION_DATABASE_URL the owner."""
