@@ -62,3 +62,35 @@ test('buildPath round-trips selections and non-baseline scenarios consistently',
   assert.equal(round.h, 7)
   assert.deepEqual(round.scenario, sc)
 })
+
+test('a simulation preview is carried as ?preview= and never as the applied ?scenario=', () => {
+  const sc = { demand: 0.3, weather: 0, road: 0, vehicles: 1 }
+  // Simulation run writes only the preview; the URL must not mean "applied".
+  const url = buildPath({ view: 'sim', preview: sc })
+  assert.equal(url, '/simulation?preview=d0.3-w0-r0-v1')
+  const parsed = parseRoute('/simulation', '?preview=d0.3-w0-r0-v1')
+  assert.equal(parsed.scenario, undefined, 'Back/reload of a preview URL must not apply the scenario')
+  assert.deepEqual(parsed.preview, sc)
+
+  // With an applied scenario as well, both survive and stay distinct.
+  const applied = { demand: 0.1, weather: 0.5, road: 0, vehicles: 1 }
+  const both = parseRoute('/simulation', buildPath({ view: 'sim', preview: sc }, applied).split('?')[1])
+  assert.deepEqual(both.preview, sc)
+  assert.deepEqual(both.scenario, applied)
+
+  // The preview belongs to the Simulation page only: other views neither read nor write it.
+  assert.equal(parseRoute('/dashboard', '?preview=d0.3-w0-r0-v1').preview, undefined)
+  assert.equal(buildPath({ view: 'dash', preview: sc }), '/dashboard')
+  // A baseline preview adds nothing to the URL.
+  assert.equal(buildPath({ view: 'sim', preview: { demand: 0, weather: 0, road: 0, vehicles: 1 } }), '/simulation')
+})
+
+test('dashboard selection round-trips through the URL', () => {
+  const url = buildPath({ view: 'dash', loc: 'Base_03', route: 'R07' })
+  assert.equal(url, '/dashboard?loc=Base_03&route=R07')
+  const r = parseRoute('/dashboard', url.split('?')[1])
+  assert.equal(r.view, 'dash')
+  assert.equal(r.loc, 'Base_03')
+  assert.equal(r.route, 'R07')
+  assert.equal(buildPath({ view: 'dash' }), '/dashboard')
+})

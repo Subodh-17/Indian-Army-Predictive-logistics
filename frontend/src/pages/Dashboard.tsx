@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApi } from '../api'
 import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
@@ -15,11 +15,17 @@ function heatCellClass(status: string): string {
 }
 
 export default function Dashboard() {
-  const { sq, refreshKey, go, scenarioActive, resetScenario, setHeaderMeta } = useApp()
+  const { route, navigate, sq, refreshKey, go, scenarioActive, resetScenario, setHeaderMeta } = useApp()
   const summary = useApi<DashboardSummary>('/api/dashboard/summary' + sq, refreshKey)
-  const [selectedLoc, setSelectedLoc] = useState<string | null>(null)
-  const [selectedRoute, setSelectedRoute] = useState<string | null>(null)
   const [mobileMapOpen, setMobileMapOpen] = useState(false)
+
+  // The selection lives in the URL (/dashboard?loc=&route=) so it survives reload and can be shared. It replaces the
+  // current history entry rather than pushing one per click, and keeps the applied scenario.
+  const urlLoc = route.view === 'dash' ? route.loc ?? null : null
+  const urlRoute = route.view === 'dash' ? route.route ?? null : null
+  const setSelection = useCallback((loc: string | null, rt: string | null) => {
+    navigate({ view: 'dash', loc: loc ?? undefined, route: rt ?? undefined }, { replace: true, preserveScroll: true })
+  }, [navigate])
 
   useEffect(() => {
     const d = summary.data
@@ -35,14 +41,11 @@ export default function Dashboard() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (selectedLoc || selectedRoute)) {
-        setSelectedLoc(null)
-        setSelectedRoute(null)
-      }
+      if (e.key === 'Escape' && (urlLoc || urlRoute)) setSelection(null, null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedLoc, selectedRoute])
+  }, [urlLoc, urlRoute, setSelection])
 
   const matrixData = useMemo(() => {
     const items = summary.data?.inventory_matrix ?? []
@@ -87,6 +90,9 @@ export default function Dashboard() {
           const shortfallUnits = Number(k.supplies_at_risk_units ?? 0)
           const criticalItems = Number(k.critical_shortages ?? 0)
           const topDecision = data.decisions[0]
+          // Ignore ids in the URL that this data set does not contain.
+          const selectedLoc = urlLoc && data.locations.some(l => l.id === urlLoc) ? urlLoc : null
+          const selectedRoute = urlRoute && data.routes.some(r => r.id === urlRoute) ? urlRoute : null
           const visibleDecisions = selectedLoc
             ? data.decisions.filter(d => d.location === selectedLoc)
             : data.decisions
@@ -142,7 +148,7 @@ export default function Dashboard() {
                   action={
                     <div className="flex items-center gap-2">
                       {selectedLoc && (
-                        <Btn onClick={() => { setSelectedLoc(null); setSelectedRoute(null) }} className="text-xs px-2 py-1">
+                        <Btn onClick={() => setSelection(null, null)} className="text-xs px-2 py-1">
                           Clear filter (Esc)
                         </Btn>
                       )}
@@ -170,7 +176,7 @@ export default function Dashboard() {
                             ? 'Select another marker on the map or clear the filter to inspect all ranked locations.'
                             : 'All monitored locations hold sufficient days of cover.'
                         }
-                        action={selectedLoc ? <Btn onClick={() => setSelectedLoc(null)}>Show all decisions</Btn> : undefined}
+                        action={selectedLoc ? <Btn onClick={() => setSelection(null, null)}>Show all decisions</Btn> : undefined}
                       />
                     )}
                   </div>
@@ -202,11 +208,8 @@ export default function Dashboard() {
                         source: activeDecision?.depot ?? undefined,
                         dest: focusLoc ?? undefined,
                       }}
-                      onSelectLoc={id => {
-                        setSelectedLoc(prev => (prev === id ? null : id))
-                        setSelectedRoute(null)
-                      }}
-                      onSelectRoute={id => setSelectedRoute(id)}
+                      onSelectLoc={id => setSelection(selectedLoc === id ? null : id, null)}
+                      onSelectRoute={id => setSelection(selectedLoc, id)}
                     />
                   </div>
                   {!mobileMapOpen && (

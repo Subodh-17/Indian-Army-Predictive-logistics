@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import type { Loc, Route } from '../types'
 import { fx, riskLevel, statusGlyph } from '../format'
 import { useApp } from '../state'
 import { usePalette, type Palette } from '../theme'
+import { viewportAction } from '../mapViewport'
 
 const TILE_URL = import.meta.env.VITE_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const TILE_ATTRIBUTION = import.meta.env.VITE_TILE_ATTRIBUTION ||
@@ -81,11 +82,33 @@ const palRiskColor = (pal: Palette, risk: number) =>
 
 function ViewportController({ locs, resetNonce }: { locs: Loc[]; resetNonce: number }) {
   const map = useMap()
-  useEffect(() => {
+  const fit = useCallback(() => {
     if (locs.length) map.fitBounds(L.latLngBounds(locs.map(l => [l.lat, l.lon] as [number, number])).pad(0.18), { animate: false })
+  }, [locs, map])
+
+  useEffect(() => {
+    fit()
     const t = window.setTimeout(() => { if (map.getContainer().isConnected) map.invalidateSize({ animate: false }) }, 60)
     return () => window.clearTimeout(t)
-  }, [locs, resetNonce, map])
+  }, [fit, resetNonce, map])
+
+  // Re-measure when the container is resized, and re-fit when it goes from hidden (0×0) to visible: Leaflet does not
+  // notice an element becoming visible, only window resizes.
+  useEffect(() => {
+    const el = map.getContainer()
+    if (typeof ResizeObserver === 'undefined') return
+    let prev = { width: el.clientWidth, height: el.clientHeight }
+    const ro = new ResizeObserver(() => {
+      const next = { width: el.clientWidth, height: el.clientHeight }
+      const action = viewportAction(prev, next)
+      prev = next
+      if (action === 'none') return
+      map.invalidateSize({ animate: false })
+      if (action === 'remeasure-and-fit') fit()
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [map, fit])
   return null
 }
 

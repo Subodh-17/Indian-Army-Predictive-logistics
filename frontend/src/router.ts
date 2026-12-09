@@ -12,7 +12,10 @@ export interface AppRoute {
   sup?: string
   h?: 7 | 14 | 30
   status?: Status
+  /** Applied scenario: drives every screen. Only `?scenario=` sets it. */
   scenario?: Scenario
+  /** Simulation-only slider values of the last preview run (`?preview=`). Never applied to other screens. */
+  preview?: Scenario
 }
 
 const VALID_ID = /^[A-Za-z0-9_.-]{1,40}$/
@@ -96,7 +99,7 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
     return { view: 'inv', pathname: '/inventory', loc: cleanId(sp.get('loc')), sup: cleanId(sp.get('sup')), status, scenario }
   }
   if (norm === '/simulation') {
-    return { view: 'sim', pathname: '/simulation', scenario }
+    return { view: 'sim', pathname: '/simulation', preview: decodeScenarioParam(sp.get('preview')), scenario }
   }
   if (norm === '/models') {
     return { view: 'mdl', pathname: '/models', scenario }
@@ -125,6 +128,9 @@ export function buildPath(route: Omit<AppRoute, 'pathname'> & { view: Tab }, act
     if (route.loc) sp.set('loc', route.loc)
     if (route.sup) sp.set('sup', route.sup)
     if (route.status) sp.set('status', route.status)
+  } else if (route.view === 'sim') {
+    const pv = route.preview ? encodeScenarioParam(route.preview) : undefined
+    if (pv) sp.set('preview', pv)
   }
   const sc = route.scenario ?? activeScenario
   const scParam = sc ? encodeScenarioParam(sc) : undefined
