@@ -118,3 +118,58 @@ jobs:
           DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
           REQUIRE_DB: "1"
         run: pytest backend/tests -v
+
+  security-e2e:
+    name: Security E2E (Least-Privilege Stack & Evaluator Mode)
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nginx & envsubst
+        run: sudo apt-get update && sudo apt-get install -y nginx gettext-base postgresql-client
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+          cache-dependency-path: frontend/package.json
+      - name: Build Frontend Dist
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Install Backend & Playwright Dependencies
+        run: |
+          pip install -r backend/requirements.txt playwright
+          playwright install chromium
+      - name: Start Least-Privilege Stack & Run Security E2E
+        env:
+          DATABASE_ADMIN_URL: "postgresql://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/postgres"
+          STACK_LEAST_PRIVILEGE: "1"
+          STACK_DIR: "/tmp/plsd-ci-stack"
+          WEB_PORT: "18080"
+          API_PORT: "18000"
+        run: |
+          bash scripts/local_stack.sh start
+          set -a; . /tmp/plsd-ci-stack/secrets.env; set +a
+          APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_v6_security_workflows.py
+      - name: Stop Stack & Print Logs on Failure
+        if: always()
+        run: |
+          bash scripts/local_stack.sh stop || true
+          if [ -f /tmp/plsd-ci-stack/api.log ]; then tail -40 /tmp/plsd-ci-stack/api.log; fi

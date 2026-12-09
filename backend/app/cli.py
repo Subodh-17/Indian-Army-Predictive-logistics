@@ -60,9 +60,9 @@ def main(argv: list[str] | None = None) -> int:
         print("database reset; run: python -m app.cli migrate")
         return 0
     from . import auth, models as m, security as sec
-    from .database import SessionLocal
+    from .database import system_session
     password = os.environ.get("PLSD_NEW_PASSWORD") or getpass.getpass("Password: ")
-    with SessionLocal() as db:
+    with system_session() as db:
         if a.cmd == "create-user":
             u = auth.create_user(db, a.username, password, a.role)
             auth.audit(None, "user_create_cli", "success", target=u.username, detail={"role": a.role})

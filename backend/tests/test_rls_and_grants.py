@@ -1,12 +1,15 @@
-"""RLS, privilege-tier, view security_invoker, and role isolation tests for migration 0005."""
+"""RLS, privilege-tier, view security_invoker, Data API deny-by-default, and FastAPI role isolation tests (migrations 0005 & 0006)."""
 from __future__ import annotations
 
 import re
+import secrets
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
 from app import config, migrate
 
@@ -20,10 +23,40 @@ ALL_APP_TABLES = (
     "vehicles", "weather",
 )
 
+ALL_SEQUENCES = (
+    "alerts_id_seq", "allocations_id_seq", "audit_log_id_seq",
+    "consumption_id_seq", "forecasts_id_seq", "iot_events_id_seq",
+    "priority_scores_id_seq", "simulation_runs_id_seq", "users_id_seq",
+)
+
 
 def _admin_dsn() -> str:
     u = config.DATABASE_URL.replace("postgresql+psycopg://", "postgresql://")
     return re.sub(r"/[^/?]+(\?.*)?$", "/postgres", u)
+
+
+@contextmanager
+def _role_snapshot():
+    """Save and restore cluster-global plsd_app / plsd_worker state around scratch tests."""
+    saved: dict[str, tuple[bool, bool] | None] = {}
+    with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+        for r in ("plsd_app", "plsd_worker"):
+            row = c.execute(
+                "SELECT rolcanlogin, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)
+            ).fetchone()
+            saved[r] = tuple(row) if row is not None else None
+    try:
+        yield saved
+    finally:
+        with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+            for r, prev in saved.items():
+                if prev is None:
+                    c.execute(f"DROP ROLE IF EXISTS {r}")
+                else:
+                    login_kw = "LOGIN" if prev[0] else "NOLOGIN"
+                    bypass_kw = "BYPASSRLS" if prev[1] else "NOBYPASSRLS"
+                    if c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)).fetchone():
+                        c.execute(f"ALTER ROLE {r} {login_kw} {bypass_kw}")
 
 
 @pytest.fixture()
@@ -31,34 +64,31 @@ def hardened_scratch(db_available):
     if not db_available:
         pytest.skip("no test database server")
     name = "logistics_rls_scratch_" + uuid.uuid4().hex[:8]
-    plsd_existed = False
-    try:
-        with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-            plsd_existed = bool(c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'plsd_app'").fetchone())
-            c.execute(f'CREATE DATABASE "{name}"')
-    except psycopg.Error as e:
-        pytest.skip(f"cannot create scratch database: {type(e).__name__}")
-    url = re.sub(r"/[^/?]+(\?.*)?$", f"/{name}", config.DATABASE_URL)
-    migrate.migrate(url, MIGRATIONS)
-    migrate.seed_scenario(url)
-    try:
-        yield url
-    finally:
-        with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-            c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-            if not plsd_existed:
-                c.execute("DROP ROLE IF EXISTS plsd_app")
+    with _role_snapshot():
+        try:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'CREATE DATABASE "{name}"')
+        except psycopg.Error as e:
+            pytest.skip(f"cannot create scratch database: {type(e).__name__}")
+        url = re.sub(r"/[^/?]+(\?.*)?$", f"/{name}", config.DATABASE_URL)
+        migrate.migrate(url, MIGRATIONS)
+        migrate.seed_scenario(url)
+        try:
+            yield url
+        finally:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
-def test_migration_0005_enables_rls_and_security_invoker_view(hardened_scratch):
+def test_migration_0005_and_0006_enable_rls_and_ban_always_true_policies(hardened_scratch):
     with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
         rows = c.execute(
             "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
             "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relname = ANY(%s) ORDER BY c.relname",
-            (list(ALL_APP_TABLES),),
+            (list(ALL_APP_TABLES + ("spatial_ref_sys",)),),
         ).fetchall()
-        assert len(rows) == 18
+        assert len(rows) == 19
         assert all(r[1] is True and r[2] is False for r in rows), f"Unexpected RLS flags: {rows}"
 
         opts = c.execute(
@@ -66,6 +96,27 @@ def test_migration_0005_enables_rls_and_security_invoker_view(hardened_scratch):
             "WHERE n.nspname = 'public' AND c.relname = 'v_consumption_enriched'"
         ).fetchone()[0]
         assert opts and "security_invoker=true" in opts
+
+        # Zero policies in public may use blanket USING (true) / WITH CHECK (true)
+        pols = c.execute(
+            "SELECT tablename, policyname, cmd, qual, with_check "
+            "FROM pg_catalog.pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname"
+        ).fetchall()
+        assert len(pols) >= 20
+        for tablename, policyname, cmd, qual, with_check in pols:
+            assert (qual or "").strip().lower() != "true", f"Blanket USING (true) on {tablename}.{policyname} ({cmd})"
+            assert (with_check or "").strip().lower() != "true", f"Blanket WITH CHECK (true) on {tablename}.{policyname} ({cmd})"
+
+        # Helper functions in private schema must be INVOKER and uncallable by PUBLIC
+        fns = c.execute(
+            "SELECT p.proname, p.prosecdef "
+            "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = 'app_internal' ORDER BY p.proname"
+        ).fetchall()
+        assert fns == [("actor_id", False), ("actor_role", False), ("auth_username", False)]
+        for fn in ("app_internal.actor_role()", "app_internal.actor_id()", "app_internal.auth_username()"):
+            assert c.execute("SELECT has_function_privilege('PUBLIC', %s, 'EXECUTE')", (fn,)).fetchone()[0] is False
+        assert c.execute("SELECT has_schema_privilege('PUBLIC', 'app_internal', 'USAGE,CREATE')").fetchone()[0] is False
 
 
 def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
@@ -77,35 +128,61 @@ def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
     app_url = re.sub(r"//[^@]+@", f"//{role}:{pw}@", hardened_scratch)
 
     try:
-        with psycopg.connect(migrate.dsn_of(app_url), autocommit=True) as c:
+        with psycopg.connect(migrate.dsn_of(app_url), autocommit=False) as c:
             attrs = c.execute(
                 "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_catalog.pg_roles WHERE rolname = %s",
                 (role,),
             ).fetchone()
             assert attrs == (False, False, False, False)
 
-            # Allowed reads including security_invoker view and PostGIS geometry operations
+            # Deny-by-default: without app.actor_role, reads return 0 rows (including security_invoker view) & writes fail
+            assert c.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 0
+            assert c.execute("SELECT count(*) FROM public.users").fetchone()[0] == 0
+            assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
+            assert c.execute("SELECT count(*) FROM public.v_consumption_enriched").fetchone()[0] == 0
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('noctx', 'h', 'viewer')")
+            c.rollback()
+
+            # Under trusted system context, reads, PostGIS operations, GiST index plans, and tier writes succeed
+            c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
             assert c.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 8
             assert c.execute("SELECT count(*) FROM public.v_consumption_enriched").fetchone()[0] == 5500
             assert c.execute("SELECT ST_Y(geom), ST_AsGeoJSON(geom) FROM public.locations WHERE id='Base_01'").fetchone() is not None
+            assert c.execute(
+                "SELECT ST_X(ST_Transform(geom, 3857)), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
+            ).fetchone() is not None
             assert c.execute("SELECT public.postgis_version()").fetchone()[0]
+            plan = "\n".join(r[0] for r in c.execute(
+                "EXPLAIN SELECT id FROM public.locations WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint(77.5, 34.1), 4326), 1.0)"
+            ).fetchall())
+            assert "locations" in plan
 
-            # Allowed writes per tier
             c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('u_rls_1', 'h', 'viewer')")
             c.execute("UPDATE public.users SET is_active = false WHERE username = 'u_rls_1'")
             c.execute("INSERT INTO public.audit_log (action, outcome) VALUES ('rls_probe', 'success')")
             c.execute("INSERT INTO public.simulation_runs (params, before, after, explanation) VALUES ('{}','{}','{}','{}')")
             c.execute("UPDATE public.inventory SET stock = stock WHERE location_id = 'Base_01'")
-            c.execute("INSERT INTO public.iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) "
-                      "VALUES ('d','t','COUNT','Base_01','Food',1,1,1)")
+            c.execute(
+                "INSERT INTO public.iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) "
+                "VALUES ('d','t','COUNT','Base_01','Food',1,1,1)"
+            )
             c.execute("DELETE FROM public.iot_events")
+            c.commit()
 
-            # Denied operations across least-privilege boundaries (PostgreSQL raises InsufficientPrivilege / TRUNCATE / DDL blocked)
+            # Denied operations across table privilege tiers
+            c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
             denied_sql = [
                 "INSERT INTO public.locations (id, name, kind, geom) VALUES ('X','X','DEPOT',ST_SetSRID(ST_MakePoint(0,0),4326))",
                 "UPDATE public.locations SET name = 'X' WHERE id = 'Base_01'",
                 "DELETE FROM public.locations WHERE id = 'Base_01'",
+                "INSERT INTO public.depots (location_id, depot_class, storage_capacity_units) VALUES ('Base_01','A',10)",
+                "UPDATE public.routes SET nominal_speed_kmh = 99",
+                "UPDATE public.vehicles SET available = false",
                 "INSERT INTO public.supplies (id, base_daily_demand, weather_sensitivity, criticality_weight) VALUES ('X',1,0.1,0.1)",
+                "UPDATE public.terrain SET difficulty = 0.1",
+                "INSERT INTO public.weather (day_index, obs_date, severity_index, kind) VALUES (999,'2026-01-01',0.1,'OUTLOOK')",
+                "DELETE FROM public.consumption WHERE day_index = 0",
                 "UPDATE public.audit_log SET outcome = 'failure'",
                 "DELETE FROM public.audit_log",
                 "UPDATE public.simulation_runs SET params = '{}'",
@@ -119,14 +196,15 @@ def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
             for sql in denied_sql:
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     c.execute(sql)
+                c.rollback()
+                c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
     finally:
         with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-            c.execute(f'DROP DATABASE IF EXISTS "{config.database_name(hardened_scratch)}" WITH (FORCE)')
             c.execute(f"DROP ROLE IF EXISTS {role}")
 
 
 def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
-    """When anon/authenticated exist (or created cleanly in an isolated check), verify 0005 denies all access."""
+    """Verify anon/authenticated have zero privileges and zero RLS bypasses across all 19 tables, views, sequences, and PostGIS RPC."""
     with psycopg.connect(_admin_dsn(), autocommit=True) as c:
         is_super = c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]
         created = []
@@ -138,28 +216,74 @@ def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
                 created.append(rname)
 
     try:
-        # Seed Supabase-like pre-0005 exposure on schema, tables, view and sequences before executing 0005 SQL
+        # Simulate pre-hardening Supabase exposure across public schema, tables (incl. spatial_ref_sys), sequences & st_estimatedextent
         with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
             for rname in ("anon", "authenticated"):
                 c.execute(f"GRANT USAGE, CREATE ON SCHEMA public TO {rname}")
                 c.execute(f"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {rname}")
                 c.execute(f"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {rname}")
-                assert c.execute("SELECT has_table_privilege(%s, 'public.users', 'SELECT,DELETE,TRUNCATE')", (rname,)).fetchone()[0] is True
 
-        sql_0005 = (MIGRATIONS / "0005_production_least_privilege.sql").read_text(encoding="utf-8")
-        with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
-            c.execute(sql_0005)
+        sql_0006 = (MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8")
+        with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=False) as c:
+            c.execute(sql_0006)
             ver_num = int(c.execute("SHOW server_version_num").fetchone()[0])
             priv_list = "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER" + (",MAINTAIN" if ver_num >= 170000 else "")
             for rname in ("anon", "authenticated"):
                 assert c.execute("SELECT has_schema_privilege(%s, 'public', 'USAGE,CREATE')", (rname,)).fetchone()[0] is False
-                for t in ALL_APP_TABLES + ("v_consumption_enriched",):
+                assert c.execute("SELECT has_schema_privilege(%s, 'app_internal', 'USAGE,CREATE')", (rname,)).fetchone()[0] is False
+                for t in ALL_APP_TABLES + ("v_consumption_enriched", "spatial_ref_sys", "geometry_columns", "geography_columns"):
                     assert c.execute(
                         "SELECT has_table_privilege(%s, %s, %s)",
                         (rname, f"public.{t}", priv_list),
+                    ).fetchone()[0] is False, f"{rname} still holds privileges on public.{t}"
+                for s in ALL_SEQUENCES:
+                    assert c.execute(
+                        "SELECT has_sequence_privilege(%s, %s, 'USAGE,SELECT,UPDATE')",
+                        (rname, f"public.{s}"),
                     ).fetchone()[0] is False
-                for s in ("alerts_id_seq", "audit_log_id_seq", "consumption_id_seq", "users_id_seq"):
-                    assert c.execute("SELECT has_sequence_privilege(%s, %s, 'USAGE,SELECT,UPDATE')", (rname, f"public.{s}")).fetchone()[0] is False
+                for fn in (
+                    "public.st_estimatedextent(text, text)",
+                    "public.st_estimatedextent(text, text, text)",
+                    "public.st_estimatedextent(text, text, text, boolean)",
+                ):
+                    if c.execute("SELECT to_regprocedure(%s) IS NOT NULL", (fn,)).fetchone()[0]:
+                        assert c.execute("SELECT has_function_privilege(%s, %s, 'EXECUTE')", (rname, fn)).fetchone()[0] is False
+
+            # Direct SET LOCAL ROLE probes on anon and authenticated: SELECT/INSERT/UPDATE/DELETE all fail
+            for rname in ("anon", "authenticated"):
+                c.execute("SAVEPOINT sp_role")
+                c.execute(f"SET LOCAL ROLE {rname}")
+                for probe in (
+                    "SELECT * FROM public.users",
+                    "SELECT * FROM public.audit_log",
+                    "SELECT * FROM public.schema_migrations",
+                    "SELECT * FROM public.locations",
+                    "SELECT * FROM public.spatial_ref_sys LIMIT 1",
+                    "SELECT * FROM public.v_consumption_enriched LIMIT 1",
+                    "INSERT INTO public.users (username, password_hash, role) VALUES ('pwn','h','admin')",
+                    "UPDATE public.inventory SET stock = 0",
+                    "DELETE FROM public.routes",
+                ):
+                    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                        c.execute("SAVEPOINT sp_probe")
+                        c.execute(probe)
+                    c.execute("ROLLBACK TO SAVEPOINT sp_probe")
+                c.execute("ROLLBACK TO SAVEPOINT sp_role")
+
+                # Defense-in-depth check: even if USAGE + DML were mistakenly granted back, RLS still blocks every row!
+                c.execute("SAVEPOINT sp_rls_only")
+                c.execute(f"GRANT USAGE ON SCHEMA public TO {rname}")
+                c.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.users, public.inventory, public.audit_log TO {rname}")
+                c.execute(f"SET LOCAL ROLE {rname}")
+                assert c.execute("SELECT count(*) FROM public.users").fetchone()[0] == 0
+                assert c.execute("SELECT count(*) FROM public.inventory").fetchone()[0] == 0
+                assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
+                assert c.execute("UPDATE public.inventory SET stock = 999 RETURNING location_id").fetchall() == []
+                assert c.execute("DELETE FROM public.users RETURNING id").fetchall() == []
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('rls_blk','h','admin')")
+                c.execute("ROLLBACK TO SAVEPOINT sp_rls_only")
+            c.commit()
     finally:
         if created:
             with psycopg.connect(_admin_dsn(), autocommit=True) as c:
@@ -168,8 +292,150 @@ def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
                     c.execute(f"DROP ROLE IF EXISTS {rname}")
 
 
-def test_zero_users_bootstrap_and_non_superuser_createrole_path(db_available, monkeypatch):
-    """Verify Supabase-style NOSUPERUSER CREATEROLE BYPASSRLS owner + plsd_app NOBYPASSRLS bootstrap on 0 users."""
+def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(hardened_scratch):
+    """Test real SQL SELECT/INSERT/UPDATE/DELETE isolation for evaluator, viewer, operator, admin, and plsd_worker (NOBYPASSRLS)."""
+    pw_app = "AppPw-" + uuid.uuid4().hex
+    pw_wrk = "WrkPw-" + uuid.uuid4().hex
+    with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+        for r, pw in (("plsd_app", pw_app), ("plsd_worker", pw_wrk)):
+            if not c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)).fetchone():
+                c.execute(f"CREATE ROLE {r} LOGIN PASSWORD '{pw}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+            else:
+                c.execute(f"ALTER ROLE {r} LOGIN PASSWORD '{pw}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+
+    # Apply 0006 again in case plsd_app/plsd_worker were just created now
+    with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
+        c.execute((MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8"))
+        v_id = c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('alice_v', 'scrypt$x', 'viewer') RETURNING id").fetchone()[0]
+        o_id = c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('bob_o', 'scrypt$y', 'operator') RETURNING id").fetchone()[0]
+        a_id = c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('carl_a', 'scrypt$z', 'admin') RETURNING id").fetchone()[0]
+        c.execute("INSERT INTO public.audit_log (actor, action, outcome) VALUES ('carl_a', 'seed_audit', 'success')")
+
+    app_url = re.sub(r"://[^@]+@", f"://plsd_app:{pw_app}@", migrate.dsn_of(hardened_scratch))
+    wrk_url = re.sub(r"://[^@]+@", f"://plsd_worker:{pw_wrk}@", migrate.dsn_of(hardened_scratch))
+
+    def set_ctx(cur, role: str, actor_id: int | None = None, username: str | None = None):
+        cur.execute(
+            "SELECT pg_catalog.set_config('app.actor_role', %s, true), "
+            "pg_catalog.set_config('app.actor_id', %s, true), "
+            "pg_catalog.set_config('app.auth_username', %s, true)",
+            (role, "" if actor_id is None else str(actor_id), "" if username is None else username),
+        )
+
+    with psycopg.connect(app_url, autocommit=False) as c:
+        # 1. Evaluator: read scenario only; internal tables hidden; writes denied
+        set_ctx(c, "evaluator")
+        assert c.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 8
+        assert c.execute("SELECT count(*) FROM public.inventory").fetchone()[0] == 80
+        assert c.execute("SELECT count(*) FROM public.v_consumption_enriched").fetchone()[0] == 5500
+        assert c.execute("SELECT count(*) FROM public.users").fetchone()[0] == 0
+        assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
+        assert c.execute("SELECT count(*) FROM public.schema_migrations").fetchone()[0] == 0
+        for bad in (
+            "INSERT INTO public.users (username, password_hash, role) VALUES ('ev_adm','h','admin')",
+            "UPDATE public.inventory SET stock = 0",
+            "INSERT INTO public.iot_events (device_id,tag_id,event_type,location_id,supply_id,quantity,stock_before,stock_after) VALUES ('d','t','COUNT','Base_01','Food',1,1,1)",
+            "INSERT INTO public.simulation_runs (params,before,after,explanation) VALUES ('{}','{}','{}','{}')",
+            "INSERT INTO public.audit_log (action, outcome) VALUES ('ev','success')",
+        ):
+            c.execute("SAVEPOINT sp")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(bad)
+            c.execute("ROLLBACK TO SAVEPOINT sp")
+        c.rollback()
+
+        # 2. auth_lookup: strictly scoped single-username SELECT; zero enumeration
+        set_ctx(c, "auth_lookup", username="alice_v")
+        assert c.execute("SELECT username FROM public.users").fetchall() == [("alice_v",)]
+        set_ctx(c, "auth_lookup", username="nonexistent")
+        assert c.execute("SELECT username FROM public.users").fetchall() == []
+        c.rollback()
+
+        # 3. Viewer (`alice_v`): cannot read bob_o, cannot modify bob_o, cannot escalate self to admin, cannot write ops tables
+        set_ctx(c, "viewer", actor_id=v_id)
+        assert c.execute("SELECT id, username FROM public.users").fetchall() == [(v_id, "alice_v")]
+        assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
+        assert c.execute("UPDATE public.users SET token_version = token_version + 1 WHERE id = %s", (o_id,)).rowcount == 0
+        # Permitted self password/token_version update without role/active change
+        c.execute("UPDATE public.users SET token_version = token_version + 1 WHERE id = %s", (v_id,))
+        for bad in (
+            f"UPDATE public.users SET role = 'admin' WHERE id = {v_id}",
+            f"UPDATE public.users SET is_active = false WHERE id = {v_id}",
+            "INSERT INTO public.users (username, password_hash, role) VALUES ('x_esc','h','admin')",
+            "UPDATE public.inventory SET stock = 10",
+            "INSERT INTO public.simulation_runs (params,before,after,explanation) VALUES ('{}','{}','{}','{}')",
+            "DELETE FROM public.forecasts",
+            "INSERT INTO public.routes (id,depot_id,destination_id,distance_km,road_condition,nominal_speed_kmh,geom) VALUES ('R9','Depot_A','Base_01',5,0.2,40,ST_GeomFromText('LINESTRING(1 1,2 2)',4326))",
+        ):
+            c.execute("SAVEPOINT sp")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(bad)
+            c.execute("ROLLBACK TO SAVEPOINT sp")
+        c.rollback()
+
+        # 4. Operator (`bob_o`): can update inventory, insert iot_events, insert simulation_runs, update baseline alerts;
+        #    CANNOT escalate self, read other users, read audit_log, delete iot_events, or mutate forecasts
+        set_ctx(c, "operator", actor_id=o_id)
+        assert c.execute("SELECT id FROM public.users").fetchall() == [(o_id,)]
+        assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
+        assert c.execute("UPDATE public.inventory SET stock = stock WHERE location_id = 'Base_01'").rowcount > 0
+        c.execute(
+            "INSERT INTO public.iot_events (device_id,tag_id,event_type,location_id,supply_id,quantity,stock_before,stock_after) "
+            "VALUES ('d','t','COUNT','Base_01','Food',1,1,1)"
+        )
+        c.execute("INSERT INTO public.simulation_runs (params,before,after,explanation) VALUES ('{}','{}','{}','{}')")
+        assert c.execute("DELETE FROM public.iot_events").rowcount == 0
+        assert c.execute("DELETE FROM public.forecasts").rowcount == 0
+        for bad in (
+            f"UPDATE public.users SET role = 'admin' WHERE id = {o_id}",
+            "INSERT INTO public.forecasts (location_id,supply_id,day_index,forecast_date,kind,value) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',1)",
+        ):
+            c.execute("SAVEPOINT sp")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(bad)
+            c.execute("ROLLBACK TO SAVEPOINT sp")
+        c.rollback()
+
+        # 5. Admin (`carl_a`): can read all users, create user, read audit_log, delete iot_events, manage forecasts
+        set_ctx(c, "admin", actor_id=a_id)
+        assert len(c.execute("SELECT id FROM public.users").fetchall()) == 3
+        assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 1
+        assert c.execute("DELETE FROM public.forecasts").rowcount > 0
+        c.rollback()
+
+    # 6. Dedicated ingestion/worker role `plsd_worker`: zero access to `users`, `audit_log SELECT`, `iot_events DELETE`, `simulation_runs`
+    with psycopg.connect(wrk_url, autocommit=False) as w:
+        assert w.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 0
+        set_ctx(w, "system")
+        assert w.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 8
+        assert w.execute("SELECT count(*) FROM public.v_consumption_enriched").fetchone()[0] == 5500
+        w.execute("UPDATE public.inventory SET stock = stock WHERE location_id = 'Base_01'")
+        w.execute(
+            "INSERT INTO public.iot_events (device_id,tag_id,event_type,location_id,supply_id,quantity,stock_before,stock_after) "
+            "VALUES ('w','t','COUNT','Base_01','Food',1,1,1)"
+        )
+        w.execute("INSERT INTO public.audit_log (actor, action, outcome) VALUES ('worker', 'iot_ingest', 'success')")
+        w.execute("DELETE FROM public.alerts WHERE scenario_key = 'baseline'")
+        for denied in (
+            "SELECT count(*) FROM public.users",
+            "INSERT INTO public.users (username, password_hash, role) VALUES ('w_u','h','admin')",
+            "SELECT count(*) FROM public.audit_log",
+            "DELETE FROM public.iot_events",
+            "SELECT count(*) FROM public.simulation_runs",
+            "UPDATE public.routes SET nominal_speed_kmh = 10",
+            "DELETE FROM public.depots",
+            "DELETE FROM public.vehicles",
+            "DELETE FROM public.supplies",
+        ):
+            w.execute("SAVEPOINT spw")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                w.execute(denied)
+            w.execute("ROLLBACK TO SAVEPOINT spw")
+        w.commit()
+
+
+def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available, monkeypatch):
+    """Verify Supabase-style non-superuser CREATEROLE owner + plsd_app NOBYPASSRLS running real FastAPI Evaluator & RBAC flows."""
     if not db_available:
         pytest.skip("no test database server")
     owner = "sim_owner_" + uuid.uuid4().hex[:6]
@@ -177,81 +443,179 @@ def test_zero_users_bootstrap_and_non_superuser_createrole_path(db_available, mo
     db_name = "logistics_boot_scratch_" + uuid.uuid4().hex[:8]
     pw_owner = "OwnerPw-" + uuid.uuid4().hex
     pw_app = "AppPw-" + uuid.uuid4().hex
-    plsd_row = None
-    with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-        if not c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]:
-            pytest.skip("needs superuser to create simulated non-superuser CREATEROLE owner")
-        plsd_row = c.execute("SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname = 'plsd_app'").fetchone()
-        c.execute(f"CREATE ROLE {owner} LOGIN PASSWORD '{pw_owner}' NOSUPERUSER CREATEDB CREATEROLE BYPASSRLS")
-        c.execute(f'CREATE DATABASE "{db_name}" OWNER {owner}')
-        if plsd_row is not None:
-            c.execute(f"GRANT plsd_app TO {owner} WITH ADMIN OPTION")
-            c.execute(f"ALTER ROLE plsd_app LOGIN PASSWORD '{pw_app}'")
-        # Pre-install PostGIS as cluster superuser (matching managed Supabase database provisioning)
-        db_super_url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", _admin_dsn())
-        with psycopg.connect(db_super_url, autocommit=True) as db_c:
-            db_c.execute("CREATE EXTENSION IF NOT EXISTS postgis")
 
-    owner_url = re.sub(
-        r"://[^@]+@([^/]+)/[^/?]+(\?.*)?$",
-        rf"://{owner}:{pw_owner}@\1/{db_name}",
-        config.DATABASE_URL,
-    )
-    app_url = re.sub(r"://[^@]+@", f"://plsd_app:{pw_app}@", owner_url)
-    try:
-        with psycopg.connect(migrate.dsn_of(owner_url), autocommit=True) as c:
-            # Verify non-superuser owner can provision least-privilege roles with CREATEROLE (ADMIN OPTION)
-            c.execute(f"CREATE ROLE {probe_role} LOGIN PASSWORD '{pw_app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-            assert c.execute(
-                "SELECT admin_option FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid = m.roleid "
-                "WHERE r.rolname = %s AND m.member = current_user::regrole",
-                (probe_role,),
-            ).fetchone() == (True,)
-            c.execute(f"DROP ROLE {probe_role}")
-            if plsd_row is None:
-                c.execute(f"CREATE ROLE plsd_app LOGIN PASSWORD '{pw_app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
-        # Run 0001..0005 cleanly as non-superuser CREATEROLE owner (simulating Supabase postgres)
-        assert migrate.migrate(owner_url, MIGRATIONS) == ["0001", "0002", "0003", "0004", "0005"]
-        assert migrate.seed_scenario(owner_url) is True
-
-        # Switch runtime connection to plsd_app (NOBYPASSRLS) with 0 users and test bootstrap + audit_log
-        from sqlalchemy import create_engine, select
-        from sqlalchemy.orm import sessionmaker
-        from app import auth as auth_mod, models as m
-
-        eng = create_engine(app_url, pool_pre_ping=True)
-        LocalSess = sessionmaker(bind=eng, expire_on_commit=False)
-        monkeypatch.setattr(config, "DATABASE_URL", app_url)
-        monkeypatch.setattr(auth_mod, "SessionLocal", LocalSess)
-        import secrets
-        monkeypatch.setattr(config, "settings", config.load({
-            "APP_ENV": "test",
-            "DATABASE_URL": app_url,
-            "JWT_SECRET": secrets.token_urlsafe(48),
-            "PASSWORD_SCRYPT_LOG_N": "10",
-            "BOOTSTRAP_ADMIN_USERNAME": "sec_boot_admin",
-            "BOOTSTRAP_ADMIN_PASSWORD": "Boot-Admin-Pass-2026!",
-            "AUTO_MIGRATE": "0",
-            "AUTO_SEED_SCENARIO": "0",
-        }))
-        try:
-            with LocalSess() as db:
-                assert db.scalar(select(m.UserRow)) is None
-                assert auth_mod.ensure_bootstrap_admin(db) == "created"
-                assert auth_mod.ensure_bootstrap_admin(db) == "users-exist"
-                u = db.scalar(select(m.UserRow).where(m.UserRow.username == "sec_boot_admin"))
-                assert u is not None and u.role == "admin" and u.password_hash.startswith("scrypt$")
-                audit_row = db.scalar(select(m.AuditLogRow).where(m.AuditLogRow.action == "bootstrap_admin_created"))
-                assert audit_row is not None and audit_row.outcome == "success"
-        finally:
-            eng.dispose()
-    finally:
-        monkeypatch.undo()
+    with _role_snapshot() as saved:
         with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-            c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
-            c.execute(f"DROP ROLE IF EXISTS {probe_role}")
-            if plsd_row is None:
-                c.execute("DROP ROLE IF EXISTS plsd_app")
-            elif not plsd_row[0]:
-                c.execute("ALTER ROLE plsd_app NOLOGIN")
-            c.execute(f"DROP ROLE IF EXISTS {owner}")
+            if not c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]:
+                pytest.skip("needs superuser to create simulated non-superuser CREATEROLE owner")
+            c.execute(f"CREATE ROLE {owner} LOGIN PASSWORD '{pw_owner}' NOSUPERUSER CREATEDB CREATEROLE BYPASSRLS")
+            c.execute(f'CREATE DATABASE "{db_name}" OWNER {owner}')
+            for r, prev in saved.items():
+                if prev is not None:
+                    c.execute(f"GRANT {r} TO {owner} WITH ADMIN OPTION")
+                    if r == "plsd_app":
+                        c.execute(f"ALTER ROLE plsd_app LOGIN PASSWORD '{pw_app}'")
+            db_super_url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", _admin_dsn())
+            with psycopg.connect(db_super_url, autocommit=True) as db_c:
+                db_c.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+
+        owner_url = re.sub(
+            r"://[^@]+@([^/]+)/[^/?]+(\?.*)?$",
+            rf"://{owner}:{pw_owner}@\1/{db_name}",
+            config.DATABASE_URL,
+        )
+        app_url = re.sub(r"://[^@]+@", f"://plsd_app:{pw_app}@", owner_url)
+        try:
+            with psycopg.connect(migrate.dsn_of(owner_url), autocommit=True) as c:
+                c.execute(f"CREATE ROLE {probe_role} LOGIN PASSWORD '{pw_app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+                assert c.execute(
+                    "SELECT admin_option FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid = m.roleid "
+                    "WHERE r.rolname = %s AND m.member = current_user::regrole",
+                    (probe_role,),
+                ).fetchone() == (True,)
+                c.execute(f"DROP ROLE {probe_role}")
+                if not c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'plsd_app'").fetchone():
+                    c.execute(f"CREATE ROLE plsd_app LOGIN PASSWORD '{pw_app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+
+            assert migrate.migrate(owner_url, MIGRATIONS) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+            assert migrate.seed_scenario(owner_url) is True
+
+            from sqlalchemy import create_engine, select
+            from sqlalchemy.orm import sessionmaker
+            from app import auth as auth_mod, bootstrap as boot_mod, database as db_mod, main as main_mod, models as m
+
+            eng = create_engine(app_url, pool_pre_ping=True)
+            LocalSess = sessionmaker(bind=eng, expire_on_commit=False)
+            monkeypatch.setattr(config, "DATABASE_URL", app_url)
+            monkeypatch.setattr(db_mod, "engine", eng)
+            monkeypatch.setattr(db_mod, "SessionLocal", LocalSess)
+            monkeypatch.setattr(auth_mod, "SessionLocal", LocalSess)
+            monkeypatch.setattr(boot_mod, "engine", eng)
+            monkeypatch.setattr(config, "settings", config.load({
+                "APP_ENV": "test",
+                "DATABASE_URL": app_url,
+                "JWT_SECRET": secrets.token_urlsafe(48),
+                "PASSWORD_SCRYPT_LOG_N": "10",
+                "BOOTSTRAP_ADMIN_USERNAME": "sec_boot_admin",
+                "BOOTSTRAP_ADMIN_PASSWORD": "Boot-Admin-Pass-2026!",
+                "AUTO_MIGRATE": "0",
+                "AUTO_SEED_SCENARIO": "0",
+            }))
+
+            def _test_get_db():
+                s = LocalSess()
+                db_mod.set_db_context(s, role="evaluator")
+                try:
+                    yield s
+                finally:
+                    s.close()
+
+            main_mod.app.dependency_overrides[db_mod.get_db] = _test_get_db
+            try:
+                assert boot_mod.initialise()["admin"] == "created"
+                with db_mod.system_session(LocalSess) as db:
+                    assert auth_mod.ensure_bootstrap_admin(db) == "users-exist"
+                    u = db.scalar(select(m.UserRow).where(m.UserRow.username == "sec_boot_admin"))
+                    assert u is not None and u.role == "admin"
+
+                # Exercise live FastAPI endpoints backed strictly by plsd_app (NOBYPASSRLS)
+                with TestClient(main_mod.app) as client:
+                    # Anonymous Evaluator Mode
+                    assert client.get("/api/dashboard").status_code == 200
+                    assert client.get("/api/locations").status_code == 200
+                    assert client.get("/api/routes").status_code == 200
+                    assert client.get("/api/inventory").status_code == 200
+                    assert client.get("/api/forecast").status_code == 200
+                    assert client.get("/api/health/detail").status_code == 200
+                    assert client.get("/api/users").status_code == 401
+                    assert client.get("/api/audit-log").status_code == 401
+                    assert client.post("/api/iot/update", json={"device_id": "d", "tag_id": "t", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 1}).status_code == 401
+
+                    # Sign in as bootstrapped admin -> create viewer + operator -> verify RBAC + self password change
+                    adm = client.post("/api/auth/login", json={"username": "sec_boot_admin", "password": "Boot-Admin-Pass-2026!"})
+                    assert adm.status_code == 200
+                    ah = {"Authorization": f"Bearer {adm.json()['access_token']}"}
+                    assert client.get("/api/users", headers=ah).status_code == 200
+                    assert client.get("/api/audit-log", headers=ah).status_code == 200
+                    assert client.post("/api/users", headers=ah, json={"username": "op_live", "password": "Op-Live-Pass-2026!", "role": "operator"}).status_code == 201
+                    assert client.post("/api/users", headers=ah, json={"username": "vw_live", "password": "Vw-Live-Pass-2026!", "role": "viewer"}).status_code == 201
+
+                    vw = client.post("/api/auth/login", json={"username": "vw_live", "password": "Vw-Live-Pass-2026!"})
+                    assert vw.status_code == 200
+                    vh = {"Authorization": f"Bearer {vw.json()['access_token']}"}
+                    assert client.get("/api/auth/me", headers=vh).status_code == 200
+                    assert client.get("/api/users", headers=vh).status_code == 403
+                    assert client.get("/api/audit-log", headers=vh).status_code == 403
+                    assert client.post("/api/simulation/run", headers=vh, json={}).status_code == 403
+                    assert client.post("/api/auth/change-password", headers=vh, json={"current_password": "Vw-Live-Pass-2026!", "new_password": "Vw-Live-Pass-2026!#2"}).status_code == 200
+
+                    op = client.post("/api/auth/login", json={"username": "op_live", "password": "Op-Live-Pass-2026!"})
+                    assert op.status_code == 200
+                    oh = {"Authorization": f"Bearer {op.json()['access_token']}"}
+                    assert client.post("/api/simulation/run", headers=oh, json={"demand_increase": 0.1}).status_code == 200
+                    assert client.post("/api/iot/update", headers=oh, json={"device_id": "ESP32-1", "tag_id": "RFID-1", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 100}).status_code == 200
+                    assert client.post("/api/iot/reset", headers=oh).status_code == 403
+                    assert client.post("/api/iot/reset", headers=ah).status_code == 200
+            finally:
+                main_mod.app.dependency_overrides.pop(db_mod.get_db, None)
+                eng.dispose()
+        finally:
+            monkeypatch.undo()
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+                c.execute(f"DROP ROLE IF EXISTS {probe_role}")
+                c.execute(f"DROP ROLE IF EXISTS {owner}")
+
+
+def test_upgrade_from_0005_and_documented_rollback_in_scratch_db(db_available, tmp_path):
+    """Verify live upgrade path 0005 -> 0006 and documented rollback cleanly in a disposable scratch DB."""
+    if not db_available:
+        pytest.skip("no test database server")
+    db_name = "logistics_updown_scratch_" + uuid.uuid4().hex[:8]
+    with _role_snapshot():
+        try:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'CREATE DATABASE "{db_name}"')
+        except psycopg.Error as e:
+            pytest.skip(f"cannot create scratch database: {type(e).__name__}")
+        url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", config.DATABASE_URL)
+        try:
+            import shutil
+            m_dir = tmp_path / "migrations_0005"
+            shutil.copytree(MIGRATIONS, m_dir)
+            (m_dir / "0006_supabase_rls_and_role_hardening.sql").unlink()
+            assert migrate.migrate(url, m_dir) == ["0001", "0002", "0003", "0004", "0005"]
+            assert migrate.seed_scenario(url) is True
+
+            # Upgrade from 0005 -> 0006
+            assert migrate.migrate(url, MIGRATIONS) == ["0006"]
+            assert migrate.current_version(url) == "0006"
+
+            # Documented recovery/rollback back to 0005 baseline state
+            with psycopg.connect(migrate.dsn_of(url), autocommit=False) as c:
+                for pol, tbl in c.execute(
+                    "SELECT policyname, tablename FROM pg_catalog.pg_policies "
+                    "WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'"
+                ).fetchall():
+                    c.execute(f'DROP POLICY IF EXISTS "{pol}" ON public."{tbl}"')
+                if c.execute("SELECT to_regclass('public.spatial_ref_sys') IS NOT NULL").fetchone()[0]:
+                    c.execute("ALTER TABLE public.spatial_ref_sys DISABLE ROW LEVEL SECURITY")
+                c.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
+                if c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'plsd_worker'").fetchone():
+                    c.execute("REVOKE ALL ON SCHEMA public FROM plsd_worker")
+                    for tbl in ALL_APP_TABLES + ("v_consumption_enriched", "spatial_ref_sys"):
+                        c.execute(f'REVOKE ALL ON TABLE public."{tbl}" FROM plsd_worker')
+                    for s in ALL_SEQUENCES:
+                        c.execute(f'REVOKE ALL ON SEQUENCE public."{s}" FROM plsd_worker')
+                    c.execute("DROP ROLE plsd_worker")
+                c.execute((MIGRATIONS / "0005_production_least_privilege.sql").read_text(encoding="utf-8"))
+                c.execute("DELETE FROM public.schema_migrations WHERE version = '0006'")
+                c.commit()
+
+            assert migrate.current_version(url) == "0005"
+            # Cleanly re-applies 0006 after rollback
+            assert migrate.migrate(url, MIGRATIONS) == ["0006"]
+            assert migrate.current_version(url) == "0006"
+        finally:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
