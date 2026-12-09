@@ -76,6 +76,22 @@ with sync_playwright() as p:
     pg.goto(URL.rstrip('/') + '/nonexistent-route-check'); pg.wait_for_selector('[data-testid=not-found-panel]', timeout=15000)
     check('Routing', 'unknown route renders NotFound with return link', pg.locator('[data-testid=not-found-home]').count() == 1)
     pg.click('[data-testid=not-found-home]'); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    pg.goto(URL.rstrip('/') + '/dashboard?loc=Base_04'); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    check('Routing', 'direct /dashboard?loc=Base_04 filters the decisions to Base_04',
+          'Base_04' in pg.locator('h2', has_text='Decisions needed').inner_text(), pg.locator('h2', has_text='Decisions needed').inner_text())
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
+    check('Routing', 'Escape clears the dashboard selection from the URL', 'loc=' not in pg.url, pg.url)
+    pg.locator('[data-testid=leaflet-map] .leaflet-marker-icon:has(.loc-glyph)').first.click(); pg.wait_for_timeout(400)
+    check('Routing', 'clicking a map marker on the dashboard records the selection in the URL', '/dashboard' in pg.url and 'loc=' in pg.url, pg.url)
+    mctx = browser.new_context(viewport={'width': 375, 'height': 812}, is_mobile=True, has_touch=True); mpg = mctx.new_page()
+    mpg.goto(URL.rstrip('/') + '/dashboard'); mpg.wait_for_selector('[data-testid=decisions-list]', timeout=20000)
+    mpg.get_by_role('button', name='Preview map').click(); mpg.wait_for_timeout(1500)
+    geo = mpg.evaluate("""() => { const c = document.querySelector('[data-testid=leaflet-map] .leaflet-container').getBoundingClientRect();
+        const m = [...document.querySelectorAll('[data-testid=leaflet-map] .loc-glyph')].map(e => e.getBoundingClientRect());
+        return {w: c.width, h: c.height, markers: m.length,
+                inside: m.filter(r => r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom).length} }""")
+    check('Mobile', 'dashboard map preview places every marker inside the visible map', geo['w'] > 0 and geo['markers'] > 0 and geo['inside'] == geo['markers'], geo)
+    mctx.close()
     check('Signed out', 'public evaluator mode is shown with sign-in entry point', 'evaluator mode' in body.lower() and 'read only' in body.lower() and 'dashboard' in body.lower())
     dash_status = pg.evaluate("fetch('/api/dashboard').then(r => r.status)")
     check('Signed out', 'evaluator read endpoint allows anonymous GET', dash_status == 200, dash_status)
@@ -177,8 +193,14 @@ with sync_playwright() as p:
     check('Operator', 'sending a scan updates stock and shows the recalculated impact', 'stock' in pg.inner_text('[data-testid=iot-result]'))
     go(pg, 'Simulation')
     check('Operator', 'run simulation is enabled', pg.locator('button:has-text("RUN SIMULATION")').is_enabled())
+    pg.evaluate("() => { const e = document.getElementById('sd'); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, '30'); e.dispatchEvent(new Event('input', {bubbles: true})) }")
     pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('text=Critical items', timeout=20000)
     check('Operator', 'simulation returns before/after results', True)
+    check('Operator', 'a simulation run is recorded as a preview, not an applied scenario', 'preview=' in pg.url and 'scenario=' not in pg.url, pg.url)
+    go(pg, 'Dashboard'); pg.wait_for_selector('[data-testid=decisions-list]', timeout=15000)
+    pg.go_back(); pg.wait_for_selector('button:has-text("RUN SIMULATION")', timeout=15000); pg.wait_for_timeout(400)
+    check('Operator', 'Back to a simulation preview does not apply the scenario to every screen',
+          pg.locator('[data-testid=scenario-banner]').count() == 0 and pg.inner_text('[data-testid=sd-label]').strip() == '+30%', pg.url)
     forb = pg.evaluate("""async () => { const me = await (await fetch('/api/auth/session')).json();
         return (await fetch('/api/iot/reset', {method: 'POST', headers: {'X-CSRF-Token': me.csrf_token}})).status }""")
     check('Operator', 'server refuses inventory reset (admin only)', forb == 403, forb)

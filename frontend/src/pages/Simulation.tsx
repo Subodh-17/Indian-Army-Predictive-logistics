@@ -67,7 +67,7 @@ export default function Simulation() {
   const { can } = useAuth()
   const { push } = useToast()
   const canRun = can('operator')
-  const [p, setP] = useState<Scenario>(route.scenario ?? scenario)
+  const [p, setP] = useState<Scenario>(route.preview ?? route.scenario ?? scenario)
   const [res, setRes] = useState<SimResult | null>(null)
   const [resScenario, setResScenario] = useState<Scenario | null>(null)
   const runSeq = useRef(0)
@@ -76,9 +76,8 @@ export default function Simulation() {
   const [err, setErr] = useState<ApiError | null>(null)
 
   useEffect(() => {
-    if (route.scenario) setP(route.scenario)
-    else setP(scenario)
-  }, [route.scenario, scenario])
+    setP(route.preview ?? route.scenario ?? scenario)
+  }, [route.preview, route.scenario, scenario])
 
   async function run(target: Scenario = p): Promise<SimResult | null> {
     const seq = ++runSeq.current
@@ -94,7 +93,9 @@ export default function Simulation() {
         setRes(r)
         setResScenario(target)
         setRunCount(c => c + 1)
-        navigate({ view: 'sim', scenario: target }, { replace: true, preserveScroll: true })
+        // Record the preview under `?preview=` only. `?scenario=` means "applied to every screen", so writing it here would
+        // let Back, reload or a shared link apply a scenario that was only simulated.
+        navigate({ view: 'sim', preview: target }, { replace: true, preserveScroll: true })
         push(`Simulation run #${r.run_id} completed`, 'ok')
       }
       return r

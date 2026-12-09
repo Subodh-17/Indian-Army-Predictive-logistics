@@ -107,7 +107,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const resetScenario = useCallback(() => {
     setScenario(BASELINE)
     if (route.view !== 'notfound') {
-      const url = buildPath({ ...route, view: route.view, scenario: BASELINE })
+      // Resetting also drops a Simulation preview, so the sliders return to baseline instead of the last run.
+      const url = buildPath({ ...route, view: route.view, preview: undefined, scenario: BASELINE })
       window.history.replaceState(null, '', url)
       setRoute(parseRoute(url.split('?')[0], url.includes('?') ? '?' + url.split('?')[1] : ''))
     }

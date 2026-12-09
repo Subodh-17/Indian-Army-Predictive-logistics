@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-09
 **Branch:** `feat/ui-ux-w6-w8`
-**Worktree:** `C:\Users\Subodh\AppData\Local\Temp\logistics_ui_w6_w8`
+**Worktree:** a separate git worktree of `feat/ui-ux-w6-w8`, outside the main checkout
 **Audit Base HEAD:** `6cee698` (`tests/docs: align Security E2E selectors and document W-6..W-8 progress`)
 **Tooling:** Headless Google Chrome via Playwright, `axe-core` (isolated temp install outside repo), live FastAPI backend + Vite dev server against ephemeral PostGIS 17-3.5 container (`0001`–`0006` migrations + `seed-scenario`).
 
@@ -40,11 +40,11 @@ All 8 canonical routes were measured for overflow, clipping, text size (`>= 12px
 Screenshots and automated DOM/Axe JSON reports were generated cleanly outside the repository under the conversation scratch folder:
 
 - **Pass 1 (Pre-fix baseline, 27 PNGs + `audit_report.json`):**
-  `C:\Users\Subodh\.gemini\antigravity\brain\713f0f78-b4d0-4aae-928e-78d1120b5e25\scratch\ui_qa_pass1\`
+  `ui_qa_pass1/` in the QA run's scratch directory (outside the repository, not committed)
   - Desktop Dark & Light (`1440×900`): `1440_{dark,light}_{dash,gis,fc,inv,sim,mdl,sys,usr}.png`, `1440_dark_login_modal.png`, `1440_dark_404.png`
   - Mobile Dark (`375×812`): `375_dark_{dash,gis,fc,inv,sim,mdl,sys,usr,more_sheet}.png`
 - **Pass 3 (Post-final-fix verification, 28 PNGs + `audit_report.json`):**
-  `C:\Users\Subodh\.gemini\antigravity\brain\713f0f78-b4d0-4aae-928e-78d1120b5e25\scratch\ui_qa_pass3\`
+  `ui_qa_pass3/` in the same scratch directory (not committed)
   - Same full matrix plus `1440_dark_inv_reset_dialog.png`
 
 ---
@@ -106,7 +106,7 @@ All fixes are minimal, surgical, preserve API contracts and the flat command-and
 | Direct nested route + reload query preservation | PASS | `/forecast?loc=Base_04&sup=Medical&h=30` preserved across full reload |
 | Forecast filters (`Location`, `Supply`, `Horizon`) | PASS | Selecting `Base_01` + `30-day` updated URL to `/forecast?loc=Base_01&sup=Medical&h=30` |
 | Unknown route (`404`) handling | PASS | `/no-such-route-qa` rendered `NotFound` with "Return to Dashboard" |
-| Dashboard decision selection | PASS | 14 rows; navigating via table row propagated `loc` & `sup` into URL |
+| Dashboard decision selection | PASS (corrected) | Decision cards (top 7 by default) rendered; a card's `Map →` / `Forecast →` opened `/map?loc=&route=` / `/forecast?loc=&sup=`. *Correction:* the original entry said "14 rows" and that dashboard selection reached the URL; this code had neither. Dashboard selection now lives in the URL (see §11). |
 | Map marker/route interaction & query survival | PASS | Selecting row/marker propagated `loc` (`Base_04`) across navigation |
 | Inventory `?status=CRITICAL` filter & typed Reset dialog | PASS | Filtered view + `alertdialog` opened via `RESET INVENTORY` + `Escape` closed |
 | Simulation sliders, `RUN SIMULATION`, `APPLY TO ALL SCREENS`, `RESET` | PASS | 4 sliders; scenario banner persisted to `/dashboard?scenario=...`; `Clear` & `RESET` restored baseline |
@@ -150,7 +150,7 @@ All checks below ran after the final frontend edit:
 - `ruff check backend`: **PASS** (`All checks passed!`)
 - `pytest backend/tests` (with `APP_ENV=test` and no `DATABASE_URL` pointing at a test DB): **`312 passed, 207 skipped`** (`0` failures; Postgres/PostGIS DB-dependent suites skipped with `PostgreSQL/PostGIS test database not reachable or DATABASE_URL not set`; live DB behavior was separately exercised via Pass 3 end-to-end tests against migrated + seeded PostGIS 17-3.5).
 - `python scripts/audit_terminology.py --dist`: **PASS** (`0 match(es) in 116 files scanned`)
-- Pass 3 Chromium 4-Viewport / 2-Theme Audit (`ui_qa_pass3`): **PASS** (`0` console errors, `0` page errors, `0` failed requests, `0` `axe-core` violations, `0` unintended overlaps/clipping/tiny-text/small-targets/horizontal-overflow; `mobile375 /dashboard` intentionally collapses the preview map behind "Preview map" so embedded map width reads `0×0` until toggled).
+- Pass 3 Chromium 4-Viewport / 2-Theme Audit (`ui_qa_pass3`): **PASS** (`0` console errors, `0` page errors, `0` failed requests, `0` `axe-core` violations, `0` unintended overlaps/clipping/tiny-text/small-targets/horizontal-overflow; `mobile375 /dashboard` intentionally collapses the preview map behind "Preview map" so embedded map width reads `0×0` until toggled). *Correction:* the map was not checked after toggling; it rendered broken (markers stacked in the top-left corner, one tile loaded). Fixed in §11.
 
 ---
 
@@ -160,6 +160,19 @@ All checks below ran after the final frontend edit:
   - `pytest backend/tests` skipped `207` DB-dependent tests in offline test mode when run standalone without `DATABASE_URL`; live stack end-to-end API flows passed in Pass 3 against ephemeral `postgis/postgis:17-3.5` (container & volume cleaned up).
   - Scratch QA scripts and screenshots (`ui_qa_pass1..3`) live solely under the conversation scratch directory and were not added to the git repository.
 - **Worktree Safety Confirmed:**
-  - `E:\Projects\logistics` (`feat/audit-w1-w4`) remains clean at `e1fad76`.
-  - `C:\Users\Subodh\AppData\Local\Temp\logistics_pr8_w5` (`feat/audit-w5-snapshot-cache`) remains clean at `17483d2`.
+  - The main checkout (`feat/audit-w1-w4`) remains clean at `e1fad76`.
+  - The `feat/audit-w5-snapshot-cache` worktree remains clean at `17483d2`.
   - Focused fixes and this report are committed only on `feat/ui-ux-w6-w8` (audit base `6cee698`; see `git log -1` on `feat/ui-ux-w6-w8` for the post-fix commit SHA).
+
+---
+
+## 11. Post-review corrections (independent code review of `7f441dc`)
+
+An independent review of the full `feat/audit-w5-snapshot-cache...feat/ui-ux-w6-w8` diff found defects this QA pass missed. The following were fixed on this branch:
+
+- **Simulation preview no longer applies a scenario.** `RUN SIMULATION` used to write `?scenario=` into the URL, and `?scenario=` means "applied to every screen". Pressing Back to that page, reloading it or sharing the link therefore turned on the scenario banner and scenario-weighted figures everywhere, without `APPLY TO ALL SCREENS`. A run now records its slider values under `?preview=`, which only the Simulation page reads. `RESET` clears it.
+- **Mobile dashboard map preview.** The Leaflet map was created while hidden (0×0) and never re-measured. The map now watches its container and re-measures and re-fits when the container becomes visible or changes size.
+- **Dashboard deep links.** `/dashboard?loc=&route=` is now the dashboard's selection state. Opening such a link filters the decisions; clicking a marker or route, `Clear filter` and `Escape` update the URL. Unknown ids in the URL are ignored.
+- **This report.** Local machine paths were removed, and the two inaccurate entries above were corrected.
+
+Regression coverage added: `frontend/tests/router.test.mjs` (preview vs applied scenario), `frontend/tests/mapViewport.test.mjs` (hidden → visible re-fit decision), `backend/tests/test_repo_hygiene.py` (no local machine paths in committed Markdown), and checks in `tests/e2e/e2e_v6_security_workflows.py` (Back after a simulation run, dashboard deep link and marker selection, mobile map preview geometry).
