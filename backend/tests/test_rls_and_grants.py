@@ -117,6 +117,10 @@ def test_migration_0005_and_0006_enable_rls_and_ban_always_true_policies(hardene
         for fn in ("app_internal.actor_role()", "app_internal.actor_id()", "app_internal.auth_username()"):
             assert c.execute("SELECT has_function_privilege('PUBLIC', %s, 'EXECUTE')", (fn,)).fetchone()[0] is False
         assert c.execute("SELECT has_schema_privilege('PUBLIC', 'app_internal', 'USAGE,CREATE')").fetchone()[0] is False
+        # Verify helper functions safely evaluate under edge inputs (empty, bogus, huge digits) without type/overflow errors
+        c.execute("SELECT pg_catalog.set_config('app.actor_id', '999999999999999999', false)")
+        assert c.execute("SELECT app_internal.actor_id()").fetchone()[0] is None
+        c.execute("SELECT pg_catalog.set_config('app.actor_id', '', false)")
 
 
 def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
@@ -263,6 +267,7 @@ def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
                     "INSERT INTO public.users (username, password_hash, role) VALUES ('pwn','h','admin')",
                     "UPDATE public.inventory SET stock = 0",
                     "DELETE FROM public.routes",
+                    "SELECT app_internal.actor_role()",
                 ):
                     with pytest.raises(psycopg.errors.InsufficientPrivilege):
                         c.execute("SAVEPOINT sp_probe")
@@ -530,6 +535,13 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                     assert client.get("/api/users").status_code == 401
                     assert client.get("/api/audit-log").status_code == 401
                     assert client.post("/api/iot/update", json={"device_id": "d", "tag_id": "t", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 1}).status_code == 401
+
+                    # Spoofed role headers or invalid bearer tokens cannot promote DB RLS context
+                    spoof_headers = {"X-Actor-Role": "admin", "X-DB-Role": "system", "Authorization": "Bearer invalid.jwt.token"}
+                    assert client.get("/api/users", headers=spoof_headers).status_code == 401
+                    assert client.get("/api/audit-log", headers=spoof_headers).status_code == 401
+                    hd = client.get("/api/health/detail", headers=spoof_headers)
+                    assert hd.status_code == 200 and hd.json()["database"]["schema_version"] is None
 
                     # Sign in as bootstrapped admin -> create viewer + operator -> verify RBAC + self password change
                     adm = client.post("/api/auth/login", json={"username": "sec_boot_admin", "password": "Boot-Admin-Pass-2026!"})

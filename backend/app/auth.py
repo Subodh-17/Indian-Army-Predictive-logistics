@@ -105,12 +105,13 @@ def _resolve(request: Request, db: Session) -> Principal | None:
     if user is None or not user.is_active or user.token_version != claims.token_version:
         set_db_context(db, role="evaluator")
         return None
-    set_db_context(db, role=user.role, actor_id=user.id)
     if via == "cookie" and request.method not in SAFE_METHODS:
         if not sec.csrf_ok(config.settings.jwt_secret, claims.jti, request.headers.get("x-csrf-token")):
+            set_db_context(db, role="evaluator")
             metrics.inc("csrf_rejections")
             audit(user.username, "csrf_rejected", "denied", target=request.url.path, ip=get_client_ip(request))
             raise HTTPException(403, detail={"code": "CSRF_FAILED", "detail": "Missing or invalid CSRF token. Reload the page and try again."})
+    set_db_context(db, role=user.role, actor_id=user.id)
     return Principal(user.id, user.username, user.role, claims.jti, via)
 
 

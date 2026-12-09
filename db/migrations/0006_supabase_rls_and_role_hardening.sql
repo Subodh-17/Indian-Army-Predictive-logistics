@@ -71,7 +71,7 @@ STABLE
 SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
-  SELECT pg_catalog.nullif(pg_catalog.current_setting('app.actor_role', true), '');
+  SELECT NULLIF(pg_catalog.current_setting('app.actor_role', true), ''::text);
 $$;
 
 CREATE OR REPLACE FUNCTION app_internal.actor_id()
@@ -82,7 +82,7 @@ SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
   SELECT CASE
-    WHEN pg_catalog.current_setting('app.actor_id', true) ~ '^[0-9]+$'
+    WHEN pg_catalog.current_setting('app.actor_id', true) ~ '^[0-9]{1,9}$'
       THEN pg_catalog.current_setting('app.actor_id', true)::integer
     ELSE NULL::integer
   END;
@@ -95,7 +95,7 @@ STABLE
 SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
-  SELECT pg_catalog.nullif(pg_catalog.current_setting('app.auth_username', true), '');
+  SELECT NULLIF(pg_catalog.current_setting('app.auth_username', true), ''::text);
 $$;
 
 REVOKE ALL ON FUNCTION app_internal.actor_role() FROM PUBLIC;
@@ -234,7 +234,7 @@ BEGIN
         END LOOP;
         EXECUTE 'CREATE POLICY plsd_spatial_select ON public.spatial_ref_sys FOR SELECT TO '
           || (SELECT string_agg(quote_ident(r), ', ') FROM unnest(v_roles) AS r)
-          || ' USING ((SELECT app_internal.actor_role()) IS NOT NULL OR pg_catalog.current_user = ''plsd_worker'')';
+          || ' USING ((SELECT app_internal.actor_role()) IN (''evaluator'', ''viewer'', ''operator'', ''admin'', ''system'', ''token_verify'', ''auth_lookup''))';
       END IF;
     EXCEPTION
       WHEN insufficient_privilege THEN

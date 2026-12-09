@@ -284,7 +284,7 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
                     conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
                     sp_pol = psycopg.sql.Identifier(f"{policy_prefix}_spatial_select")
                     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON public.spatial_ref_sys").format(sp_pol))
-                    conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IS NOT NULL)").format(sp_pol, ident))
+                    conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))").format(sp_pol, ident))
                 except psycopg.errors.InsufficientPrivilege:
                     pass
             for s in _WRITE_SEQUENCES:
