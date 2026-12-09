@@ -3,6 +3,15 @@
 Keyed by a fast scalar database version token + scenario parameters, guarded by a lock and single-flight
 coordination so concurrent cold requests trigger exactly one `load_snapshot` + `engine.compute`. Bounded
 in both TTL (safety net) and entry count (LRU), and explicitly invalidated on every state mutation.
+
+Coherence:
+- In this process, `invalidate()` after each committed write drops stored entries and detaches in-flight
+  fills, so a request that starts after the write never joins a fill that began before it.
+- Across processes, only the version token detects writes. It includes `count(iot_events)` as well as
+  `max(id)`: sequence ids are not commit-ordered, so two IoT writes committing out of id order can leave
+  `max(id)` and `max(updated_at)` unchanged, but every committed insert changes the count.
+- Tables the token does not cover (locations, supplies, routes, terrain, vehicles, weather, consumption)
+  change only through CLI seeding / reset-database in another process; the TTL bounds staleness there.
 """
 from __future__ import annotations
 
@@ -23,17 +32,19 @@ DEFAULT_TTL_S = 30.0
 DEFAULT_MAX_ENTRIES = 64
 
 
-def db_version_token(db: Session) -> tuple[int, str, str]:
+def db_version_token(db: Session) -> tuple[int, int, str, str]:
     """Read a cheap single-round-trip DB state stamp across tables that can alter Snapshot."""
-    iot_id, inv_ts, fc_ts = db.execute(
+    iot_id, iot_n, inv_ts, fc_ts = db.execute(
         select(
             select(func.coalesce(func.max(m.IotEventRow.id), 0)).scalar_subquery(),
+            select(func.count()).select_from(m.IotEventRow).scalar_subquery(),
             select(func.max(m.InventoryRow.updated_at)).scalar_subquery(),
             select(func.max(m.ForecastRow.generated_at)).scalar_subquery(),
         )
     ).one()
     return (
         int(iot_id or 0),
+        int(iot_n or 0),
         inv_ts.isoformat() if inv_ts is not None else "",
         fc_ts.isoformat() if fc_ts is not None else "",
     )
@@ -107,6 +118,12 @@ class SnapshotCache:
         self._coalesced = 0
         self._invalidations = 0
 
+    @staticmethod
+    def _release(table: dict, key: object, inflight: _InFlight) -> None:
+        """Remove `inflight` from `table` only if it is still the registered fill for `key`."""
+        if table.get(key) is inflight:
+            del table[key]
+
     def _is_fresh(self, stored_at: float, now: float) -> bool:
         return self._ttl_s > 0.0 and (now - stored_at) < self._ttl_s
 
@@ -139,7 +156,7 @@ class SnapshotCache:
                 snap = self._snapshot_fn(db)
                 done_at = self._clock()
                 with self._lock:
-                    self._inflight_snap.pop(ver, None)
+                    self._release(self._inflight_snap, ver, inflight)
                     if self._generation == gen and self._ttl_s > 0.0:
                         self._snapshots[ver] = _SnapEntry(snap=snap, stored_at=done_at)
                         self._snapshots.move_to_end(ver)
@@ -150,7 +167,7 @@ class SnapshotCache:
                 return snap
             except BaseException as exc:
                 with self._lock:
-                    self._inflight_snap.pop(ver, None)
+                    self._release(self._inflight_snap, ver, inflight)
                     inflight.error = exc
                     inflight.event.set()
                 raise
@@ -200,7 +217,7 @@ class SnapshotCache:
                 value = (snap, res)
                 done_at = self._clock()
                 with self._lock:
-                    self._inflight_res.pop(key, None)
+                    self._release(self._inflight_res, key, inflight)
                     if self._generation == gen and self._ttl_s > 0.0:
                         self._results[key] = _ResEntry(snap=snap, res=res, stored_at=done_at)
                         self._results.move_to_end(key)
@@ -211,17 +228,24 @@ class SnapshotCache:
                 return value
             except BaseException as exc:
                 with self._lock:
-                    self._inflight_res.pop(key, None)
+                    self._release(self._inflight_res, key, inflight)
                     inflight.error = exc
                     inflight.event.set()
                 raise
 
     def invalidate(self) -> None:
-        """Invalidate all cached snapshots and engine results; safe while fills are in flight."""
+        """Invalidate all cached snapshots and engine results; safe while fills are in flight.
+
+        In-flight fills are detached, not cancelled: requests already waiting on them still get their value, but
+        later requests start a fresh fill instead of joining one that may have read pre-write data. The generation
+        bump stops the detached fills from storing their results.
+        """
         with self._lock:
             self._generation += 1
             self._snapshots.clear()
             self._results.clear()
+            self._inflight_snap = {}
+            self._inflight_res = {}
             self._invalidations += 1
 
     def stats(self) -> dict[str, int | float]:

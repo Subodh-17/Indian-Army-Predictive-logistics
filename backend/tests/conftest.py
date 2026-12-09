@@ -41,6 +41,16 @@ def snap(dataset):
     return seed_data.snapshot_from_dataset(dataset)
 
 
+@pytest.fixture(autouse=True)
+def _isolated_snapshot_cache():
+    """Start and end every test with an empty process-wide snapshot cache, so a monkeypatched loader or a fake snapshot cached
+    by one test can never be served to another under the real database version token."""
+    from app.services import snapshot_cache
+    snapshot_cache.invalidate()
+    yield
+    snapshot_cache.invalidate()
+
+
 @pytest.fixture(scope="session")
 def db_available():
     if not os.environ.get("DATABASE_URL"):

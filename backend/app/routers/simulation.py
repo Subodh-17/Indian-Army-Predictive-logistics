@@ -19,8 +19,8 @@ def run(body: ScenarioIn, request: Request, p: auth.Principal = Depends(auth.ope
     snap = snapshot_cache.get_snapshot(db)
     prm = Params(body.demand_increase, body.weather_severity, body.road_degradation, body.vehicle_availability)
     out = sim.run(snap, prm)
+    # Only `simulation_runs` is written, which the cached Snapshot never reads, so the cache stays warm.
     out["run_id"] = repo.save_simulation(db, out)
-    snapshot_cache.invalidate()
     auth.audit(p.username, "simulation_run", "success", target=str(out["run_id"]), ip=auth.get_client_ip(request), detail=prm.as_dict())
     return out
 

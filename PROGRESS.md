@@ -106,7 +106,7 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 
 ## 2026-12-09: PR #8 Rebase onto `main` (`8eceef9`) & Integration Verification
 
-- Rebased PR `#8` (`feat/audit-w1-w4`) onto `origin/main` (`8eceef9f29e00a66535c4be50854d7b716b71bc9`, post-PR `#9`) in an isolated worktree without modifying `E:\Projects\logistics` local WIP or existing branches.
+- Rebased PR `#8` (`feat/audit-w1-w4`) onto `origin/main` (`8eceef9f29e00a66535c4be50854d7b716b71bc9`, post-PR `#9`) in an isolated worktree without modifying the main checkout's local WIP or existing branches.
 - Resolved `frontend/package.json` test-script conflict cleanly, preserving all three frontend unit suites (`helpers.test.mjs`, `guards.test.mjs`, `polling.test.mjs`), and eliminated a Node 22 parallel test runner write race on `node_modules/.cache/unit-tests/package.json` (`fc1b553`).
 - Kept CSP (`connect-src 'self'`) and the W-1 production build guard intact (`VITE_API_BASE=https://evil.example.com npm run build` exits `1` locally with `[build guard]`).
 - **PR `#8` GitHub Actions CI (`fc1b553`, runs `48268904180` / `48268915568`):**
@@ -148,3 +148,21 @@ W-9 (polling) and W-10 (CI parity). Then W-5 to W-8. The operator still needs to
 **Not verified / held:**
 - Live DB suites (`REQUIRE_DB=1`) and standalone Playwright regression scripts (`e2e_playwright.py`, `e2e_ui_enhancements.py`, `e2e_v4_polish.py`) could not run locally on Windows because no local PostgreSQL credentials / Docker daemon are running (`Backend & ML Integration Tests (PostGIS)` and `Security E2E` verified the full PostGIS suite and `e2e_v6_security_workflows.py` in GitHub Actions CI).
 - Production Supabase (`fyiyzqrjkynxxnhyccvq`), Render, Vercel, and `0005` migrations remain untouched.
+
+### W-5 post-review fixes (independent review of `17483d2`)
+
+- **W5-1 (stale read after a committed write):** `invalidate()` now detaches in-flight fills, so a request that starts after a write never joins a fill that began before it; leaders release only their own in-flight entry. The version token adds `count(iot_events)`, because sequence ids are not commit-ordered and two IoT writes committing out of id order could leave `max(id)` and `max(updated_at)` unchanged.
+- **W5-3:** `POST /api/simulation/run` no longer flushes the cache (it writes only `simulation_runs`, which the snapshot never reads).
+- **W5-5 (tests):**
+  - The mutation test now uses a frozen version token, so it proves each write path calls `invalidate()`.
+  - New tests cover join-after-invalidate, a late detached leader, true LRU order (results and snapshots) and an out-of-order IoT commit on PostGIS.
+  - Concurrency tests wait on cache counters instead of `sleep`.
+  - An autouse fixture empties the process-wide cache around every test.
+  - The PostGIS timing is now informational: warm-up for both sides, alternating order, median of 6 passes, no timing assertion. The earlier "2.2x" figure was a single uncached-first sample.
+- **W5-6:** removed a local machine path from this file.
+- **Local verification (Windows, no DB):**
+  - Snapshot cache unit tests: 7 passed, 0 flaky in 25 repeated runs.
+  - The two new concurrency tests fail on `17483d2` and pass with the fix.
+  - `pytest backend/tests`: 522 collected, 0 failed, 207 skipped (DB suites).
+  - `ruff check backend`: passed.
+- The DB-backed tests, including the new out-of-order commit test, run only in CI.
