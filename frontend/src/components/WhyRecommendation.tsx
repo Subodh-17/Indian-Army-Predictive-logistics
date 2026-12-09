@@ -8,10 +8,10 @@ import { Card, LevelTag, StatusTag, Tag } from './ui'
 const TT = { cr: 'text-cr', wr: 'text-wr', ok: 'text-ok', '': '' }
 function Fact({ label, value, sub, t = '' }: { label: string; value: React.ReactNode; sub?: React.ReactNode; t?: 'cr' | 'wr' | 'ok' | '' }) {
   return (
-    <div className="bg-ins/90 border border-ln/70 px-3 py-2.5 min-w-0 rounded-sm">
-      <span className="block font-mono text-[10px] tracking-[.12em] text-mu uppercase">{label}</span>
-      <span className={`block text-[18px] font-bold tabular-nums mt-0.5 ${TT[t]}`}>{value}</span>
-      {sub && <span className="block text-[11px] text-soft mt-0.5 leading-snug">{sub}</span>}
+    <div className="bg-ins/90 border border-ln/70 px-3 py-2.5 min-w-0 rounded">
+      <span className="block font-mono text-xs tracking-[.12em] text-mu uppercase">{label}</span>
+      <span className={`block text-lg font-bold tabular-nums mt-0.5 ${TT[t]}`}>{value}</span>
+      {sub && <span className="block text-xs text-soft mt-0.5 leading-snug">{sub}</span>}
     </div>
   )
 }
@@ -36,20 +36,20 @@ export default function WhyRecommendation({ prio, inv, alloc, routes, vehicles }
   return (
     <Card title="WHY THIS RECOMMENDATION?" className="mb-3">
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <label htmlFor="why-select" className="text-mu text-[11px] font-mono tracking-wide">SELECTED PRIORITY</label>
+        <label htmlFor="why-select" className="text-mu text-xs font-mono tracking-wide">SELECTED PRIORITY</label>
         <select id="why-select" data-testid="why-select" value={p.location + '|' + p.supply} onChange={e => setKey(e.target.value)}>
           {options.map(o => <option key={o.location + o.supply} value={o.location + '|' + o.supply}>{`#${o.rank} ${o.location} · ${o.supply} — score ${o.score}`}</option>)}
         </select>
-        <StatusTag s={p.status} /><span className="font-mono text-mu text-[11px]">priority score {p.score} / 100</span>
+        <StatusTag s={p.status} /><span className="font-mono text-mu text-xs">priority score {p.score} / 100</span>
       </div>
-      <div data-testid="why-recommendation" className="border border-ac bg-ins/90 px-3.5 py-2.5 mb-3 text-[13px] rounded-sm shadow-xs">
-        <b className="font-mono text-[11px] tracking-[.12em] text-act uppercase">RECOMMENDATION · DECISION SUPPORT</b>
+      <div data-testid="why-recommendation" className="border border-ac bg-ins/90 px-3.5 py-2.5 mb-3 text-base rounded shadow-xs">
+        <b className="font-mono text-xs tracking-[.12em] text-act uppercase">RECOMMENDATION · DECISION SUPPORT</b>
         <div className="mt-0.5">
           {row && row.legs.length
             ? <>Source depot → destination: <b>{corridorText(row.legs, p.location)}</b> — {fx(row.allocated)} of {fx(row.need)} units of {p.supply}.</>
             : <>No dispatch is possible for <b>{p.supply}</b> at <b>{p.location}</b> ({(row?.unmet_reason || 'no feasible route').toLowerCase()}) — escalate the transport allocation.</>}
         </div>
-        <div className="text-[11px] text-mu mt-0.5">Advisory only: a suggestion for authorized personnel to review and approve. It is not an autonomous command and nothing is dispatched automatically.</div>
+        <div className="text-xs text-mu mt-0.5">Advisory only: a suggestion for authorized personnel to review and approve. It is not an autonomous command and nothing is dispatched automatically.</div>
       </div>
       <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" data-testid="why-facts">
         <Fact label="STOCK-OUT HORIZON" t={tone(p.status)} value={`${p.days_cover.toFixed(1)} days`} sub={`stock-out ${dd(p.stockout_date)} · ${margin >= 0 ? margin.toFixed(1) + ' d after' : Math.abs(margin).toFixed(1) + ' d before'} the replenishment lead time`} />
@@ -63,8 +63,8 @@ export default function WhyRecommendation({ prio, inv, alloc, routes, vehicles }
           sub={row ? (row.legs.length ? `${legsText(row.legs)} · ${fx(row.allocated)} of ${fx(row.need)} units · fleet capacity ${fx(row.legs.reduce((t, l) => t + (vehicles?.find(v => v.id === l.vehicle)?.effective_capacity ?? 0), 0))}` : `unmet ${fx(row.unmet)} units · ${row.unmet_reason.toLowerCase()}`) : undefined} />
       </div>
       <div className="mt-3">
-        <div className="font-mono text-[10px] tracking-[.1em] text-mu mb-1">HOW THE PRIORITY SCORE IS BUILT · Σ weight × factor</div>
-        {weights.error && <div className="text-wr text-[12px]">Score weights unavailable ({weights.error.message}).</div>}
+        <div className="font-mono text-xs tracking-[.1em] text-mu mb-1">HOW THE PRIORITY SCORE IS BUILT · Σ weight × factor</div>
+        {weights.error && <div className="text-wr text-sm">Score weights unavailable ({weights.error.message}).</div>}
         <div className="overflow-x-auto">
           <table data-testid="why-breakdown"><thead><tr><th>FACTOR</th><th>VALUE (0–1)</th><th>WEIGHT</th><th>CONTRIBUTION</th></tr></thead>
             <tbody>
@@ -77,7 +77,7 @@ export default function WhyRecommendation({ prio, inv, alloc, routes, vehicles }
           </table>
         </div>
       </div>
-      <div className="text-[11px] text-mu mt-2"><Tag>RULE-BASED</Tag> Fixed, documented weights; every number above comes from the backend (priority, inventory, allocation, routes). No machine learning is involved in this recommendation.</div>
+      <div className="text-xs text-mu mt-2"><Tag>RULE-BASED</Tag> Fixed, documented weights; every number above comes from the backend (priority, inventory, allocation, routes). No machine learning is involved in this recommendation.</div>
     </Card>
   )
 }

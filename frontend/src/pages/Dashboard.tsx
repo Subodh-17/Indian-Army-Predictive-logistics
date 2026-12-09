@@ -1,136 +1,407 @@
-import { Fragment } from 'react'
-import { useApp } from '../state'
-import { usePalette } from '../theme'
+import { useEffect, useMemo, useState } from 'react'
 import { useApi } from '../api'
-import type { Allocation, Container, Dashboard as Dash, Insight, Loc, Priority, Route, Why } from '../types'
-import { Async, Card, ErrorBox, Grid2, GridHalf, Kpi, KpiGrid, PageTitle, StatusTag, Table, act } from '../components/ui'
-import { dd, fx } from '../format'
-import { LineChartBox } from '../components/Charts'
+import { useApp } from '../state'
+import type { DashboardSummary, InvItem } from '../types'
+import { fx, statusGlyph, utcDate, utcStamp } from '../format'
+import { DecisionCard } from '../components/DecisionCard'
+import { FreshnessStamp } from '../components/FreshnessStamp'
 import LogisticsMap from '../components/LogisticsMap'
-import { AllocationPanel, InsightPanel, IotFeed, PriorityQueue, WhyAtRisk } from '../components/Panels'
-import CommandBriefing, { type AlertsData } from '../components/CommandBriefing'
-import DecisionFlow from '../components/DecisionFlow'
-import WhyRecommendation from '../components/WhyRecommendation'
-import { buildActions } from '../recommend'
-import type { InvItem, Vehicle } from '../types'
+import { Async, Btn, DataTable, EmptyState, Metric, PageHeader, Panel, Tag } from '../components/ui'
+
+function heatCellClass(status: string): string {
+  if (status === 'CRITICAL') return 'bg-cr/15 text-cr border-cr/40'
+  if (status === 'WARNING') return 'bg-wr/15 text-wr border-wr/40'
+  return 'bg-ok/10 text-ok border-ok/30'
+}
 
 export default function Dashboard() {
-  const pal = usePalette()
-  const { sq, refreshKey, pick } = useApp()
-  const dash = useApi<Dash>('/api/dashboard' + sq, refreshKey)
-  const locs = useApi<Loc[]>('/api/locations' + sq, refreshKey)
-  const routes = useApi<Route[]>('/api/routes' + sq, refreshKey)
-  const alerts = useApi<AlertsData>('/api/alerts' + sq, refreshKey)
-  const inv = useApi<InvItem[]>('/api/inventory' + sq, refreshKey)
-  const ins = useApi<{ top: Insight | null; dispatch: Insight[]; why_at_risk: Why[]; engine: string }>('/api/insights' + sq, refreshKey)
-  const veh = useApi<Vehicle[]>('/api/vehicles' + sq, refreshKey)
-  const prio = useApi<Priority[]>('/api/priority' + sq, refreshKey)
-  const alloc = useApi<Allocation>('/api/allocation' + sq, refreshKey)
-  const feed = useApi<{ notice: string; containers: Container[] }>('/api/iot/feed' + sq, refreshKey)
-  const actions = buildActions(prio.data, alloc.data, routes.data)
-  if (dash.error && !dash.data) return <div><PageTitle>COMMAND DASHBOARD · PREDICTIVE LOGISTICS</PageTitle><ErrorBox error={dash.error} onRetry={dash.reload} /></div>
+  const { sq, refreshKey, go, scenarioActive, resetScenario, setHeaderMeta } = useApp()
+  const summary = useApi<DashboardSummary>('/api/dashboard/summary' + sq, refreshKey)
+  const [selectedLoc, setSelectedLoc] = useState<string | null>(null)
+  const [selectedRoute, setSelectedRoute] = useState<string | null>(null)
+  const [mobileMapOpen, setMobileMapOpen] = useState(false)
+
+  useEffect(() => {
+    const d = summary.data
+    if (!d) return
+    setHeaderMeta({
+      critical: Number(d.kpis.critical_locations ?? 0),
+      modelId: d.model.id,
+      modelFamily: d.model.family,
+      fallbackReason: d.model.fallback_reason,
+      freshness: d.freshness,
+    })
+  }, [summary.data, setHeaderMeta])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (selectedLoc || selectedRoute)) {
+        setSelectedLoc(null)
+        setSelectedRoute(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectedLoc, selectedRoute])
+
+  const matrixData = useMemo(() => {
+    const items = summary.data?.inventory_matrix ?? []
+    const locs = Array.from(new Set(items.map(i => i.location)))
+    const sups = Array.from(new Set(items.map(i => i.supply)))
+    const lookup = new Map<string, InvItem>()
+    for (const item of items) lookup.set(`${item.location}|${item.supply}`, item)
+    return { locs, sups, lookup }
+  }, [summary.data])
+
   return (
     <div>
-      <PageTitle>COMMAND DASHBOARD · PREDICTIVE LOGISTICS</PageTitle>
-      <DecisionFlow dash={dash.data} prio={prio.data} alloc={alloc.data} actions={actions} />
-      <CommandBriefing dash={dash.data} locs={locs.data} inv={inv.data} alerts={alerts.data} actions={actions} />
-      <WhyRecommendation prio={prio.data} inv={inv.data} alloc={alloc.data} routes={routes.data} vehicles={veh.data} />
-      <Async state={dash} what="dashboard">{d => { const k = d.kpis; return (<>
-        <KpiGrid>
-          <Kpi label="LOCATIONS" value={fx(k.locations as number)} sub={`${k.depots} depots · ${k.forward} forward`} />
-          <Kpi label="CRITICAL SHORTAGES" value={fx(k.critical_shortages as number)} sub="items < 3 d cover" tone="cr" />
-          <Kpi label="WARNING LOCATIONS" value={fx(k.warning_locations as number)} sub={`${k.critical_locations} critical`} tone="wr" />
-          <Kpi label="VEHICLES AVAILABLE" value={`${k.vehicles_available} / ${k.vehicles_total}`} sub="fleet" />
-          <Kpi label="TRANSPORT CAPACITY" value={fx(k.transport_capacity as number)} sub="units / dispatch" />
-          <Kpi label="SUPPLIES AT RISK" value={fx(k.supplies_at_risk_units as number)} sub="units short · 14 d" />
-          <Kpi label="OVERALL LOGISTICS RISK" value={`${k.risk_index} / 100`} sub={k.risk_band as string} tone={k.risk_level as 'ok' | 'wr' | 'cr'} />
-        </KpiGrid></>) }}</Async>
+      <PageHeader
+        title="Dashboard"
+        subtitle={
+          scenarioActive
+            ? 'Weighted forecast, inventory risk, dispatch priorities, and corridor capacity under active scenario.'
+            : 'Scenario-weighted operational summary across forward locations, corridors, and transport fleet.'
+        }
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {summary.data?.freshness && (
+              <FreshnessStamp
+                historyThrough={summary.data.freshness.history_through}
+                forecastsGeneratedAt={summary.data.freshness.forecasts_generated_at}
+              />
+            )}
+            {scenarioActive && (
+              <Btn onClick={resetScenario} data-testid="dash-reset-scenario">
+                Clear scenario
+              </Btn>
+            )}
+          </div>
+        }
+      />
 
-      <Grid2>
-        <Card title="GIS OVERVIEW · SUPPLY RISK (FICTIONAL · SIMULATED)">
-          <Async state={locs} what="locations">{l => <Async state={routes} what="routes">{r => <LogisticsMap locs={l} routes={r} height={380} />}</Async>}</Async>
-        </Card>
-        <Card title="CRITICAL ALERTS · TOP URGENT" action={<Async state={alerts}>{a => <span className="font-mono text-[10px] bg-cr/10 text-cr border border-cr/30 px-2 py-0.5 rounded-xs font-semibold">{a.critical} TOTAL</span>}</Async>}>
-          <Async state={alerts} what="alerts">{a => {
-            const allCrit = a.alerts.filter(x => x.severity === 'CRITICAL')
-            const crit = allCrit.slice(0, 6)
-            return crit.length ? <>
-              {crit.map(x => (
-                <div key={x.location + x.supply} className="p-2.5 border-l-[3px] border-cr bg-ins/90 hover:bg-hov rounded-sm mb-2 cursor-pointer transition-all duration-75" {...act(() => pick('loc', x.location))}>
-                  <div className="flex items-center justify-between">
-                    <b className="font-medium text-tx">{x.location} · {x.supply}</b>
-                    <span className="font-mono text-[10px] text-cr uppercase font-semibold">CRITICAL</span>
+      <Async state={summary} what="operational summary">
+        {data => {
+          const k = data.kpis
+          const forwardCount = data.locations.filter(l => l.kind === 'FORWARD').length
+          const criticalCount = Number(k.critical_locations ?? 0)
+          const shortfallUnits = Number(k.supplies_at_risk_units ?? 0)
+          const criticalItems = Number(k.critical_shortages ?? 0)
+          const topDecision = data.decisions[0]
+          const visibleDecisions = selectedLoc
+            ? data.decisions.filter(d => d.location === selectedLoc)
+            : data.decisions
+          const focusLoc = selectedLoc ?? topDecision?.location ?? null
+          const activeDecision = visibleDecisions[0] ?? data.decisions.find(d => d.location === focusLoc) ?? null
+          const activeRouteId = selectedRoute ?? activeDecision?.route_id ?? null
+
+          return (
+            <div className="space-y-3">
+              {/* Header 4-metric KPI strip */}
+              <div className="grid gap-3 grid-cols-2 lg:grid-cols-4" data-testid="dashboard-kpis">
+                <Metric
+                  label="Critical locations"
+                  value={`${criticalCount} of ${forwardCount}`}
+                  sub={
+                    criticalCount > 0
+                      ? data.locations.filter(l => l.kind === 'FORWARD' && l.status === 'CRITICAL').map(l => l.id).join(', ')
+                      : 'All forward bases within safety band'
+                  }
+                  tone={criticalCount > 0 ? 'cr' : 'ok'}
+                />
+                <Metric
+                  label="Soonest stockout"
+                  value={topDecision ? `${topDecision.days_cover.toFixed(1)} d` : '—'}
+                  sub={
+                    topDecision
+                      ? `${topDecision.location} · ${topDecision.supply} (${utcDate(topDecision.stockout_date)})`
+                      : 'No imminent stockout'
+                  }
+                  tone={topDecision ? (topDecision.status === 'CRITICAL' ? 'cr' : topDecision.status === 'WARNING' ? 'wr' : 'ok') : 'ok'}
+                />
+                <Metric
+                  label="14-day shortfall"
+                  value={`${fx(shortfallUnits)} u`}
+                  sub={`${fx(criticalItems)} critical positions`}
+                  tone={shortfallUnits > 0 ? 'cr' : 'ok'}
+                />
+                <Metric
+                  label="Transport short"
+                  value={`${fx(data.transport.short_units)} u`}
+                  sub={`${fx(data.transport.committed_units)} committed / ${fx(data.transport.available_units)} available`}
+                  tone={data.transport.short_units > 0 ? 'wr' : 'ok'}
+                />
+              </div>
+
+              {/* Section A (Decisions needed) + Section B (Situation map) */}
+              <div className="grid gap-3 grid-cols-1 lg:grid-cols-12 items-start">
+                <Panel
+                  title={`A · Decisions needed${selectedLoc ? ` · ${selectedLoc}` : ''}`}
+                  className="lg:col-span-7"
+                  action={
+                    <div className="flex items-center gap-2">
+                      {selectedLoc && (
+                        <Btn onClick={() => { setSelectedLoc(null); setSelectedRoute(null) }} className="text-xs px-2 py-1">
+                          Clear filter (Esc)
+                        </Btn>
+                      )}
+                      <span className="font-mono text-xs text-mu">
+                        {visibleDecisions.length} of {data.decisions.length} prioritized
+                      </span>
+                    </div>
+                  }
+                >
+                  <div className="space-y-2.5" data-testid="decisions-list">
+                    {visibleDecisions.slice(0, 7).map(item => (
+                      <DecisionCard
+                        key={`${item.location}|${item.supply}`}
+                        item={item}
+                        selected={selectedLoc === item.location}
+                        onOpenMap={(loc: string, routeId?: string | null) => go('gis', { loc, route: routeId ?? undefined })}
+                        onOpenForecast={(loc: string, sup: string) => go('fc', { loc, sup })}
+                      />
+                    ))}
+                    {!visibleDecisions.length && (
+                      <EmptyState
+                        title={selectedLoc ? `No prioritized dispatches for ${selectedLoc}` : 'No immediate dispatches required'}
+                        detail={
+                          selectedLoc
+                            ? 'Select another marker on the map or clear the filter to inspect all ranked locations.'
+                            : 'All monitored locations hold sufficient days of cover.'
+                        }
+                        action={selectedLoc ? <Btn onClick={() => setSelectedLoc(null)}>Show all decisions</Btn> : undefined}
+                      />
+                    )}
                   </div>
-                  <small className="block text-soft text-[11px] mt-1">{x.days_cover.toFixed(1)} d cover · stock-out {dd(x.stockout_date)} · lead {x.lead_days.toFixed(1)} d</small>
-                </div>))}
-              {allCrit.length > 6 && (
-                <div className="text-[11px] text-mu mt-2 border-t border-ln/60 pt-1.5 flex items-center justify-between">
-                  <span>Showing top 6 of {allCrit.length} critical items</span>
-                  <span className="font-mono text-[10px] text-act">RANKED BY COVER</span>
+                </Panel>
+
+                <Panel
+                  title="B · Situation map"
+                  className="lg:col-span-5"
+                  action={
+                    <div className="flex items-center gap-2">
+                      <Btn className="md:hidden" onClick={() => setMobileMapOpen(v => !v)}>
+                        {mobileMapOpen ? 'Hide preview' : 'Preview map'}
+                      </Btn>
+                      <Btn onClick={() => go('gis', { loc: focusLoc ?? undefined, route: activeRouteId ?? undefined })}>
+                        Open Map →
+                      </Btn>
+                    </div>
+                  }
+                >
+                  <div className={mobileMapOpen ? 'block' : 'hidden md:block'}>
+                    <LogisticsMap
+                      locs={data.locations}
+                      routes={data.routes}
+                      height={360}
+                      selectedLocId={focusLoc}
+                      focus={{
+                        selected: activeRouteId,
+                        alternatives: [],
+                        source: activeDecision?.depot ?? undefined,
+                        dest: focusLoc ?? undefined,
+                      }}
+                      onSelectLoc={id => {
+                        setSelectedLoc(prev => (prev === id ? null : id))
+                        setSelectedRoute(null)
+                      }}
+                      onSelectRoute={id => setSelectedRoute(id)}
+                    />
+                  </div>
+                  {!mobileMapOpen && (
+                    <div className="md:hidden text-sm text-soft space-y-2 py-1">
+                      <p className="m-0">
+                        {criticalCount > 0
+                          ? `${criticalCount} critical forward bases monitored across ${data.routes.length} scenario corridors.`
+                          : `Monitoring ${forwardCount} forward bases and ${data.routes.length} scenario corridors.`}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {data.locations.filter(l => l.kind === 'FORWARD').map(l => (
+                          <Btn key={l.id} onClick={() => go('gis', { loc: l.id })}>
+                            {l.id} ({statusGlyph(l.status)})
+                          </Btn>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Panel>
+              </div>
+
+              {/* Section C · Risk by location x supply */}
+              <Panel
+                title="C · Risk by location × supply"
+                action={
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-mu">
+                    <span>Click cell → Forecast</span>
+                    <Btn onClick={() => go('inv')}>Open Inventory →</Btn>
+                  </div>
+                }
+              >
+                {/* Tablet + Desktop compact heat matrix */}
+                <div className="hidden md:block" data-testid="risk-matrix">
+                  <div className="overflow-x-auto border border-ln rounded bg-bg/40">
+                    <table className="compact border-collapse w-full">
+                      <thead>
+                        <tr>
+                          <th className="sticky left-0 z-10 bg-ins">Location</th>
+                          {matrixData.sups.map(s => (
+                            <th key={s} className="text-center whitespace-nowrap">{s}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {matrixData.locs.map(loc => (
+                          <tr key={loc}>
+                            <td className="sticky left-0 z-10 bg-pn border-r border-ln font-mono font-semibold whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => go('inv', { loc })}
+                                className="text-tx hover:text-act underline decoration-ln bg-transparent border-0 p-0 font-mono text-sm cursor-pointer"
+                              >
+                                {loc}
+                              </button>
+                            </td>
+                            {matrixData.sups.map(sup => {
+                              const cell = matrixData.lookup.get(`${loc}|${sup}`)
+                              if (!cell) return <td key={sup} className="text-center text-mu">—</td>
+                              return (
+                                <td key={sup} className="p-1 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => go('fc', { loc, sup })}
+                                    title={`${loc} · ${sup}: ${cell.days_left.toFixed(1)} d cover (${cell.status})`}
+                                    className={`w-full px-1.5 py-1 rounded border text-xs font-mono tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
+                                  >
+                                    {cell.days_left.toFixed(1)}d {statusGlyph(cell.status)}
+                                  </button>
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              )}
-            </> : <div className="p-3 border-l-[3px] border-ok bg-ins/90 rounded-sm text-soft text-[12px]">No critical alerts</div>
-          }}</Async>
-        </Card>
-      </Grid2>
 
-      <Grid2>
-        <Card title="PREDICTED SHORTAGES · SUPPLY RISK">
-          <Async state={inv} what="inventory">{items => (
-            <Table head={['LOCATION', 'SUPPLY', 'STOCK', 'PRED. DEMAND (14 D)', 'SAFETY', 'SHORTAGE DATE', 'REPLEN.']}>
-              {items.filter(i => i.status !== 'NORMAL').slice(0, 8).map(i => (
-                <tr key={i.location + i.supply} className="row" {...act(() => pick('loc', i.location))}>
-                  <td>{i.location}</td><td>{i.supply}</td><td>{fx(i.stock)}</td><td>{fx(i.daily_use * 14)}</td><td>{fx(i.safety_stock)}</td>
-                  <td>{dd(i.stockout_date)} <StatusTag s={i.status} /></td><td>{fx(i.replenish_qty)}</td></tr>))}
-            </Table>)}</Async>
-        </Card>
-        <Card title="AI LOGISTICS INSIGHT · RULE-BASED DECISION SUPPORT (NOT ML / LLM)" accent>
-          <Async state={ins} what="insight">{i => <InsightPanel i={i.top} showCompare />}</Async>
-        </Card>
-      </Grid2>
+                {/* Mobile compact location cards (< 768px) */}
+                <div className="md:hidden grid gap-2" data-testid="risk-matrix-mobile">
+                  {matrixData.locs.map(loc => {
+                    const rowItems = matrixData.sups
+                      .map(sup => matrixData.lookup.get(`${loc}|${sup}`))
+                      .filter((x): x is InvItem => Boolean(x))
+                      .sort((a, b) => a.days_left - b.days_left)
+                    const flagged = rowItems.filter(x => x.status !== 'NORMAL').slice(0, 4)
+                    return (
+                      <div key={loc} className="border border-ln rounded p-2.5 bg-ins/60 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-base text-tx">{loc}</span>
+                          <Btn onClick={() => go('inv', { loc })}>Inventory →</Btn>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(flagged.length ? flagged : rowItems.slice(0, 3)).map(cell => (
+                            <button
+                              key={cell.supply}
+                              type="button"
+                              onClick={() => go('fc', { loc, sup: cell.supply })}
+                              className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer ${heatCellClass(cell.status)}`}
+                            >
+                              {cell.supply}: {cell.days_left.toFixed(1)}d ({statusGlyph(cell.status)})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </Panel>
 
-      <Grid2>
-        <Card title="DEMAND FORECAST · ALL LOCATIONS · 14 D">
-          <Async state={dash} what="forecast">{d => <LineChartBox zoom data={d.forecast_chart as never} lines={[{ key: 'actual', name: 'Actual', color: pal.tx }, { key: 'forecast', name: d.scenario_active ? 'Predicted (scenario)' : 'Predicted', color: pal.accent, dashed: true }]} />}</Async>
-        </Card>
-        <Card title="TRANSPORT STATUS">
-          <Async state={veh} what="vehicles">{vs => (<>
-            {vs.map(v => (
-              <div key={v.id} className="mb-2"><span className="font-mono">{v.id}</span> · {v.depot_id} <span className="float-right">{v.available ? `${fx(v.effective_capacity)} / ${fx(v.capacity)}` : <span className="text-cr">MAINTENANCE</span>}</span>
-                <div className="h-1.5 bg-bar mt-1"><i className="block h-full bg-ac" style={{ width: (v.capacity ? v.effective_capacity / v.capacity * 100 : 0) + '%' }} /></div></div>))}
-            <Async state={dash}>{d => <div className="border-t border-dashed border-ln pt-2">Replenishment need <b>{fx(d.kpis.transport_need as number)}</b> vs capacity <b>{fx(d.kpis.transport_capacity as number)}</b> units · {(d.kpis.capacity_deficit as number) ? <span className="text-cr">deficit {fx(d.kpis.capacity_deficit as number)}</span> : <span className="text-ok">sufficient</span>}</div>}</Async></>)}</Async>
-        </Card>
-      </Grid2>
+              {/* Section D (Transport capacity) + Section E (Recent events) */}
+              <div className="grid gap-3 grid-cols-1 lg:grid-cols-2 items-start">
+                <Panel
+                  title="D · Transport capacity"
+                  action={<Btn onClick={() => go('sim')}>Adjust in Simulation →</Btn>}
+                >
+                  <div className="grid grid-cols-3 gap-2 mb-3 text-center" data-testid="transport-summary">
+                    <div className="border border-ln rounded p-2 bg-ins/60">
+                      <span className="block font-mono text-xs text-mu uppercase">Available</span>
+                      <span className="block font-mono text-md font-semibold tabular-nums text-tx">{fx(data.transport.available_units)} u</span>
+                    </div>
+                    <div className="border border-ln rounded p-2 bg-ins/60">
+                      <span className="block font-mono text-xs text-mu uppercase">Committed</span>
+                      <span className="block font-mono text-md font-semibold tabular-nums text-ok">{fx(data.transport.committed_units)} u</span>
+                    </div>
+                    <div className="border border-ln rounded p-2 bg-ins/60">
+                      <span className="block font-mono text-xs text-mu uppercase">Short</span>
+                      <span className={`block font-mono text-md font-semibold tabular-nums ${data.transport.short_units > 0 ? 'text-cr' : 'text-ok'}`}>
+                        {fx(data.transport.short_units)} u
+                      </span>
+                    </div>
+                  </div>
+                  <div className="hidden md:block">
+                    <DataTable compact head={['Vehicle', 'Depot', 'Type', 'Effective cap.', 'State']}>
+                      {data.vehicles.map(v => (
+                        <tr key={v.id}>
+                          <td className="font-mono font-semibold">{v.id}</td>
+                          <td className="font-mono">{v.depot_id}</td>
+                          <td>{v.vehicle_type}</td>
+                          <td className="font-mono tabular-nums">{fx(v.effective_capacity)}</td>
+                          <td><Tag tone={v.available ? 'ok' : 'cr'}>{v.available ? 'AVAILABLE' : 'UNAVAILABLE'}</Tag></td>
+                        </tr>
+                      ))}
+                    </DataTable>
+                  </div>
+                  <div className="md:hidden space-y-1.5 text-sm">
+                    {data.vehicles.map(v => (
+                      <div key={v.id} className="flex items-center justify-between border border-ln rounded px-2.5 py-2 bg-ins/50">
+                        <div>
+                          <div className="font-mono font-semibold text-tx">{v.id} · {v.depot_id}</div>
+                          <div className="text-xs text-mu">{v.vehicle_type} · {fx(v.effective_capacity)} u</div>
+                        </div>
+                        <Tag tone={v.available ? 'ok' : 'cr'}>{v.available ? 'AVAIL' : 'DOWN'}</Tag>
+                      </div>
+                    ))}
+                  </div>
+                </Panel>
 
-      <Card title="RULE-BASED INSIGHTS · PRIORITISED DISPATCH" className="mb-3">
-        <Async state={ins} what="insights">{i => i.dispatch.length ? <>{i.dispatch.map(x => (
-          <div key={x.location + x.supply} className={`p-2 border-l-[3px] bg-ins mb-1.5 ${x.status === 'CRITICAL' ? 'border-cr' : 'border-wr'}`}>
-            <b>{x.location} · {x.supply}</b> — {x.days_cover.toFixed(1)} d cover. Dispatch {fx(x.replenish_qty)} units from {x.source ?? '—'} using {x.vehicle ?? '—'} on {x.route ?? '—'}.<small className="block text-mu">{x.reason}</small></div>))}
-          <div className="text-[11px] text-mu">{i.engine}</div></> : 'No actions required.'}</Async>
-      </Card>
-
-      <div className="mb-3"><Async state={prio} what="priority queue">{p => <PriorityQueue rows={p} />}</Async></div>
-      <div className="mb-3"><Async state={alloc} what="allocation">{a => <AllocationPanel a={a} />}</Async></div>
-      <div className="mb-3"><Async state={feed} what="IoT feed">{f => <IotFeed containers={f.containers} notice={f.notice} />}</Async></div>
-
-      <GridHalf>
-        <Card title="WHY AT RISK · EXPLAINABLE RISK"><Async state={ins} what="explanations">{i => i.why_at_risk.length ? <>{i.why_at_risk.map(w => <WhyAtRisk key={w.location} why={w} />)}</> : 'No locations at warning or critical level.'}</Async></Card>
-        <div className="grid gap-3 content-start">
-          <Card title="SYSTEM STATUS"><Async state={dash}>{d => (
-            <Table head={['ENGINE', 'STATE', 'DETAIL']}>{d.system_status.map(h => (
-              <tr key={h.engine}><td>{h.engine}</td><td><span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${h.ok ? 'bg-ok' : 'bg-cr'}`} />{h.ok ? 'OPERATIONAL' : 'DEGRADED'}</td><td>{h.detail}</td></tr>))}</Table>)}</Async></Card>
-          <Card title="DATA COVERAGE"><Async state={dash}>{d => (
-            <div className="grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1">{Object.entries(d.data_coverage).map(([k, v]) => <Fragment key={k}><span className="text-mu">{k.replace(/_/g, ' ')}</span><div>{fx(v)}</div></Fragment>)}</div>)}</Async></Card>
-        </div>
-      </GridHalf>
-
-      <Card title="DATA PIPELINE"><Async state={dash}>{d => (
-        <div className="flex flex-wrap gap-2.5 items-stretch">{d.pipeline.map((p, idx) => (
-          <div key={p.stage} className="border border-ln/70 bg-pn2/80 rounded-sm px-3 py-2 flex-1 min-w-[130px] shadow-xs">
-            <span className="block font-mono text-[9px] text-mu uppercase tracking-wider mb-0.5">{`STAGE 0${idx + 1}`}</span>
-            <b className="block text-[12.5px] font-semibold text-tx">{p.stage}</b>
-            <small className="text-soft text-[11px] block mt-0.5">{p.detail}</small>
-          </div>))}</div>)}</Async></Card>
+                <Panel
+                  title="E · Recent inventory events"
+                  action={<Btn onClick={() => go('inv')}>Open Inventory →</Btn>}
+                >
+                  <div className="hidden md:block" data-testid="events-panel">
+                    <DataTable compact head={['Timestamp (UTC)', 'Location · Supply', 'Event', 'Qty', 'After']}>
+                      {data.recent_events.slice(0, 8).map(e => (
+                        <tr key={e.id}>
+                          <td className="font-mono text-xs text-mu whitespace-nowrap">{utcStamp(e.event_time)}</td>
+                          <td><span className="font-mono">{e.location_id}</span> · {e.supply_id}</td>
+                          <td><Tag>{e.event_type}</Tag></td>
+                          <td className="font-mono tabular-nums">{fx(e.quantity)}</td>
+                          <td className="font-mono tabular-nums">{fx(e.stock_after)}</td>
+                        </tr>
+                      ))}
+                      {!data.recent_events.length && (
+                        <tr><td colSpan={5} className="text-mu">No recent events recorded.</td></tr>
+                      )}
+                    </DataTable>
+                  </div>
+                  <div className="md:hidden space-y-1.5 text-sm">
+                    {data.recent_events.slice(0, 5).map(e => (
+                      <div key={e.id} className="border border-ln rounded px-2.5 py-2 bg-ins/50">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold">{e.location_id} · {e.supply_id}</span>
+                          <Tag>{e.event_type}</Tag>
+                        </div>
+                        <div className="text-xs text-mu font-mono mt-1">
+                          {utcStamp(e.event_time)} · Qty {fx(e.quantity)} → Stock {fx(e.stock_after)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Panel>
+              </div>
+            </div>
+          )
+        }}
+      </Async>
     </div>
   )
 }

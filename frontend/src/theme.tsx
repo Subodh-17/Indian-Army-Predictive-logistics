@@ -3,14 +3,57 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 export type Theme = 'dark' | 'light'
 const KEY = 'plsd-theme'
 
-/** Colours that must be plain hex strings (SVG charts). Everything else uses CSS variables from index.css. */
-export interface Palette { grid: string; axis: string; tx: string; accent: string; danger: string; ok: string; ttBg: string; ttBorder: string }
-export const PALETTES: Record<Theme, Palette> = {
-  dark: { grid: '#24332f', axis: '#7f948b', tx: '#d6e2dc', accent: '#c9a44c', danger: '#ea6058', ok: '#3fbf7f', ttBg: '#121c1a', ttBorder: '#24332f' },
-  light: { grid: '#b0bec7', axis: '#475950', tx: '#14201b', accent: '#7a5800', danger: '#b3261e', ok: '#127546', ttBg: '#ffffff', ttBorder: '#b0beb7' },
+/** Concrete hex/rgb strings for SVG chart & map canvas libraries that cannot resolve CSS custom properties. */
+export interface Palette {
+  grid: string
+  axis: string
+  tx: string
+  mu: string
+  accent: string
+  danger: string
+  warn: string
+  ok: string
+  info: string
+  ttBg: string
+  ttBorder: string
 }
 
-const read = (): Theme => { try { return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark' } catch { return 'dark' } }
+export const PALETTES: Record<Theme, Palette> = {
+  dark: {
+    grid: '#262d31',
+    axis: '#9aa4aa',
+    tx: '#e6eaec',
+    mu: '#9aa4aa',
+    accent: '#d9a441',
+    danger: '#f06a60',
+    warn: '#e8b93a',
+    ok: '#4cc38a',
+    info: '#5aa9e6',
+    ttBg: '#151a1d',
+    ttBorder: '#262d31',
+  },
+  light: {
+    grid: '#dadfe3',
+    axis: '#59636a',
+    tx: '#14181b',
+    mu: '#59636a',
+    accent: '#8a5a00',
+    danger: '#b3261e',
+    warn: '#8a6100',
+    ok: '#1e7a4c',
+    info: '#1d5f99',
+    ttBg: '#ffffff',
+    ttBorder: '#dadfe3',
+  },
+}
+
+const read = (): Theme => {
+  try {
+    return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
 
 interface Ctx { theme: Theme; toggle: () => void; palette: Palette }
 const C = createContext<Ctx>({ theme: 'dark', toggle: () => {}, palette: PALETTES.dark })
@@ -19,10 +62,12 @@ export const usePalette = () => useContext(C).palette
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(read)
-  useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+  }, [theme])
   const toggle = useCallback(() => setTheme(t => {
     const n: Theme = t === 'dark' ? 'light' : 'dark'
-    try { localStorage.setItem(KEY, n) } catch { /* storage unavailable: theme still switches for this session */ }
+    try { localStorage.setItem(KEY, n) } catch { /* storage unavailable */ }
     return n
   }), [])
   const value = useMemo(() => ({ theme, toggle, palette: PALETTES[theme] }), [theme, toggle])
