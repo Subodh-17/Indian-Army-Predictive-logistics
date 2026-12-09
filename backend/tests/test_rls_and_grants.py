@@ -120,8 +120,8 @@ def test_migration_0005_and_0006_enable_rls_and_ban_always_true_policies(hardene
         ).fetchall()
         assert fns == [("actor_id", False), ("actor_role", False), ("auth_username", False)]
         for fn in ("app_internal.actor_role()", "app_internal.actor_id()", "app_internal.auth_username()"):
-            assert c.execute("SELECT has_function_privilege('PUBLIC', %s, 'EXECUTE')", (fn,)).fetchone()[0] is False
-        assert c.execute("SELECT has_schema_privilege('PUBLIC', 'app_internal', 'USAGE,CREATE')").fetchone()[0] is False
+            assert c.execute("SELECT has_function_privilege('public', %s, 'EXECUTE')", (fn,)).fetchone()[0] is False
+        assert c.execute("SELECT has_schema_privilege('public', 'app_internal', 'USAGE,CREATE')").fetchone()[0] is False
         # Verify helper functions safely evaluate under edge inputs (empty, bogus, huge digits) without type/overflow errors
         c.execute("SELECT pg_catalog.set_config('app.actor_id', '999999999999999999', false)")
         assert c.execute("SELECT app_internal.actor_id()").fetchone()[0] is None
@@ -417,6 +417,10 @@ def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(harden
         set_ctx(c, "admin", actor_id=a_id)
         assert len(c.execute("SELECT id FROM public.users").fetchall()) == 3
         assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 1
+        c.execute(
+            "INSERT INTO public.forecasts (location_id,supply_id,day_index,forecast_date,kind,value) "
+            "VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',12.5)"
+        )
         assert c.execute("DELETE FROM public.forecasts").rowcount > 0
         c.rollback()
 

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { ApiError, type ApiState } from '../api'
 import type { Status } from '../types'
 
@@ -88,8 +88,8 @@ export const KV = ({ rows }: { rows: [string, ReactNode][] }) => (
 export const Note = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-mu mt-2.5 leading-relaxed">{children}</div>
 export const Why = ({ children }: { children: ReactNode }) => <div className="border-t border-dashed border-ln/80 pt-2 text-soft leading-relaxed">{children}</div>
 
-export const Btn = ({ children, onClick, primary = false, active = false, disabled = false, type = 'button', className = '' }: { children: ReactNode; onClick?: () => void; primary?: boolean; active?: boolean; disabled?: boolean; type?: 'button' | 'submit'; className?: string }) => (
-  <button type={type} disabled={disabled} onClick={onClick}
+export const Btn = ({ children, primary = false, active = false, type = 'button', className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; active?: boolean }) => (
+  <button type={type} {...rest}
     className={`border px-3 py-1.5 text-[11.5px] font-mono tracking-wider uppercase rounded-sm cursor-pointer transition-all duration-100 disabled:opacity-40 disabled:cursor-not-allowed select-none ${primary || active ? 'bg-ac text-onac border-ac hover:brightness-110 active:scale-[0.98] font-bold shadow-sm' : 'bg-pn2 hover:bg-hov text-tx border-ln hover:border-mu active:scale-[0.98]'} ${className}`}>{children}</button>
 )
 
