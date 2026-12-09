@@ -3,9 +3,16 @@
 !.env.example
 node_modules/
 dist/
+build/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage/
+htmlcov/
 .venv/
 venv/
 *.log
@@ -18,3 +25,9 @@ secrets/
 *.pkcs12
 *.dump
 *credentials*.json
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.bak
+*.orig
