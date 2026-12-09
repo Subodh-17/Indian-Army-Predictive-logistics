@@ -127,24 +127,39 @@ class SnapshotCache:
     def _is_fresh(self, stored_at: float, now: float) -> bool:
         return self._ttl_s > 0.0 and (now - stored_at) < self._ttl_s
 
-    def _get_or_load_snapshot_for_version(self, db: Session, ver: object) -> Snapshot:
+    def _read_version(self, db: Session) -> tuple[int, object]:
+        with self._lock:
+            gen = self._generation
+        return gen, self._version_fn(db)
+
+    def _get_or_load_snapshot_for_version(
+        self, db: Session, ver: object, *, ver_gen: int, allow_retry: bool
+    ) -> tuple[Snapshot, float]:
         while True:
             is_leader = False
+            stale_ver = False
             with self._lock:
-                now = self._clock()
-                entry = self._snapshots.get(ver)
-                if entry is not None:
-                    if self._is_fresh(entry.stored_at, now):
-                        self._snapshots.move_to_end(ver)
-                        return entry.snap
-                    del self._snapshots[ver]
+                if allow_retry and self._generation != ver_gen:
+                    stale_ver = True
+                else:
+                    now = self._clock()
+                    entry = self._snapshots.get(ver)
+                    if entry is not None:
+                        if self._is_fresh(entry.stored_at, now):
+                            self._snapshots.move_to_end(ver)
+                            return entry.snap, entry.stored_at
+                        del self._snapshots[ver]
 
-                inflight = self._inflight_snap.get(ver)
-                if inflight is None:
-                    inflight = _InFlight()
-                    self._inflight_snap[ver] = inflight
-                    gen = self._generation
-                    is_leader = True
+                    inflight = self._inflight_snap.get(ver)
+                    if inflight is None:
+                        inflight = _InFlight()
+                        self._inflight_snap[ver] = inflight
+                        gen = ver_gen
+                        is_leader = True
+
+            if stale_ver:
+                ver_gen, ver = self._read_version(db)
+                continue
 
             if not is_leader:
                 inflight.event.wait()
@@ -155,6 +170,7 @@ class SnapshotCache:
             try:
                 snap = self._snapshot_fn(db)
                 done_at = self._clock()
+                value = (snap, done_at)
                 with self._lock:
                     self._release(self._inflight_snap, ver, inflight)
                     if self._generation == gen and self._ttl_s > 0.0:
@@ -162,9 +178,9 @@ class SnapshotCache:
                         self._snapshots.move_to_end(ver)
                         while len(self._snapshots) > self._max_entries:
                             self._snapshots.popitem(last=False)
-                    inflight.value = snap
+                    inflight.value = value
                     inflight.event.set()
-                return snap
+                return value
             except BaseException as exc:
                 with self._lock:
                     self._release(self._inflight_snap, ver, inflight)
@@ -174,36 +190,45 @@ class SnapshotCache:
 
     def get_snapshot(self, db: Session) -> Snapshot:
         """Return a fresh DB `Snapshot` for the current version token (single-flight)."""
-        ver = self._version_fn(db)
-        return self._get_or_load_snapshot_for_version(db, ver)
+        ver_gen, ver = self._read_version(db)
+        return self._get_or_load_snapshot_for_version(db, ver, ver_gen=ver_gen, allow_retry=True)[0]
 
     def get_or_load(self, db: Session, params: Params | None = None) -> tuple[Snapshot, engine.Result]:
         """Return cached `(Snapshot, engine.Result)` for the current DB version and scenario `params`."""
         p = Params() if params is None else params
-        ver = self._version_fn(db)
+        ver_gen, ver = self._read_version(db)
         key = (ver, _params_key(p))
 
         while True:
             is_leader = False
+            stale_ver = False
             with self._lock:
-                now = self._clock()
-                entry = self._results.get(key)
-                if entry is not None:
-                    if self._is_fresh(entry.stored_at, now):
-                        self._results.move_to_end(key)
-                        self._hits += 1
-                        return entry.snap, entry.res
-                    del self._results[key]
-
-                inflight = self._inflight_res.get(key)
-                if inflight is not None:
-                    self._coalesced += 1
+                if self._generation != ver_gen:
+                    stale_ver = True
                 else:
-                    inflight = _InFlight()
-                    self._inflight_res[key] = inflight
-                    gen = self._generation
-                    is_leader = True
-                    self._misses += 1
+                    now = self._clock()
+                    entry = self._results.get(key)
+                    if entry is not None:
+                        if self._is_fresh(entry.stored_at, now):
+                            self._results.move_to_end(key)
+                            self._hits += 1
+                            return entry.snap, entry.res
+                        del self._results[key]
+
+                    inflight = self._inflight_res.get(key)
+                    if inflight is not None:
+                        self._coalesced += 1
+                    else:
+                        inflight = _InFlight()
+                        self._inflight_res[key] = inflight
+                        gen = ver_gen
+                        is_leader = True
+                        self._misses += 1
+
+            if stale_ver:
+                ver_gen, ver = self._read_version(db)
+                key = (ver, _params_key(p))
+                continue
 
             if not is_leader:
                 inflight.event.wait()
@@ -212,14 +237,18 @@ class SnapshotCache:
                 return inflight.value  # type: ignore[return-value]
 
             try:
-                snap = self._get_or_load_snapshot_for_version(db, ver)
+                snap, snap_stored_at = self._get_or_load_snapshot_for_version(
+                    db, ver, ver_gen=gen, allow_retry=False
+                )
                 res = self._compute_fn(snap, p)
                 value = (snap, res)
                 done_at = self._clock()
                 with self._lock:
                     self._release(self._inflight_res, key, inflight)
                     if self._generation == gen and self._ttl_s > 0.0:
-                        self._results[key] = _ResEntry(snap=snap, res=res, stored_at=done_at)
+                        self._results[key] = _ResEntry(
+                            snap=snap, res=res, stored_at=min(done_at, snap_stored_at)
+                        )
                         self._results.move_to_end(key)
                         while len(self._results) > self._max_entries:
                             self._results.popitem(last=False)
