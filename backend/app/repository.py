@@ -14,7 +14,7 @@ from . import config, models as m
 from .errors import NotReadyError
 from .ml.features import eligibility
 from .services import allocation as alloc_svc
-from .services import engine, forecasting as F, iot as iot_svc, model_service as ms
+from .services import engine, forecasting as F, iot as iot_svc, model_service as ms, snapshot_cache
 from .services.domain import (ND, NF, Location, Params, Position, Route, Snapshot, Supply, Vehicle, day_date)
 
 
@@ -150,6 +150,7 @@ def ensure_forecasts(db: Session, force: bool = False) -> int:
     for i in range(0, len(rows), 2000):
         db.execute(insert(m.ForecastRow), rows[i:i + 2000])
     db.commit()
+    snapshot_cache.invalidate()
     log.info("forecasts regenerated with %s: %d rows, %d series", res.model_id, len(rows), len(series))
     return len(rows)
 
@@ -261,6 +262,7 @@ def persist_baseline(db: Session, snap: Snapshot | None = None, commit: bool = T
                                    status=r.status, unmet_reason=r.unmet_reason or None))
     if commit:
         db.commit()
+        snapshot_cache.invalidate()
     else:
         db.flush()
 
@@ -295,6 +297,7 @@ def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     db.add(rec)
     if commit:
         db.commit()
+        snapshot_cache.invalidate()
         db.refresh(rec)
     else:
         db.flush()
@@ -313,6 +316,7 @@ def reset_inventory(db: Session, commit: bool = True) -> int:
     db.execute(delete(m.IotEventRow))
     if commit:
         db.commit()
+        snapshot_cache.invalidate()
     return n
 
 
