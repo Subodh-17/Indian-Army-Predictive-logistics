@@ -10,13 +10,42 @@ from sqlalchemy import func, select, text
 
 from . import auth, config, migrate, models as m, repository as repo
 from .database import engine, system_session
-from .observability import metrics
+from .observability import metrics, scrub
 
 log = logging.getLogger("logistics.bootstrap")
 _lock = threading.Lock()          # one bootstrap at a time (start-up attempt vs. background retry)
 _state_lock = threading.Lock()    # protects _state reads/writes across threads
 _state = {"ready": False, "attempts": 0, "retrying": False, "last_success_at": None, "last_error": None}
 RETRY_INTERVAL_SECONDS = 5.0
+AUTH_RETRY_INTERVAL_SECONDS = 180.0
+_AUTH_SQLSTATES = frozenset({"28P01", "28000"})
+_AUTH_ERROR_MARKERS = (
+    "password authentication failed",
+    "ecircuitbreaker",
+    "circuit breaker",
+    "too many authentication failures",
+)
+
+
+def _is_auth_or_breaker_error(exc: BaseException) -> bool:
+    """Detect PostgreSQL auth/pooler circuit-breaker failures so retries do not keep tripping pooler lockouts."""
+    seen: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        sqlstate = getattr(cur, "sqlstate", None)
+        if sqlstate in _AUTH_SQLSTATES:
+            return True
+        msg = str(cur).lower()
+        if any(marker in msg for marker in _AUTH_ERROR_MARKERS):
+            return True
+        for nxt in (getattr(cur, "orig", None), cur.__cause__, cur.__context__):
+            if isinstance(nxt, BaseException) and id(nxt) not in seen:
+                stack.append(nxt)
+    return False
 
 
 def is_ready() -> bool:
@@ -37,8 +66,10 @@ def _wait_for_db() -> None:
                 c.execute(text("select 1"))
             return
         except Exception as e:  # noqa: BLE001
+            if _is_auth_or_breaker_error(e):
+                raise RuntimeError(f"PostgreSQL authentication/pooler failure (stopping tight retry): {type(e).__name__}") from e
             if time.time() > deadline:
-                raise RuntimeError(f"PostgreSQL not reachable after {config.DB_WAIT_SECONDS}s: {e}") from e
+                raise RuntimeError(f"PostgreSQL not reachable after {config.DB_WAIT_SECONDS}s: {scrub(str(e))}") from e
             log.info("waiting for database...")
             time.sleep(2)
 
@@ -81,7 +112,7 @@ def initialise() -> dict:
         return {"migrations_applied": applied, "scenario_seeded": seeded, "forecast_rows_created": n, "admin": admin_state}
 
 
-def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: int | None = None, sleep=time.sleep, backoff: bool = False, max_interval: float = 30.0) -> int:
+def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: int | None = None, sleep=time.sleep, backoff: bool = False, max_interval: float = 30.0, auth_interval: float = AUTH_RETRY_INTERVAL_SECONDS) -> int:
     """Keep calling initialise() until it succeeds (returns the number of retries used). Raises RuntimeError after max_attempts."""
     tries = 0
     current_interval = interval
@@ -94,11 +125,15 @@ def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: in
         except Exception as e:  # noqa: BLE001
             with _state_lock:
                 _state["last_error"] = type(e).__name__
-            log.warning("bootstrap retry %d failed: %s", tries, e)
+            auth_err = _is_auth_or_breaker_error(e)
+            log.warning("bootstrap retry %d failed: %s", tries, scrub(str(e)))
             if max_attempts is not None and tries >= max_attempts:
                 raise RuntimeError(f"bootstrap did not succeed after {tries} retries") from e
-            sleep(current_interval)
-            if backoff:
+            wait_s = max(current_interval, auth_interval) if auth_err else current_interval
+            if auth_err:
+                log.warning("auth/circuit-breaker error detected; backing off %.0fs before retry", wait_s)
+            sleep(wait_s)
+            if backoff and not auth_err:
                 current_interval = min(max_interval, current_interval * 2)
 
 

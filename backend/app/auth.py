@@ -136,21 +136,26 @@ def authenticated(request: Request, db: Session = Depends(get_db)) -> Principal:
     return p
 
 
+def _reset_context_safe(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        set_db_context(db, role="evaluator")
+    except Exception:  # noqa: BLE001
+        db.info["rls_ctx"] = {"role": "evaluator", "actor_id": "", "auth_username": ""}
+
+
 def optional_principal(request: Request, db: Session = Depends(get_db)) -> Principal | None:
     try:
         p = _resolve(request, db)
     except HTTPException:
-        try:
-            db.rollback()
-        except Exception:  # noqa: BLE001
-            pass
+        _reset_context_safe(db)
         return None
     except DBAPIError as e:
         log.warning("optional_principal database error (%s): treating request as anonymous", type(e).__name__)
-        try:
-            db.rollback()
-        except Exception:  # noqa: BLE001
-            pass
+        _reset_context_safe(db)
         return None
     if p:
         request.state.principal = p
@@ -308,7 +313,7 @@ def me(request: Request, response: Response, p: Principal = Depends(authenticate
 @router.post("/logout")
 def logout(request: Request, response: Response, p: Principal = Depends(authenticated), db: Session = Depends(get_db)):
     user = db.get(m.UserRow, p.id)
-    user.token_version += 1          # server-side revocation: every token issued to this user so far stops working
+    user.token_version = m.UserRow.token_version + 1          # atomic SQL bump: concurrent revocations cannot lose an increment
     db.commit()
     audit(p.username, "logout", "success", ip=get_client_ip(request), db=db)
     response.delete_cookie(COOKIE_NAME, path="/", samesite="strict", secure=config.settings.cookie_secure, httponly=True)
@@ -324,9 +329,10 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
         raise HTTPException(403, detail={"code": "INVALID_CREDENTIALS", "detail": "Current password is incorrect."})
     _policy(body.new_password, user.username)
     user.password_hash = sec.hash_password(body.new_password, config.settings.password_scrypt_log_n)
-    user.token_version += 1
+    user.token_version = m.UserRow.token_version + 1
     user.updated_at = datetime.now(timezone.utc)
     db.commit()
+    db.refresh(user)
     audit(p.username, "change_password", "success", ip=ip, db=db)
     return _set_session(response, user)          # the current browser keeps a valid session; every other session is revoked
 
@@ -353,30 +359,50 @@ def add_user(body: UserCreateIn, request: Request, p: Principal = Depends(admin)
 
 @users_router.patch("/users/{user_id}")
 def patch_user(user_id: int, body: UserPatchIn, request: Request, p: Principal = Depends(admin), db: Session = Depends(get_db)):
-    u = db.get(m.UserRow, user_id)
+    may_remove_admin = (body.role is not None and body.role != "admin") or body.is_active is False
+    locked_admin_ids: list[int] = []
+    if may_remove_admin:
+        # Lock active admins and target row unconditionally in deterministic id order so concurrent promote+demote cannot leave zero admins.
+        locked_rows = list(
+            db.execute(
+                select(m.UserRow.id, m.UserRow.role, m.UserRow.is_active)
+                .where(
+                    ((m.UserRow.role == "admin") & m.UserRow.is_active.is_(True))
+                    | (m.UserRow.id == user_id)
+                )
+                .order_by(m.UserRow.id)
+                .with_for_update()
+            ).all()
+        )
+        locked_admin_ids = [r[0] for r in locked_rows if r[1] == "admin" and r[2] is True]
+    u = db.get(m.UserRow, user_id, populate_existing=True)
     if u is None:
+        db.rollback()
         raise HTTPException(404, detail={"code": "NOT_FOUND", "detail": "Unknown user."})
     changes: dict = {}
-    losing_admin = (u.role == "admin" and u.is_active) and ((body.role is not None and body.role != "admin") or body.is_active is False)
-    if losing_admin:
-        others = db.scalar(select(func.count()).select_from(m.UserRow).where(m.UserRow.role == "admin", m.UserRow.is_active.is_(True), m.UserRow.id != u.id))
-        if not others:
-            raise HTTPException(409, detail={"code": "LAST_ADMIN", "detail": "At least one active administrator must remain."})
+    losing_admin = (u.role == "admin" and u.is_active) and may_remove_admin
+    if losing_admin and not any(aid != u.id for aid in locked_admin_ids):
+        db.rollback()
+        raise HTTPException(409, detail={"code": "LAST_ADMIN", "detail": "At least one active administrator must remain."})
+    bump_token = False
     if body.role is not None and body.role != u.role:
         changes["role"] = [u.role, body.role]
         u.role = body.role
-        u.token_version += 1
+        bump_token = True
     if body.is_active is not None and body.is_active != u.is_active:
         changes["is_active"] = [u.is_active, body.is_active]
         u.is_active = body.is_active
-        u.token_version += 1
+        bump_token = True
     if body.password is not None:
         _policy(body.password, u.username)
         u.password_hash = sec.hash_password(body.password, config.settings.password_scrypt_log_n)
-        u.token_version += 1
+        bump_token = True
         changes["password"] = "reset"
+    if bump_token:
+        u.token_version = m.UserRow.token_version + 1
     u.updated_at = datetime.now(timezone.utc)
     db.commit()
+    db.refresh(u)
     audit(p.username, "user_update", "success", target=u.username, ip=get_client_ip(request), detail=changes, db=db)
     return _user_dict(u)
 

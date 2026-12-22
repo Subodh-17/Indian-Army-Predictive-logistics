@@ -4,7 +4,7 @@ import time
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import auth, config, models as m, security as sec
 from app.database import SessionLocal
@@ -282,3 +282,104 @@ def test_audit_log_never_contains_secrets(client):
 def test_bootstrap_admin_is_created_only_when_no_users_exist(prepared_db, monkeypatch):
     with SessionLocal() as db:
         assert auth.ensure_bootstrap_admin(db) == "users-exist"            # the test users exist: nothing is created, nothing is overwritten
+
+
+def test_optional_principal_resets_rls_context_to_evaluator_on_errors(monkeypatch):
+    from fastapi import HTTPException
+    from sqlalchemy.exc import DBAPIError
+    from starlette.requests import Request
+    from app.database import set_db_context
+
+    class DummyDB:
+        def __init__(self):
+            self.info = {}
+            self.rolled_back = 0
+
+        def rollback(self):
+            self.rolled_back += 1
+
+        def in_transaction(self):
+            return False
+
+    req = Request({"type": "http", "method": "GET", "path": "/api/dashboard", "headers": []})
+    for exc in (
+        HTTPException(403, detail="CSRF_FAILED"),
+        DBAPIError("SELECT 1", {}, RuntimeError("boom")),
+    ):
+        db = DummyDB()
+        set_db_context(db, role="token_verify", actor_id=42)
+        monkeypatch.setattr(auth, "_resolve", lambda r, d, _e=exc: (_ for _ in ()).throw(_e))
+        assert auth.optional_principal(req, db) is None
+        assert db.rolled_back == 1
+        assert db.info["rls_ctx"] == {"role": "evaluator", "actor_id": "", "auth_username": ""}
+
+
+def test_concurrent_admin_demotions_cannot_leave_zero_active_admins(app, client):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    r1 = client.post("/api/users", json={"username": "t_admin_race1", "password": "Race-Admin-Pass-123!", "role": "admin"})
+    r2 = client.post("/api/users", json={"username": "t_admin_race2", "password": "Race-Admin-Pass-123!", "role": "admin"})
+    assert r1.status_code == 201 and r2.status_code == 201
+    admin1_id, admin2_id = r1.json()["id"], r2.json()["id"]
+    _, tok1 = login(app, "t_admin_race1", "Race-Admin-Pass-123!")
+    _, tok2 = login(app, "t_admin_race2", "Race-Admin-Pass-123!")
+    h1 = {"Authorization": "Bearer " + tok1.json()["access_token"]}
+    h2 = {"Authorization": "Bearer " + tok2.json()["access_token"]}
+
+    with SessionLocal() as db:
+        all_admins = list(db.scalars(select(m.UserRow).where(m.UserRow.role == "admin", m.UserRow.is_active.is_(True))))
+        spare = [a.id for a in all_admins if a.id not in (admin1_id, admin2_id)]
+        for sid in spare:
+            db.get(m.UserRow, sid).is_active = False
+        db.commit()
+
+    barrier = threading.Barrier(2)
+    try:
+        def demote(args):
+            uid, hdr = args
+            c = TestClient(app, headers=hdr)
+            barrier.wait(timeout=5)
+            return c.patch(f"/api/users/{uid}", json={"role": "viewer"}).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(demote, [(admin1_id, h1), (admin2_id, h2)]))
+        assert sorted(statuses) == [200, 409], f"Expected exactly one success and one LAST_ADMIN 409, got {statuses}"
+        with SessionLocal() as db:
+            remaining = db.scalar(select(func.count()).select_from(m.UserRow).where(m.UserRow.role == "admin", m.UserRow.is_active.is_(True)))
+            assert remaining == 1
+    finally:
+        with SessionLocal() as db:
+            for sid in spare:
+                db.get(m.UserRow, sid).is_active = True
+            for uid in (admin1_id, admin2_id):
+                u = db.get(m.UserRow, uid)
+                if u is not None:
+                    u.role = "admin"
+                    u.is_active = True
+            db.commit()
+
+
+def test_optional_principal_survives_rollback_and_set_context_failure(monkeypatch):
+    from sqlalchemy.exc import DBAPIError
+    from starlette.requests import Request
+
+    class BrokenDB:
+        def __init__(self):
+            self.info = {}
+
+        def rollback(self):
+            raise RuntimeError("socket closed")
+
+        def in_transaction(self):
+            return True
+
+        def connection(self):
+            raise DBAPIError("SELECT 1", {}, RuntimeError("connection dead"))
+
+    req = Request({"type": "http", "method": "GET", "path": "/api/dashboard", "headers": []})
+    db = BrokenDB()
+    db.info["rls_ctx"] = {"role": "token_verify", "actor_id": "99", "auth_username": ""}
+    monkeypatch.setattr(auth, "_resolve", lambda r, d: (_ for _ in ()).throw(DBAPIError("SELECT 1", {}, RuntimeError("boom"))))
+    assert auth.optional_principal(req, db) is None
+    assert db.info["rls_ctx"] == {"role": "evaluator", "actor_id": "", "auth_username": ""}
