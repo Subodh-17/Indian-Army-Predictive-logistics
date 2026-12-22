@@ -230,6 +230,18 @@ def test_logs_never_contain_credentials(client, caplog):
     assert "wrong-password-LOGGED?" not in caplog.text
 
 
+def test_cli_errors_are_scrubbed(monkeypatch, capsys):
+    from app import cli
+
+    def fail():
+        raise RuntimeError("cannot connect to postgresql://plsd_owner:s3cr3t-Value@db:5432/x")
+
+    monkeypatch.setattr(cli, "main", fail)
+    assert cli.run() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: cannot connect") and "s3cr3t" not in err
+
+
 def test_json_log_line_shape_and_redaction():
     from app.observability import JsonFormatter, request_id_var
     request_id_var.set("req-123")

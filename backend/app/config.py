@@ -99,6 +99,27 @@ def database_password(url: str) -> str | None:
         return None
 
 
+def _validate_db_userinfo(url: str, key: str, problems: list[str]) -> None:
+    """Reject unencoded '@' or invalid percent-escapes in DB credentials without ever echoing the URL or password."""
+    if "://" not in url:
+        return
+    rest = url.split("://", 1)[1]
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if authority.count("@") > 1:
+        problems.append(f"{key} contains an unencoded '@' in credentials; percent-encode '@' as '%40'")
+        return
+    if "@" not in authority:
+        return
+    userinfo = authority.split("@", 1)[0]
+    if ":" not in userinfo:
+        return
+    raw_pw = userinfo.split(":", 1)[1]
+    if re.search(r"%(?![0-9A-Fa-f]{2})", raw_pw):
+        problems.append(f"{key} password contains an invalid percent-escape; percent-encode '%' as '%25'")
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw_pw):
+        problems.append(f"{key} password contains whitespace or control characters; percent-encode special characters")
+
+
 def _validate_prod_tls(url: str, key: str, problems: list[str]) -> None:
     """Require sslmode=require|verify-ca|verify-full for non-local production hosts without echoing credentials."""
     try:
@@ -170,6 +191,8 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         db_url = DEFAULT_DEV_DATABASE_URL
     elif not db_url.startswith("postgresql+psycopg://"):
         problems.append("DATABASE_URL must start with postgresql+psycopg://, postgresql:// or postgres://")
+    else:
+        _validate_db_userinfo(db_url, "DATABASE_URL", problems)
     if prod and db_url != DEFAULT_DEV_DATABASE_URL:
         pw = database_password(db_url)
         if not pw:
@@ -182,6 +205,8 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
     mig_url = normalise_database_url((env.get("MIGRATION_DATABASE_URL") or "").strip()) or None
     if mig_url and not mig_url.startswith("postgresql+psycopg://"):
         problems.append("MIGRATION_DATABASE_URL must start with postgresql+psycopg:// (or postgresql://)")
+    elif mig_url:
+        _validate_db_userinfo(mig_url, "MIGRATION_DATABASE_URL", problems)
     if prod and mig_url:
         mpw = database_password(mig_url)
         if not mpw or mpw.lower() in _KNOWN_WEAK_PASSWORDS or _PLACEHOLDER.search(mpw) or len(mpw) < 12:

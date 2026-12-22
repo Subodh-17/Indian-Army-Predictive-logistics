@@ -128,3 +128,60 @@ def test_production_rejects_unparseable_database_uri_without_echoing_credentials
     p_mig = problems(prod(MIGRATION_DATABASE_URL=bad_uri))
     assert "not a valid PostgreSQL URI" in p_db and secret not in p_db
     assert "not a valid PostgreSQL URI" in p_mig and secret not in p_mig
+
+
+@pytest.mark.parametrize("bad_pw, expected", [
+    ("Fake%zzPass-9999", "invalid percent-escape"),
+    ("TrailingPct-999%", "invalid percent-escape"),
+    ("pa@ssW0rd-99999", "unencoded '@'"),
+    ("space pass-9999", "whitespace or control"),
+])
+def test_database_url_rejects_unencoded_special_chars_without_echoing_password(bad_pw, expected):
+    bad_url = f"postgresql+psycopg://plsd_app:{bad_pw}@db.example.org:5432/postgres?sslmode=require"
+    for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
+        with pytest.raises(config.ConfigError) as ei:
+            config.load(prod(**{key: bad_url}))
+        msg = str(ei.value)
+        assert expected in msg
+        assert bad_pw not in msg
+        assert bad_url not in msg
+
+
+def test_database_url_accepts_properly_percent_encoded_password():
+    ok_url = "postgresql+psycopg://plsd_app:Fake%25zzPass%409999@db.example.org:5432/postgres?sslmode=require"
+    s = config.load(prod(DATABASE_URL=ok_url, MIGRATION_DATABASE_URL=ok_url))
+    assert s.is_production
+
+
+def test_scrub_hides_unencoded_at_libpq_percent_tokens_and_configured_passwords(monkeypatch):
+    from types import SimpleNamespace
+    from app import observability
+
+    fake_raw = "Cfg%zzSecret!9999"
+    fake_encoded_raw = "Enc%25Sec%40ret999"
+    fake_encoded_decoded = "Enc%Sec@ret999"
+    monkeypatch.setattr(
+        config,
+        "DATABASE_URL",
+        f"postgresql+psycopg://plsd_app:{fake_raw}@db.example.org:5432/postgres?sslmode=require",
+    )
+    monkeypatch.setattr(
+        config,
+        "settings",
+        SimpleNamespace(
+            database_url=f"postgresql+psycopg://plsd_app:{fake_raw}@db.example.org:5432/postgres?sslmode=require",
+            migration_database_url=f"postgresql+psycopg://postgres:{fake_encoded_raw}@db.example.org:5432/postgres?sslmode=require",
+        ),
+    )
+
+    assert "ssW0rd" not in observability.scrub("postgresql://u:pa@ssW0rd@h:5432/d")
+    assert observability.scrub("postgresql://u:pa@ssW0rd@h:5432/d") == "postgresql://u:***@h:5432/d"
+
+    libpq_err = f'invalid percent-encoded token: "{fake_raw}"'
+    scrubbed_libpq = observability.scrub(libpq_err)
+    assert fake_raw not in scrubbed_libpq and "invalid percent-encoded token" in scrubbed_libpq
+
+    # Also covers an unquoted arbitrary message containing either raw or decoded configured password.
+    assert fake_raw not in observability.scrub(f"connection failed with {fake_raw} on host")
+    assert fake_encoded_raw not in observability.scrub(f"bad token {fake_encoded_raw}")
+    assert fake_encoded_decoded not in observability.scrub(f"bad decoded {fake_encoded_decoded}")

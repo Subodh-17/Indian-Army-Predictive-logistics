@@ -404,3 +404,61 @@ def test_optional_principal_survives_rollback_and_set_context_failure(monkeypatc
     monkeypatch.setattr(auth, "_resolve", lambda r, d: (_ for _ in ()).throw(DBAPIError("SELECT 1", {}, RuntimeError("boom"))))
     assert auth.optional_principal(req, db) is None
     assert db.info["rls_ctx"] == {"role": "evaluator", "actor_id": "", "auth_username": ""}
+
+
+def test_admin_reset_beats_concurrent_change_password(app, client, monkeypatch):
+    """S-02: if an admin resets a user's password while change_password is hashing, change_password must 409 and never overwrite."""
+    uid = client.post("/api/users", json={"username": "t_s02_race", "password": "Initial-pass-1234", "role": "viewer"}).json()["id"]
+    c, r = login(app, "t_s02_race", "Initial-pass-1234")
+    stolen_tok = r.json()["access_token"]
+    csrf = r.json()["csrf_token"]
+
+    real_hash = auth.sec.hash_password
+    fired = {"done": False}
+
+    def hash_with_concurrent_admin_reset(password, log_n):
+        hashed = real_hash(password, log_n)
+        if not fired["done"]:
+            fired["done"] = True
+            res = client.patch(f"/api/users/{uid}", json={"password": "Admin-reset-pass-88"})
+            assert res.status_code == 200
+        return hashed
+
+    monkeypatch.setattr(auth.sec, "hash_password", hash_with_concurrent_admin_reset)
+    out = c.post(
+        "/api/auth/change-password",
+        json={"current_password": "Initial-pass-1234", "new_password": "New-attacker-pass-9"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert fired["done"] is True
+    assert out.status_code == 409 and out.json()["code"] == "PASSWORD_CONFLICT"
+    assert login(app, "t_s02_race", "Admin-reset-pass-88")[1].status_code == 200
+    assert login(app, "t_s02_race", "New-attacker-pass-9")[1].status_code == 401
+    assert login(app, "t_s02_race", "Initial-pass-1234")[1].status_code == 401
+    assert TestClient(app, headers={"Authorization": "Bearer " + stolen_tok}).get("/api/auth/me").status_code == 401
+
+
+def test_login_rehash_does_not_overwrite_concurrent_admin_reset(app, client, monkeypatch):
+    """S-02: conditional rehash UPDATE during login must never clobber an admin password reset that committed mid-hash."""
+    uid = client.post("/api/users", json={"username": "t_s02_rehash", "password": "Initial-pass-1234", "role": "viewer"}).json()["id"]
+    real_hash = auth.sec.hash_password
+    fired = {"done": False}
+
+    def hash_with_concurrent_admin_reset(password, log_n):
+        hashed = real_hash(password, log_n)
+        if not fired["done"]:
+            fired["done"] = True
+            res = client.patch(f"/api/users/{uid}", json={"password": "Admin-reset-pass-88"})
+            assert res.status_code == 200
+        return hashed
+
+    monkeypatch.setattr(auth.sec, "needs_rehash", lambda _h, _n: True)
+    monkeypatch.setattr(auth.sec, "hash_password", hash_with_concurrent_admin_reset)
+    _, r = login(app, "t_s02_rehash", "Initial-pass-1234")
+    assert fired["done"] is True
+    assert r.status_code == 200
+    # Token issued from pre-reset token_version is already revoked by the admin reset.
+    assert TestClient(app, headers={"Authorization": "Bearer " + r.json()["access_token"]}).get("/api/auth/me").status_code == 401
+    monkeypatch.setattr(auth.sec, "needs_rehash", lambda _h, _n: False)
+    assert login(app, "t_s02_rehash", "Admin-reset-pass-88")[1].status_code == 200
+    assert login(app, "t_s02_rehash", "Initial-pass-1234")[1].status_code == 401
