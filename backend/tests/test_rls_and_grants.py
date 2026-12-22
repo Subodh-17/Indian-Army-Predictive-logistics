@@ -720,7 +720,11 @@ def test_refusal_audit_rows_persist_under_plsd_app_rls(hardened_scratch, monkeyp
 
 
 def test_upgrade_from_0005_and_documented_rollback_in_scratch_db(db_available, tmp_path):
-    """Verify live upgrade path 0005 -> 0006 and documented rollback cleanly in a disposable scratch DB."""
+    """Verify CI-only 0005 -> 0006 upgrade and 0006 -> 0005 test rollback in a disposable scratch DB.
+
+    Note: This is NOT the production 0005/0006 -> 0004 rollback artifact; see
+    `db/rollback/rollback_0005_0006_safe.sql` and `backend/tests/test_rollback_artifact.py`.
+    """
     if not db_available:
         pytest.skip("no test database server")
     db_name = "logistics_updown_scratch_" + uuid.uuid4().hex[:8]
