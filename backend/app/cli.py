@@ -36,6 +36,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     from . import config
+    if config.settings.is_production and config.settings.allow_db_sslmode_require:
+        print(
+            "WARNING: ALLOW_DB_SSLMODE_REQUIRE=1 is enabled: database TLS server certificate verification is bypassed; "
+            "migrate to sslmode=verify-full with sslrootcert=<path>.",
+            file=sys.stderr,
+        )
     if a.cmd == "check-config":
         s = config.settings
         print(f"configuration OK: env={s.app_env} database={config.database_target(s.database_url)} cors={list(s.cors_origins)} docs={s.enable_api_docs} cookie_secure={s.cookie_secure}")

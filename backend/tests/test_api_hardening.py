@@ -206,6 +206,39 @@ def test_database_host_is_shown_to_administrators_only(client, viewer_client):
     assert v.status_code == 200 and "target" not in v.json()["database"] and "localhost" not in json.dumps(v.json()["database"])
 
 
+def test_health_detail_reads_schema_version_through_guarded_session(client, monkeypatch):
+    import psycopg
+    from app import migrate
+
+    def forbid_raw_connect(*a, **k):
+        raise AssertionError("System page must not bypass the guarded SQLAlchemy engine")
+
+    monkeypatch.setattr(psycopg, "connect", forbid_raw_connect)
+    monkeypatch.setattr(migrate, "current_version", forbid_raw_connect)
+    r = client.get("/api/health/detail")
+    assert r.status_code == 200
+    assert r.json()["database"]["schema_version"] == migrate.expected_version()
+
+
+def test_liveness_endpoint_is_async_and_off_db_threadpool():
+    import inspect
+    from app import main as app_main
+
+    assert inspect.iscoroutinefunction(app_main.live)
+
+
+def test_adversarial_backslash_path_does_not_freeze_api_or_liveness(anon_client):
+    import time
+
+    for n in (39, 200):
+        t0 = time.perf_counter()
+        r = anon_client.get("/api/%22password%22:%22" + "%5C" * n)
+        elapsed = time.perf_counter() - t0
+        assert r.status_code == 404
+        assert elapsed < 1.0, f"adversarial path ({n} backslashes) took {elapsed:.2f}s"
+    assert anon_client.get("/api/health/live").status_code == 200
+
+
 def test_inference_failures_and_fallbacks_are_counted(client, monkeypatch):
     from app.services import model_service as ms
     from app.observability import metrics

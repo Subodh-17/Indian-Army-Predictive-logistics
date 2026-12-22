@@ -192,6 +192,7 @@ def test_backend_image_runs_as_non_root_with_healthcheck_and_pinned_base():
     assert re.search(r"^USER appuser", d, re.M) and "HEALTHCHECK" in d and "/api/health/ready" in d
     assert re.search(r"^FROM python:3\.12-slim", d, re.M) and ":latest" not in d
     assert "requirements.txt" in d and "APP_ENV=production" in d and "COPY .env" not in d
+    assert "--uid 10001" in d and "--groups 1000" in d
 
 
 def test_frontend_image_is_unprivileged_and_uses_the_lockfile():
@@ -208,6 +209,10 @@ def test_python_dependencies_are_fully_pinned():
     reqin = {re.split(r"[<>=\[]", l)[0].lower() for l in text("backend/requirements.in").splitlines() if l and not l.startswith("#")}
     locked = {re.split(r"==", l)[0].lower().replace("_", "-") for l in text("backend/requirements.txt").splitlines() if "==" in l}
     assert {r.replace("_", "-") for r in reqin} <= locked
+    # Test-only TLS dependency must be pinned in requirements-dev.txt and not added to runtime requirements.txt
+    dev_txt = text("backend/requirements-dev.txt")
+    assert re.search(r"^cryptography==\d+", dev_txt, re.M)
+    assert "cryptography" not in locked
 
 
 def test_frontend_lockfile_is_consistent_with_package_json():

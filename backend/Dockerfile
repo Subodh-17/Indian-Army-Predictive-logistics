@@ -3,7 +3,8 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 APP_ENV=production
 # libgomp1: OpenMP runtime required by LightGBM
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser
+ && (getent group 1000 >/dev/null || groupadd --gid 1000 rendersecrets) \
+ && useradd --system --uid 10001 --groups 1000 --no-create-home --shell /usr/sbin/nologin appuser
 WORKDIR /app
 COPY backend/requirements.txt .
 RUN pip install -r requirements.txt

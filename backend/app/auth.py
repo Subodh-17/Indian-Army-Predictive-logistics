@@ -96,6 +96,21 @@ def audit(actor: str | None, action: str, outcome: str, *, target: str | None = 
         log.error("audit write failed for %s (%s): %s", action, outcome, type(e).__name__)
 
 
+def _audit_refusal(db: Session, actor: str | None, action: str, outcome: str, *, target: str | None = None, ip: str | None = None,
+                   detail: dict | None = None) -> None:
+    """Release any open transaction/snapshot, then write the refusal audit row on the request's own DB connection (H-1).
+    Prevents pool self-deadlock when concurrent refused requests would otherwise hold one connection while requesting a second."""
+    try:
+        db.rollback()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        set_db_context(db, role="auth_lookup")
+    except Exception:  # noqa: BLE001
+        db.info["rls_ctx"] = {"role": "auth_lookup", "actor_id": "", "auth_username": ""}
+    audit(actor, action, outcome, target=target, ip=ip, detail=detail, db=db)
+
+
 # ----------------------------------------------------------------------------------------------------------- dependencies
 def _extract_token(request: Request) -> tuple[str | None, str]:
     h = request.headers.get("authorization", "")
@@ -120,9 +135,10 @@ def _resolve(request: Request, db: Session) -> Principal | None:
         return None
     if via == "cookie" and request.method not in SAFE_METHODS:
         if not sec.csrf_ok(config.settings.jwt_secret, claims.jti, request.headers.get("x-csrf-token")):
-            set_db_context(db, role="evaluator")
+            username = user.username
             metrics.inc("csrf_rejections")
-            audit(user.username, "csrf_rejected", "denied", target=request.url.path, ip=get_client_ip(request))
+            _audit_refusal(db, username, "csrf_rejected", "denied", target=request.url.path, ip=get_client_ip(request))
+            _reset_context_safe(db)
             raise HTTPException(403, detail={"code": "CSRF_FAILED", "detail": "Missing or invalid CSRF token. Reload the page and try again."})
     set_db_context(db, role=user.role, actor_id=user.id)
     return Principal(user.id, user.username, user.role, claims.jti, via)
@@ -163,9 +179,11 @@ def optional_principal(request: Request, db: Session = Depends(get_db)) -> Princ
 
 
 def require_role(role: str):
-    def dep(request: Request, p: Principal = Depends(authenticated)) -> Principal:
+    def dep(request: Request, p: Principal = Depends(authenticated), db: Session = Depends(get_db)) -> Principal:
         if not p.can(role):
-            audit(p.username, "forbidden", "denied", target=f"{request.method} {request.url.path}", ip=get_client_ip(request), detail={"required": role, "has": p.role})
+            _audit_refusal(db, p.username, "forbidden", "denied", target=f"{request.method} {request.url.path}", ip=get_client_ip(request),
+                           detail={"required": role, "has": p.role})
+            _reset_context_safe(db)
             raise HTTPException(403, detail={"code": "FORBIDDEN", "detail": f"This action requires the {role} role."})
         return p
     return dep
@@ -262,47 +280,123 @@ users_router = APIRouter(prefix="/api", tags=["user-management"])
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     ip, name = get_client_ip(request), body.username.strip().lower()
     key = f"{ip}|{name}"
-    for lim, k in ((_login_failures, key), (_login_ip_failures, ip)):
-        if lim.count(k) >= lim.limit:
+    # Acquire in-flight slots BEFORE DB lookup and scrypt hashing so bursts cannot overshoot LOGIN_MAX_FAILURES (H-2),
+    # while keeping confirmed failures separate from concurrent in-flight attempts (V2-2, V2-4).
+    st_user, wait_user = _login_failures.acquire(key)
+    if st_user == "locked":
+        metrics.inc("login_locked")
+        _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "rate_limited"})
+        raise HTTPException(429, detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
+                            headers={"Retry-After": str(wait_user or config.settings.login_window_seconds)})
+    if st_user == "busy":
+        metrics.inc("login_busy")
+        _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "concurrent_limit"})
+        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Too many simultaneous sign-in attempts. Retry in a moment."},
+                            headers={"Retry-After": "1"})
+    st_ip, wait_ip = _login_ip_failures.acquire(ip)
+    if st_ip != "ok":
+        _login_failures.release_inflight(key)
+        if st_ip == "locked":
             metrics.inc("login_locked")
-            audit(name, "login", "denied", ip=ip, detail={"reason": "rate_limited"})
+            _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "rate_limited"})
             raise HTTPException(429, detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
-                                headers={"Retry-After": str(config.settings.login_window_seconds)})
-    set_db_context(db, role="auth_lookup", auth_username=name)
-    user = db.scalar(select(m.UserRow).where(m.UserRow.username == name))
-    ok = False
-    if user is not None and user.is_active:
-        ok = sec.verify_password(body.password, user.password_hash)
-    else:
-        sec.burn_password_check(body.password, config.settings.password_scrypt_log_n)
-    if not ok:
-        set_db_context(db, role="evaluator")
-        _login_failures.hit(key)
-        _login_ip_failures.hit(ip)
-        metrics.inc("login_failures")
-        audit(name, "login", "failure", ip=ip)
-        raise HTTPException(401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."})   # same answer for unknown user / bad password / inactive
-    verified_hash, verified_version = user.password_hash, user.token_version
-    set_db_context(db, role=user.role, actor_id=user.id)
-    _login_failures.reset(key)
-    if sec.needs_rehash(verified_hash, config.settings.password_scrypt_log_n):
-        rehashed = sec.hash_password(body.password, config.settings.password_scrypt_log_n)
-        db.execute(
+                                headers={"Retry-After": str(wait_ip or config.settings.login_window_seconds)})
+        metrics.inc("login_busy")
+        _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "concurrent_limit"})
+        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Too many simultaneous sign-in attempts. Retry in a moment."},
+                            headers={"Retry-After": "1"})
+    outcome = "release"          # "release" (outage/busy/error) | "fail" (confirmed auth failure) | "success"
+    try:
+        set_db_context(db, role="auth_lookup", auth_username=name)
+        user = db.scalar(select(m.UserRow).where(m.UserRow.username == name))
+        # Snapshot fields and close the read transaction BEFORE slow scrypt hashing so no snapshot/lock sits idle in transaction.
+        if user is not None and user.is_active:
+            user_id, username, verified_role = user.id, user.username, user.role
+            verified_hash, verified_version = user.password_hash, user.token_version
+        else:
+            user_id = verified_role = verified_hash = verified_version = None
+            username = name
+        db.rollback()
+        if user_id is not None and verified_hash is not None:
+            ok = sec.verify_password(body.password, verified_hash)
+        else:
+            sec.burn_password_check(body.password, config.settings.password_scrypt_log_n)
+            ok = False
+        if not ok:
+            outcome = "fail"
+            metrics.inc("login_failures")
+            _audit_refusal(db, name, "login", "failure", ip=ip)
+            raise HTTPException(401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."})   # same answer for unknown user / bad password / inactive
+        set_db_context(db, role=verified_role, actor_id=user_id)
+        values: dict = {"last_login_at": datetime.now(timezone.utc)}
+        if sec.needs_rehash(verified_hash, config.settings.password_scrypt_log_n):
+            values["password_hash"] = sec.hash_password(body.password, config.settings.password_scrypt_log_n)
+        # L-2: conditional update fails cleanly (401) if an admin changed role, deactivated, or reset password during scrypt hashing.
+        updated_user = db.scalars(
             update(m.UserRow)
             .where(
-                m.UserRow.id == user.id,
+                m.UserRow.id == user_id,
+                m.UserRow.role == verified_role,
                 m.UserRow.password_hash == verified_hash,
                 m.UserRow.token_version == verified_version,
                 m.UserRow.is_active.is_(True),
             )
-            .values(password_hash=rehashed)
-        )
-    user.last_login_at = datetime.now(timezone.utc)
-    db.commit()
+            .values(**values)
+            .returning(m.UserRow)
+        ).first()
+        if updated_user is None:
+            # L-A: if a concurrent login upgraded only password_hash (role, token_version and active state unchanged), re-check once.
+            db.rollback()
+            set_db_context(db, role="auth_lookup", auth_username=username)
+            refreshed = db.scalar(select(m.UserRow).where(m.UserRow.id == user_id))
+            if (
+                refreshed is not None
+                and refreshed.is_active
+                and refreshed.role == verified_role
+                and refreshed.token_version == verified_version
+                and refreshed.password_hash != verified_hash
+            ):
+                new_hash_seen = refreshed.password_hash
+                db.rollback()
+                if sec.verify_password(body.password, new_hash_seen):
+                    set_db_context(db, role=verified_role, actor_id=user_id)
+                    updated_user = db.scalars(
+                        update(m.UserRow)
+                        .where(
+                            m.UserRow.id == user_id,
+                            m.UserRow.role == verified_role,
+                            m.UserRow.password_hash == new_hash_seen,
+                            m.UserRow.token_version == verified_version,
+                            m.UserRow.is_active.is_(True),
+                        )
+                        .values(last_login_at=datetime.now(timezone.utc))
+                        .returning(m.UserRow)
+                    ).first()
+        if updated_user is None:
+            outcome = "fail"
+            _audit_refusal(db, username, "login", "failure", ip=ip, detail={"reason": "concurrent_change"})
+            raise HTTPException(401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."})
+        db.commit()
+        outcome = "success"
+    except sec.HashCapacityError as e:
+        metrics.inc("auth_busy")
+        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Authentication service is busy. Retry shortly."},
+                            headers={"Retry-After": "1"}) from e
+    finally:
+        if outcome == "fail":
+            _login_failures.commit_failure(key)
+            _login_ip_failures.commit_failure(ip)
+        elif outcome == "success":
+            _login_failures.release_inflight(key)
+            _login_failures.reset(key)
+            _login_ip_failures.release_inflight(ip)
+        else:
+            _login_failures.release_inflight(key)
+            _login_ip_failures.release_inflight(ip)
     metrics.inc("logins")
-    audit(user.username, "login", "success", ip=ip, db=db)
+    audit(updated_user.username, "login", "success", ip=ip, db=db)
     response.headers["Cache-Control"] = "no-store"
-    return _set_session(response, user)
+    return _set_session(response, updated_user)
 
 
 @router.get("/session")
@@ -335,11 +429,14 @@ def logout(request: Request, response: Response, p: Principal = Depends(authenti
 def change_password(body: ChangePasswordIn, request: Request, response: Response, p: Principal = Depends(authenticated), db: Session = Depends(get_db)):
     user = db.get(m.UserRow, p.id)
     ip = get_client_ip(request)
+    username = user.username
     verified_hash, verified_version = user.password_hash, user.token_version
+    # Release any read transaction/snapshot before waiting on the bounded scrypt semaphore.
+    db.rollback()
     if not sec.verify_password(body.current_password, verified_hash):
         audit(p.username, "change_password", "failure", ip=ip, db=db)
         raise HTTPException(403, detail={"code": "INVALID_CREDENTIALS", "detail": "Current password is incorrect."})
-    _policy(body.new_password, user.username)
+    _policy(body.new_password, username)
     new_hash = sec.hash_password(body.new_password, config.settings.password_scrypt_log_n)
     locked = db.scalar(
         select(m.UserRow)

@@ -1,5 +1,9 @@
 """Authentication, role-based authorisation, sessions, CSRF, lockout, user management and audit trail (real FastAPI app + PostgreSQL)."""
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import jwt
 import pytest
@@ -456,9 +460,8 @@ def test_login_rehash_does_not_overwrite_concurrent_admin_reset(app, client, mon
     monkeypatch.setattr(auth.sec, "hash_password", hash_with_concurrent_admin_reset)
     _, r = login(app, "t_s02_rehash", "Initial-pass-1234")
     assert fired["done"] is True
-    assert r.status_code == 200
-    # Token issued from pre-reset token_version is already revoked by the admin reset.
-    assert TestClient(app, headers={"Authorization": "Bearer " + r.json()["access_token"]}).get("/api/auth/me").status_code == 401
+    assert r.status_code == 401 and r.json()["code"] == "INVALID_CREDENTIALS"
+    assert auth.COOKIE_NAME not in r.cookies and "access_token" not in r.json()
     monkeypatch.setattr(auth.sec, "needs_rehash", lambda _h, _n: False)
     assert login(app, "t_s02_rehash", "Admin-reset-pass-88")[1].status_code == 200
     assert login(app, "t_s02_rehash", "Initial-pass-1234")[1].status_code == 401
@@ -494,3 +497,553 @@ def test_cli_error_for_a_duplicate_user_does_not_print_the_password_hash(app_ctx
     assert cli.run() == 1
     err = capsys.readouterr().err
     assert "duplicate key" in err and "scrypt$" not in err
+
+
+@pytest.mark.parametrize("n_concurrent", [14, 20, 50])
+def test_concurrent_wrong_password_logins_never_deadlock_pool_or_drop_audit_rows(app, monkeypatch, n_concurrent):
+    import concurrent.futures
+
+    monkeypatch.setattr(auth._login_failures, "limit", 200)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 200)
+    auth._login_failures._hits.clear()
+    auth._login_ip_failures._hits.clear()
+
+    with SessionLocal() as db:
+        auth.set_db_context(db, role="system")
+        before = db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "login", m.AuditLogRow.outcome == "failure"))
+
+    def attempt(i):
+        c = TestClient(app, raise_server_exceptions=False)
+        t0 = time.monotonic()
+        r = c.post("/api/auth/login", json={"username": f"h1_nobody_{n_concurrent}_{i}", "password": "wrong-password-123"})
+        return r.status_code, time.monotonic() - t0
+
+    t_start = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=n_concurrent) as ex:
+        results = list(ex.map(attempt, range(n_concurrent)))
+    elapsed = time.monotonic() - t_start
+
+    statuses = [s for s, _ in results]
+    assert statuses == [401] * n_concurrent, f"unexpected statuses: {set(statuses)}"
+    assert elapsed < 15.0, f"{n_concurrent} concurrent failed logins took {elapsed:.2f}s"
+
+    # Readiness probe must remain responsive right after burst.
+    assert TestClient(app).get("/api/health/ready").status_code == 200
+
+    with SessionLocal() as db:
+        auth.set_db_context(db, role="system")
+        after = db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "login", m.AuditLogRow.outcome == "failure"))
+    assert after - before == n_concurrent, f"expected {n_concurrent} persisted audit rows, got {after - before}"
+
+
+def test_concurrent_forbidden_and_csrf_refusals_never_deadlock_pool_or_drop_audit_rows(app):
+    import concurrent.futures
+
+    vc, _ = login(app, "t_viewer")
+    cookie_val = vc.cookies.get(auth.COOKIE_NAME)
+
+    with SessionLocal() as db:
+        auth.set_db_context(db, role="system")
+        forb_before = db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "forbidden", m.AuditLogRow.outcome == "denied"))
+        csrf_before = db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "csrf_rejected", m.AuditLogRow.outcome == "denied"))
+
+    def hit_forbidden(_):
+        c = TestClient(app, raise_server_exceptions=False, cookies={auth.COOKIE_NAME: cookie_val})
+        return c.get("/api/users").status_code
+
+    def hit_csrf(_):
+        c = TestClient(app, raise_server_exceptions=False, cookies={auth.COOKIE_NAME: cookie_val})
+        return c.post("/api/simulation/run", json={}).status_code
+
+    t0 = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=30) as ex:
+        forb_res = list(ex.map(hit_forbidden, range(30)))
+    assert forb_res == [403] * 30
+    assert time.monotonic() - t0 < 10.0
+
+    t1 = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+        csrf_res = list(ex.map(hit_csrf, range(20)))
+    assert csrf_res == [403] * 20
+    assert time.monotonic() - t1 < 10.0
+
+    with SessionLocal() as db:
+        auth.set_db_context(db, role="system")
+        forb_after = db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "forbidden", m.AuditLogRow.outcome == "denied"))
+        csrf_after = db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "csrf_rejected", m.AuditLogRow.outcome == "denied"))
+    assert forb_after - forb_before == 30
+    assert csrf_after - csrf_before == 20
+
+
+def test_audit_write_failure_does_not_hide_original_auth_response(app, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("audit storage unavailable")
+
+    monkeypatch.setattr(auth, "insert", boom)
+    c, r = login(app, "t_viewer", "definitely-wrong-password")
+    assert r.status_code == 401
+    assert r.json()["code"] == "INVALID_CREDENTIALS"
+
+
+def test_login_racing_admin_role_change_returns_401_not_403(app, client, monkeypatch):
+    client.post("/api/users", json={"username": "t_l2_race", "password": "Initial-pass-1234", "role": "viewer"})
+    real_verify = auth.sec.verify_password
+
+    def verify_while_admin_demotes(pw, ph):
+        monkeypatch.setattr(auth.sec, "verify_password", real_verify)
+        with SessionLocal() as s2:
+            auth.set_db_context(s2, role="system")
+            u2 = s2.scalar(select(m.UserRow).where(m.UserRow.username == "t_l2_race"))
+            u2.role = "operator"
+            u2.token_version = m.UserRow.token_version + 1
+            s2.commit()
+        return real_verify(pw, ph)
+
+    monkeypatch.setattr(auth.sec, "verify_password", verify_while_admin_demotes)
+    _, r = login(app, "t_l2_race", "Initial-pass-1234")
+    assert r.status_code == 401
+    assert r.json()["code"] == "INVALID_CREDENTIALS"
+    assert auth.COOKIE_NAME not in r.cookies
+
+
+def test_scrypt_concurrency_is_bounded_during_concurrent_logins(app, monkeypatch):
+    import concurrent.futures
+    import hashlib
+    import threading
+
+    monkeypatch.setattr(auth._login_failures, "limit", 200)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 200)
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+
+    real_scrypt = hashlib.scrypt
+    lock = threading.Lock()
+    state = {"active": 0, "peak": 0}
+
+    def counted_scrypt(*a, **k):
+        with lock:
+            state["active"] += 1
+            if state["active"] > state["peak"]:
+                state["peak"] = state["active"]
+        try:
+            time.sleep(0.03)
+            return real_scrypt(*a, **k)
+        finally:
+            with lock:
+                state["active"] -= 1
+
+    monkeypatch.setattr(hashlib, "scrypt", counted_scrypt)
+
+    def attempt(i):
+        return TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": f"h2_bound_{i}", "password": "wrong-password-123"}
+        ).status_code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=14) as ex:
+        statuses = list(ex.map(attempt, range(14)))
+    assert statuses == [401] * 14
+    assert 1 <= state["peak"] <= auth.sec.MAX_CONCURRENT_HASHES, (
+        f"peak concurrent scrypt {state['peak']} exceeded bound {auth.sec.MAX_CONCURRENT_HASHES}"
+    )
+
+
+def test_concurrent_login_burst_respects_failure_limit_before_hashing(app, monkeypatch):
+    import concurrent.futures
+    import threading
+
+    monkeypatch.setattr(auth._login_failures, "limit", 5)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 50)
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+
+    real_verify = auth.sec.verify_password
+    real_burn = auth.sec.burn_password_check
+    lock = threading.Lock()
+    checks = {"n": 0}
+
+    def slow_verify(pw, ph):
+        with lock:
+            checks["n"] += 1
+        time.sleep(0.05)
+        return real_verify(pw, ph)
+
+    def slow_burn(pw, log_n):
+        with lock:
+            checks["n"] += 1
+        time.sleep(0.05)
+        return real_burn(pw, log_n)
+
+    monkeypatch.setattr(auth.sec, "verify_password", slow_verify)
+    monkeypatch.setattr(auth.sec, "burn_password_check", slow_burn)
+
+    def attempt(_):
+        return TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": "wrong-password-123"}
+        ).status_code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=50) as ex:
+        statuses = list(ex.map(attempt, range(50)))
+    assert statuses.count(401) == 5
+    assert all(s in (429, 503) for s in statuses if s != 401)
+    assert checks["n"] == 5, f"expected exactly 5 password checks before lockout, got {checks['n']}"
+    # Subsequent attempt after the 5 confirmed failures must return 429 lockout (not 503)
+    follow_up = TestClient(app, raise_server_exceptions=False).post(
+        "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+    )
+    assert follow_up.status_code == 429 and follow_up.json()["code"] == "TOO_MANY_ATTEMPTS"
+    assert auth._login_failures.inflight("testclient|t_viewer") == 0
+    assert auth._login_ip_failures.inflight("testclient") == 0
+
+def test_hash_capacity_error_returns_503_and_does_not_lock_out_user(app, monkeypatch):
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+
+    def busy(*a, **k):
+        raise auth.sec.HashCapacityError("busy")
+
+    monkeypatch.setattr(auth.sec, "verify_password", busy)
+    r = TestClient(app, raise_server_exceptions=False).post(
+        "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+    )
+    assert r.status_code == 503
+    assert r.json()["code"] == "AUTH_BUSY"
+    assert r.headers.get("retry-after") == "1"
+    assert auth._login_failures.count("testclient|t_viewer") == 0
+    assert auth._login_ip_failures.count("testclient") == 0
+    assert auth._login_failures.inflight("testclient|t_viewer") == 0
+    assert auth._login_ip_failures.inflight("testclient") == 0
+
+
+def test_concurrent_logins_during_password_rehash_all_succeed(app, client, monkeypatch):
+    import concurrent.futures
+    import threading
+
+    client.post("/api/users", json={"username": "t_la_rehash", "password": "Initial-pass-1234", "role": "viewer"})
+    with SessionLocal() as db:
+        auth.set_db_context(db, role="system")
+        u = db.scalar(select(m.UserRow).where(m.UserRow.username == "t_la_rehash"))
+        u.password_hash = auth.sec.hash_password("Initial-pass-1234", 10)
+        db.commit()
+
+    real_hash = auth.sec.hash_password
+    barrier = threading.Barrier(min(4, auth.sec.MAX_CONCURRENT_HASHES), timeout=5)
+
+    def sync_rehash(pw, log_n):
+        res = real_hash(pw, log_n)
+        try:
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return res
+
+    # Force needs_rehash once per initial check so all 4 threads race to upgrade the stored hash
+    seen = {"n": 0}
+    seen_lock = threading.Lock()
+    monkeypatch.setattr(auth.sec, "needs_rehash", lambda stored, log_n: True)
+    monkeypatch.setattr(auth.sec, "hash_password", sync_rehash)
+    monkeypatch.setattr(auth._login_failures, "limit", 50)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 50)
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+
+    def do_login(_):
+        with seen_lock:
+            seen["n"] += 1
+        return TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_la_rehash", "password": "Initial-pass-1234"}
+        ).status_code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        statuses = list(ex.map(do_login, range(4)))
+    assert statuses == [200] * 4, f"expected all 4 concurrent rehash logins to succeed, got {statuses}"
+
+
+def test_database_outage_during_login_does_not_lock_out_user_or_clear_real_failures(app, monkeypatch):
+    from sqlalchemy.exc import OperationalError, TimeoutError as SATimeoutError
+
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+    monkeypatch.setattr(auth._login_failures, "limit", 5)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 20)
+
+    real_set_ctx = auth.set_db_context
+
+    def db_down(*a, **k):
+        raise OperationalError("SELECT 1", {}, RuntimeError("connection refused"))
+
+    def pool_busy(*a, **k):
+        raise SATimeoutError("pool timeout")
+
+    # 1. Five correct login attempts during DB outage -> 503 DB_UNAVAILABLE, zero penalty
+    monkeypatch.setattr(auth, "set_db_context", db_down)
+    for _ in range(5):
+        r = TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+        )
+        assert r.status_code == 503 and r.json()["code"] == "DB_UNAVAILABLE"
+    assert auth._login_failures.count("testclient|t_viewer") == 0
+    assert auth._login_ip_failures.count("testclient") == 0
+    assert auth._login_failures.inflight("testclient|t_viewer") == 0
+    assert auth._login_ip_failures.inflight("testclient") == 0
+
+    # Pool timeout during login also releases slots without locking out
+    monkeypatch.setattr(auth, "set_db_context", pool_busy)
+    rp = TestClient(app, raise_server_exceptions=False).post(
+        "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+    )
+    assert rp.status_code == 503 and rp.json()["code"] == "DB_UNAVAILABLE"
+
+    # 2. Restore DB connectivity -> immediate legitimate login succeeds without waiting 15 minutes
+    monkeypatch.setattr(auth, "set_db_context", real_set_ctx)
+    ok = TestClient(app, raise_server_exceptions=False).post(
+        "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+    )
+    assert ok.status_code == 200
+
+    # 3. Real failure count is preserved across an outage (3 wrong -> 5 outage -> still 2 remaining)
+    for _ in range(3):
+        assert TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": "wrong-password-123"}
+        ).status_code == 401
+    assert auth._login_failures.count("testclient|t_viewer") == 3
+
+    monkeypatch.setattr(auth, "set_db_context", db_down)
+    for _ in range(5):
+        assert TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+        ).status_code == 503
+    assert auth._login_failures.count("testclient|t_viewer") == 3
+
+    monkeypatch.setattr(auth, "set_db_context", real_set_ctx)
+    for _ in range(2):
+        assert TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": "wrong-password-123"}
+        ).status_code == 401
+    locked = TestClient(app, raise_server_exceptions=False).post(
+        "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+    )
+    assert locked.status_code == 429 and locked.json()["code"] == "TOO_MANY_ATTEMPTS"
+
+
+def test_concurrent_outage_and_recovery_requests_leave_no_stuck_inflight_slots(app, monkeypatch):
+    import concurrent.futures
+    import threading
+    from sqlalchemy.exc import OperationalError
+
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+    monkeypatch.setattr(auth._login_failures, "limit", 5)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 20)
+
+    real_set_ctx = auth.set_db_context
+    lock = threading.Lock()
+    counter = {"n": 0}
+
+    def flaky_ctx(*a, **k):
+        with lock:
+            counter["n"] += 1
+            cur = counter["n"]
+        if cur % 2 == 1:
+            raise OperationalError("SELECT 1", {}, RuntimeError("transient outage"))
+        return real_set_ctx(*a, **k)
+
+    monkeypatch.setattr(auth, "set_db_context", flaky_ctx)
+
+    def attempt(_):
+        return TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+        ).status_code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        statuses = list(ex.map(attempt, range(10)))
+    assert all(s in (200, 503) for s in statuses), f"unexpected statuses during outage/recovery: {statuses}"
+    assert auth._login_failures.inflight("testclient|t_viewer") == 0
+    assert auth._login_ip_failures.inflight("testclient") == 0
+    assert auth._login_failures.count("testclient|t_viewer") == 0
+
+
+def test_concurrent_legitimate_logins_return_503_busy_not_429_false_lockout(app, client, monkeypatch):
+    import concurrent.futures
+    import threading
+
+    auth._login_failures.reset()
+    auth._login_ip_failures.reset()
+    monkeypatch.setattr(auth._login_failures, "limit", 5)
+    monkeypatch.setattr(auth._login_ip_failures, "limit", 20)
+
+    for i in range(30):
+        r = client.post("/api/users", json={"username": f"t_v24_u_{i:02d}", "password": TEST_PASSWORD, "role": "viewer"})
+        assert r.status_code == 201
+
+    real_verify = auth.sec.verify_password
+    gate = threading.Event()
+    entered = {"n": 0}
+    elock = threading.Lock()
+
+    def slow_verify(pw, ph):
+        with elock:
+            entered["n"] += 1
+            if entered["n"] >= 20:
+                gate.set()
+        gate.wait(timeout=2.0)
+        return real_verify(pw, ph)
+
+    monkeypatch.setattr(auth.sec, "verify_password", slow_verify)
+
+    def login_user(i):
+        return TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": f"t_v24_u_{i:02d}", "password": TEST_PASSWORD}
+        ).status_code
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=30) as ex:
+        statuses = list(ex.map(login_user, range(30)))
+    assert 429 not in statuses, f"legitimate concurrent users hit false 429 lockout: {statuses}"
+    assert statuses.count(200) >= 20
+    # Immediately retry any 503 AUTH_BUSY users -> all succeed cleanly with 200
+    monkeypatch.setattr(auth.sec, "verify_password", real_verify)
+    retry_codes = [login_user(i) for i, s in enumerate(statuses) if s == 503]
+    assert retry_codes == [200] * len(retry_codes)
+
+
+def _login_audit_rows(outcome):
+    with SessionLocal() as db:
+        auth.set_db_context(db, role="system")
+        return db.scalar(select(func.count()).select_from(m.AuditLogRow).where(m.AuditLogRow.action == "login", m.AuditLogRow.outcome == outcome))
+
+
+def test_startup_login_limits_follow_configuration():
+    # A fresh interpreter: the other tests replace the limiters the server builds when app.auth is imported.
+    code = "from app import auth as a; print(a._login_failures.limit, a._login_ip_failures.limit, a._login_failures.window, a._login_ip_failures.window)"
+    r = subprocess.run([sys.executable, "-c", code], cwd=Path(auth.__file__).parents[1], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "LOGIN_MAX_FAILURES": "3", "LOGIN_WINDOW_SECONDS": "60"})
+    assert r.returncode == 0, r.stderr
+    assert [float(x) for x in r.stdout.split()] == [3, 12, 60, 60]          # per-IP limit is 4x the per-user limit
+
+
+def test_per_ip_login_failure_limit_below_at_above_and_audit(app, client):
+    auth.configure_limiters(2, 900)  # per-user=2, per-IP=8
+    try:
+        fail_before, deny_before = _login_audit_rows("failure"), _login_audit_rows("denied")
+
+        # Below-limit (1..7) and at-limit (8): each uses a distinct user so per-user limit (2) is never hit
+        for i in range(7):
+            r = TestClient(app, raise_server_exceptions=False).post(
+                "/api/auth/login", json={"username": f"ip_below_{i}", "password": "wrong-password-123"}
+            )
+            assert r.status_code == 401
+        assert auth._login_ip_failures.count("testclient") == 7
+
+        # A successful login must not clear the IP counter, or one valid account would allow unlimited password spraying
+        assert login(app)[1].status_code == 200
+        assert auth._login_ip_failures.count("testclient") == 7
+
+        r8 = TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "ip_at_limit", "password": "wrong-password-123"}
+        )
+        assert r8.status_code == 401
+        assert auth._login_ip_failures.count("testclient") == 8
+
+        # Above-limit: brand-new username and valid user with correct password are both blocked with 429
+        r9 = TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "ip_over_limit_new", "password": "wrong-password-123"}
+        )
+        assert r9.status_code == 429 and r9.json()["code"] == "TOO_MANY_ATTEMPTS" and "retry-after" in r9.headers
+        r_valid = TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login", json={"username": "t_viewer", "password": TEST_PASSWORD}
+        )
+        assert r_valid.status_code == 429 and r_valid.json()["code"] == "TOO_MANY_ATTEMPTS"
+        assert auth._login_failures.inflight("testclient|t_viewer") == 0          # an IP refusal gives the user's slot back
+
+        assert _login_audit_rows("failure") - fail_before == 8
+        assert _login_audit_rows("denied") - deny_before == 2
+    finally:
+        auth.configure_limiters(config.settings.login_max_failures, config.settings.login_window_seconds)
+
+
+def test_per_ip_limit_concurrent_and_distributed_clients(app, monkeypatch):
+    import concurrent.futures
+    import threading
+    from dataclasses import replace
+
+    auth.configure_limiters(2, 900)  # per-user=2, per-IP=8
+    monkeypatch.setattr(config, "settings", replace(config.settings, trusted_proxy_hops=1))
+    real_burn = auth.sec.burn_password_check
+    lock = threading.Lock()
+    checks, refused, all_refused = {"n": 0}, {"n": 0}, threading.Event()
+
+    def slow_burn(pw, log_n):
+        with lock:
+            checks["n"] += 1
+        all_refused.wait(timeout=5)          # hold the 8 accepted guesses until the other 8 have been refused
+        return real_burn(pw, log_n)
+
+    monkeypatch.setattr(auth.sec, "burn_password_check", slow_burn)
+    try:
+        def attack(i):
+            status = TestClient(app, raise_server_exceptions=False).post(
+                "/api/auth/login",
+                json={"username": f"dist_spray_{i}", "password": "wrong-password-123"},
+                headers={"X-Forwarded-For": "198.51.100.10"},
+            ).status_code
+            if status != 401:
+                with lock:
+                    refused["n"] += 1
+                    if refused["n"] == 8:
+                        all_refused.set()
+            return status
+
+        deny_before = _login_audit_rows("denied")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            statuses = list(ex.map(attack, range(16)))
+        assert sorted(statuses) == [401] * 8 + [503] * 8
+        assert checks["n"] == 8
+        assert _login_audit_rows("denied") - deny_before == 8          # busy refusals are audited too
+
+        # Spoofed left-side X-Forwarded-For from the locked IP is still blocked with 429
+        spoofed = TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login",
+            json={"username": "t_viewer", "password": TEST_PASSWORD},
+            headers={"X-Forwarded-For": "10.0.0.99, 198.51.100.10"},
+        )
+        assert spoofed.status_code == 429 and spoofed.json()["code"] == "TOO_MANY_ATTEMPTS"
+
+        # Separate real client IP is unaffected and logs in cleanly
+        other_ip = TestClient(app, raise_server_exceptions=False).post(
+            "/api/auth/login",
+            json={"username": "t_viewer", "password": TEST_PASSWORD},
+            headers={"X-Forwarded-For": "198.51.100.20"},
+        )
+        assert other_ip.status_code == 200
+        assert auth._login_ip_failures.inflight("198.51.100.10") == 0
+        assert auth._login_ip_failures.inflight("198.51.100.20") == 0
+    finally:
+        auth.configure_limiters(config.settings.login_max_failures, config.settings.login_window_seconds)
+
+
+def test_production_config_cannot_disable_login_or_ip_rate_limit():
+    base = {
+        "APP_ENV": "production",
+        "DATABASE_URL": "postgresql+psycopg://svc:Zk7!pQ2vL9xTn4Rw@db:5432/logistics",
+        "JWT_SECRET": "k3J9-vB2mQx7LpZ4tR8nW1yH6cF0dS5aG-uE",
+        "CORS_ORIGINS": "https://logistics.example.org",
+    }
+    for bad_max in ("0", "-1", "101", "off", "none"):
+        with pytest.raises(config.ConfigError, match="LOGIN_MAX_FAILURES"):
+            config.load({**base, "LOGIN_MAX_FAILURES": bad_max})
+    for bad_win in ("0", "-5", "9", "86401"):
+        with pytest.raises(config.ConfigError, match="LOGIN_WINDOW_SECONDS"):
+            config.load({**base, "LOGIN_WINDOW_SECONDS": bad_win})
+
+    # Even if a limiter object is constructed with limit=0, it fails closed rather than disabling protection
+    closed = sec.SlidingWindowLimiter(0, 60)
+    assert closed.acquire("198.51.100.5")[0] == "locked"
+
+
+def test_cli_warns_when_allow_db_sslmode_require_enabled_in_production(monkeypatch, capsys):
+    from dataclasses import replace
+    from app import cli
+
+    monkeypatch.setattr(config, "settings", replace(config.settings, app_env="production", allow_db_sslmode_require=True))
+    assert cli.main(["check-config"]) == 0
+    err = capsys.readouterr().err
+    assert "WARNING: ALLOW_DB_SSLMODE_REQUIRE=1" in err

@@ -107,6 +107,7 @@ jobs:
           cache: "pip"
           cache-dependency-path: |
             backend/requirements.txt
+            backend/requirements-dev.txt
             ml/requirements-ml.txt
       - name: Install Python Dependencies
         run: |
