@@ -100,15 +100,17 @@ def database_password(url: str) -> str | None:
 
 
 def _validate_db_userinfo(url: str, key: str, problems: list[str]) -> None:
-    """Reject unencoded '@' or invalid percent-escapes in DB credentials without ever echoing the URL or password."""
+    """Reject unencoded '@', '/', '?', '#' or invalid percent-escapes in DB credentials without ever echoing the URL or password."""
     if "://" not in url:
         return
     rest = url.split("://", 1)[1]
     authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
-    if authority.count("@") > 1:
+    if rest.count("@") > 1:
         problems.append(f"{key} contains an unencoded '@' in credentials; percent-encode '@' as '%40'")
         return
     if "@" not in authority:
+        if "@" in rest:
+            problems.append(f"{key} contains an unencoded '/', '?' or '#' in credentials; percent-encode them as '%2F', '%3F' and '%23'")
         return
     userinfo = authority.split("@", 1)[0]
     if ":" not in userinfo:

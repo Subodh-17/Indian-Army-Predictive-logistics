@@ -11,9 +11,11 @@
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +27,7 @@ from . import config
 log = logging.getLogger("logistics.migrate")
 ADVISORY_LOCK_KEY = 7_262_026_251          # arbitrary constant: "this application's schema lock"
 _FILE_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
+DEADLOCK_ATTEMPTS = 5
 SCENARIO_TABLES = ("supplies", "locations", "depots", "vehicles", "routes", "terrain", "weather", "consumption", "inventory")
 SAFE_RESET_NAME = re.compile(r"(^|[_-])(dev|test|ci|scratch)([_-]|$)", re.I)
 
@@ -69,6 +72,30 @@ def _table_exists(conn: psycopg.Connection, name: str) -> bool:
     return bool(conn.execute("select to_regclass(%s) is not null", (f"public.{name}",)).fetchone()[0])
 
 
+def _retry_deadlock(fn):
+    """Autovacuum can deadlock with DDL on a freshly loaded table. PostgreSQL rolls the transaction back, so running it again is safe."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        for attempt in range(1, DEADLOCK_ATTEMPTS + 1):
+            try:
+                return fn(*args, **kwargs)
+            except psycopg.errors.DeadlockDetected:
+                if attempt == DEADLOCK_ATTEMPTS:
+                    raise
+                log.warning("deadlock in %s (attempt %d of %d): retrying", fn.__name__, attempt, DEADLOCK_ATTEMPTS)
+                time.sleep(1)
+    return run
+
+
+@_retry_deadlock
+def _apply(conn: psycopg.Connection, f: MigrationFile) -> None:
+    with conn.transaction():          # all-or-nothing per migration with bounded lock/statement wait
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        conn.execute("SET LOCAL statement_timeout = '120s'")
+        conn.execute(f.sql)
+        conn.execute("insert into schema_migrations (version, name, checksum) values (%s, %s, %s)", (f.version, f.name, f.checksum))
+
+
 def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
     """Apply all pending migrations. Returns the versions applied by this call (empty when already up to date)."""
     url = url or migration_url()
@@ -93,11 +120,7 @@ def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
                         raise MigrationError(f"migration {f.version}_{f.name} was modified after it was applied (checksum mismatch); "
                                              "add a new migration instead of editing an applied one")
                     continue
-                with conn.transaction():          # all-or-nothing per migration with bounded lock/statement wait
-                    conn.execute("SET LOCAL lock_timeout = '5s'")
-                    conn.execute("SET LOCAL statement_timeout = '120s'")
-                    conn.execute(f.sql)
-                    conn.execute("insert into schema_migrations (version, name, checksum) values (%s, %s, %s)", (f.version, f.name, f.checksum))
+                _apply(conn, f)
                 applied_now.append(f.version)
                 log.info("applied migration %s_%s", f.version, f.name)
         finally:
@@ -240,6 +263,7 @@ def _ensure_role_policy(conn: psycopg.Connection, table: str, policy_prefix: str
     conn.execute(psycopg.sql.SQL(f"CREATE POLICY {{}} ON {{}} FOR {cmd} TO {{}} {clause}").format(pname, tbl, role_ident))
 
 
+@_retry_deadlock
 def grant_app_privileges(role: str, url: str | None = None) -> None:
     """Give an existing LOGIN role narrowly scoped per-table DML, view SELECT, writable sequences, and matching RLS policies.
     No DDL, no TRUNCATE, no write access to schema_migrations or seeded reference tables, no UPDATE/DELETE on audit_log. Run as owner; idempotent."""

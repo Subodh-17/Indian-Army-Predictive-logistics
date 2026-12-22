@@ -1,4 +1,6 @@
 """Configuration profiles: production must fail clearly on missing/weak secrets; development stays convenient but never ships a fixed secret."""
+import re
+
 import pytest
 
 from app import config
@@ -135,6 +137,11 @@ def test_production_rejects_unparseable_database_uri_without_echoing_credentials
     ("TrailingPct-999%", "invalid percent-escape"),
     ("pa@ssW0rd-99999", "unencoded '@'"),
     ("space pass-9999", "whitespace or control"),
+    ("longFirstPart1@Second/Tail99", "unencoded '@'"),
+    ("longFirstPart1@Second?Tail99", "unencoded '@'"),
+    ("sla/shW0rd-99999", "unencoded '/', '?' or '#'"),
+    ("ha#shW0rd-999999", "unencoded '/', '?' or '#'"),
+    ("qu?estW0rd-99999", "unencoded '/', '?' or '#'"),
 ])
 def test_database_url_rejects_unencoded_special_chars_without_echoing_password(bad_pw, expected):
     bad_url = f"postgresql+psycopg://plsd_app:{bad_pw}@db.example.org:5432/postgres?sslmode=require"
@@ -145,6 +152,8 @@ def test_database_url_rejects_unencoded_special_chars_without_echoing_password(b
         assert expected in msg
         assert bad_pw not in msg
         assert bad_url not in msg
+        with pytest.raises(config.ConfigError, match=re.escape(expected)):
+            config.load({key: bad_url})                       # development mode too
 
 
 def test_database_url_accepts_properly_percent_encoded_password():

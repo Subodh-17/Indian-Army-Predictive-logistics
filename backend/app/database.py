@@ -14,6 +14,7 @@ from . import config
 
 CONNECT_TIMEOUT_SECONDS = 5              # per address: psycopg tries every address the host name resolves to
 engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5,
+                       hide_parameters=True,      # error text is logged and printed, and parameters include password hashes
                        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"})
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
