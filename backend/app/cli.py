@@ -84,9 +84,14 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-if __name__ == "__main__":
+def run() -> int:
+    from .observability import scrub
     try:
-        raise SystemExit(main())
+        return main()
     except Exception as e:  # noqa: BLE001 - print a clean message instead of a traceback for operational errors
-        print(f"error: {e}", file=sys.stderr)
-        raise SystemExit(1) from None
+        print(f"error: {scrub(str(e))}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

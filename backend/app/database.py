@@ -12,19 +12,24 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from . import config
 
+CONNECT_TIMEOUT_SECONDS = 5              # per address: psycopg tries every address the host name resolves to
 engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5,
-                       connect_args={"options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"})
+                       connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"})
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 AUTH_RETRY_INTERVAL_SECONDS = 180.0      # longer than Supavisor's two-minute block, which every further attempt extends
+LOGIN_WAIT_SECONDS = 10.0                # longest wait for another caller's login
 _AUTH_SQLSTATES = frozenset({"28P01", "28000"})
 # psycopg leaves sqlstate empty when the connection itself is refused, so the server's message is the only evidence
 _AUTH_ERROR = re.compile(
     r'password authentication failed|is not permitted to log in|FATAL:\s+role "[^"]*" does not exist|no pg_hba\.conf entry'
     r"|tenant or user not found|tenant/user \S+ not found|ecircuitbreaker|circuit breaker|too many authentication failures"
-    r"|new connections are temporarily blocked", re.I)
-_login_lock = threading.Lock()
-_blocked_until = 0.0                     # time.monotonic(); 0 = the last login was not refused
+    r"|new connections are temporarily blocked"
+    # Supavisor codes; other EAUTHQUERY errors are short database or network problems and must not start the back-off
+    r"|\(EAUTHQUERY\) (?:user not found|unsupported or invalid secret)|\((?:EINVALIDUSERINFO|ENOIDENTIFIER|EADDRNOTALLOWED|ESSLREQUIRED)\)", re.I)
+_STALE_POOLER_SECRET = "recently changed. Retry the connection"      # Supavisor's hint: it checked the login against an old cached password
+_login_lock = threading.Lock()           # held during a login, so a burst of requests cannot send several bad ones
+_blocked_until = 0.0                     # time.monotonic(); 0 = no login was refused since the last success
 
 
 def is_auth_or_breaker_error(exc: BaseException) -> bool:
@@ -46,21 +51,30 @@ def is_auth_or_breaker_error(exc: BaseException) -> bool:
 
 @event.listens_for(engine, "do_connect")
 def guarded_connect(dialect, conn_rec, cargs, cparams):
-    """After a refused login, fail new connections locally until the back-off ends; then let one caller test the login again."""
+    """Log in one caller at a time; after a refused login, fail new connections locally until the back-off ends."""
     global _blocked_until
-    with _login_lock:
-        now = time.monotonic()
-        if now < _blocked_until:
-            raise psycopg.OperationalError(f"database login was refused; new connections are temporarily blocked for {_blocked_until - now:.0f}s")
-        if _blocked_until:
-            _blocked_until = now + AUTH_RETRY_INTERVAL_SECONDS
+    # after a refusal only one caller tests the login and the rest fail at once: waiting here would fill the pool and stall its queue
+    if not _login_lock.acquire(timeout=0 if _blocked_until else LOGIN_WAIT_SECONDS):
+        raise psycopg.OperationalError("still waiting for another database login")
     try:
-        conn = dialect.connect(*cargs, **cparams)
-    except Exception as e:
-        _blocked_until = time.monotonic() + AUTH_RETRY_INTERVAL_SECONDS if is_auth_or_breaker_error(e) else 0.0
-        raise
-    _blocked_until = 0.0
-    return conn
+        remaining = _blocked_until - time.monotonic()
+        if remaining > 0:
+            raise psycopg.OperationalError(f"database login was refused; new connections are temporarily blocked for {remaining:.0f}s")
+        try:
+            try:
+                conn = dialect.connect(*cargs, **cparams)
+            except psycopg.OperationalError as e:
+                if _STALE_POOLER_SECRET not in str(e):
+                    raise
+                conn = dialect.connect(*cargs, **cparams)
+        except Exception as e:
+            if is_auth_or_breaker_error(e):
+                _blocked_until = time.monotonic() + AUTH_RETRY_INTERVAL_SECONDS
+            raise
+        _blocked_until = 0.0
+        return conn
+    finally:
+        _login_lock.release()
 
 
 VALID_DB_ROLES = frozenset({"evaluator", "auth_lookup", "token_verify", "viewer", "operator", "admin", "system"})

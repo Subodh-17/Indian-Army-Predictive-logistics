@@ -17,7 +17,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -282,10 +282,21 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         metrics.inc("login_failures")
         audit(name, "login", "failure", ip=ip)
         raise HTTPException(401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."})   # same answer for unknown user / bad password / inactive
+    verified_hash, verified_version = user.password_hash, user.token_version
     set_db_context(db, role=user.role, actor_id=user.id)
     _login_failures.reset(key)
-    if sec.needs_rehash(user.password_hash, config.settings.password_scrypt_log_n):
-        user.password_hash = sec.hash_password(body.password, config.settings.password_scrypt_log_n)
+    if sec.needs_rehash(verified_hash, config.settings.password_scrypt_log_n):
+        rehashed = sec.hash_password(body.password, config.settings.password_scrypt_log_n)
+        db.execute(
+            update(m.UserRow)
+            .where(
+                m.UserRow.id == user.id,
+                m.UserRow.password_hash == verified_hash,
+                m.UserRow.token_version == verified_version,
+                m.UserRow.is_active.is_(True),
+            )
+            .values(password_hash=rehashed)
+        )
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
     metrics.inc("logins")
@@ -324,18 +335,35 @@ def logout(request: Request, response: Response, p: Principal = Depends(authenti
 def change_password(body: ChangePasswordIn, request: Request, response: Response, p: Principal = Depends(authenticated), db: Session = Depends(get_db)):
     user = db.get(m.UserRow, p.id)
     ip = get_client_ip(request)
-    if not sec.verify_password(body.current_password, user.password_hash):
+    verified_hash, verified_version = user.password_hash, user.token_version
+    if not sec.verify_password(body.current_password, verified_hash):
         audit(p.username, "change_password", "failure", ip=ip, db=db)
         raise HTTPException(403, detail={"code": "INVALID_CREDENTIALS", "detail": "Current password is incorrect."})
     _policy(body.new_password, user.username)
-    user.password_hash = sec.hash_password(body.new_password, config.settings.password_scrypt_log_n)
-    user.token_version = m.UserRow.token_version + 1
-    user.updated_at = datetime.now(timezone.utc)
+    new_hash = sec.hash_password(body.new_password, config.settings.password_scrypt_log_n)
+    locked = db.scalar(
+        select(m.UserRow)
+        .where(m.UserRow.id == p.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        locked is None
+        or not locked.is_active
+        or locked.password_hash != verified_hash
+        or locked.token_version != verified_version
+    ):
+        db.rollback()
+        audit(p.username, "change_password", "denied", ip=ip, detail={"reason": "concurrent_change"})
+        raise HTTPException(409, detail={"code": "PASSWORD_CONFLICT", "detail": "Your account changed while updating your password. Sign in again and retry."})
+    locked.password_hash = new_hash
+    locked.token_version = m.UserRow.token_version + 1
+    locked.updated_at = datetime.now(timezone.utc)
     db.flush()
-    db.refresh(user)          # before the commit: a later revocation must not end up in the token issued below
+    db.refresh(locked)          # before the commit: a later revocation must not end up in the token issued below (S-01)
     db.commit()
     audit(p.username, "change_password", "success", ip=ip, db=db)
-    return _set_session(response, user)          # the current browser keeps a valid session; every other session is revoked
+    return _set_session(response, locked)          # the current browser keeps a valid session; every other session is revoked
 
 
 @users_router.get("/users")

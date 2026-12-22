@@ -115,8 +115,10 @@ def test_is_auth_or_breaker_error_traverses_both_orig_and_cause():
 class RefusingServer:
     """Speaks only the PostgreSQL start-up handshake and refuses every login, so the tests see the errors psycopg really raises."""
 
-    def __init__(self, sqlstate, message):
-        body = f"SFATAL\0VFATAL\0C{sqlstate}\0M{message}\0\0".encode()
+    accept_after = None                      # accept logins once this many were refused
+
+    def __init__(self, sqlstate, message, hint=""):
+        body = f"SFATAL\0VFATAL\0C{sqlstate}\0M{message}\0".encode() + (f"H{hint}\0".encode() if hint else b"") + b"\0"
         self.reply = b"E" + struct.pack("!I", len(body) + 4) + body
         self.logins = 0
         self.sock = socket.create_server(("127.0.0.1", 0))
@@ -132,15 +134,19 @@ class RefusingServer:
             with conn:
                 conn.recv(4096)
                 self.logins += 1
-                conn.sendall(self.reply)
+                if self.accept_after is not None and self.logins > self.accept_after:
+                    conn.sendall(b"R" + struct.pack("!II", 8, 0) + b"Z" + struct.pack("!I", 5) + b"I")      # AuthenticationOk, ReadyForQuery
+                    conn.recv(4096)                                                                         # until the client disconnects
+                else:
+                    conn.sendall(self.reply)
 
 
 @pytest.fixture()
 def refusing(monkeypatch):
     servers = []
 
-    def start(sqlstate="28P01", message='password authentication failed for user "plsd_app"'):
-        srv = RefusingServer(sqlstate, message)
+    def start(sqlstate="28P01", message='password authentication failed for user "plsd_app"', hint=""):
+        srv = RefusingServer(sqlstate, message, hint)
         servers.append(srv)
         srv.engine = create_engine(srv.url)
         event.listen(srv.engine, "do_connect", database.guarded_connect)
@@ -162,6 +168,13 @@ def refusing(monkeypatch):
     ("28000", 'no pg_hba.conf entry for host "10.0.0.1", user "plsd_app", database "postgres", no encryption'),
     ("XX000", "Tenant or user not found"),
     ("XX000", "(ENOTFOUND) tenant/user plsd_app.ref not found"),
+    ("XX000", "(EAUTHQUERY) user not found in the database"),
+    ("XX000", "(EAUTHQUERY) unsupported or invalid secret format"),
+    ("XX000", '(EINVALIDUSERINFO) Authentication error, reason: "Invalid format for user or db_name"'),
+    ("XX000", "(ENOIDENTIFIER) no tenant identifier provided (external_id or sni_hostname required)"),
+    ("XX000", "(EADDRNOTALLOWED) address not in tenant allow_list: {10, 0, 0, 1}"),
+    ("XX000", "(ESSLREQUIRED) SSL connection is required for user: plsd_app"),
+    ("XX000", "(ECIRCUITBREAKER) too many authentication failures, new connections are temporarily blocked"),
     ("XX000", "Circuit breaker open: too many failed attempts to connect to the database, new connections are temporarily blocked"),
 ])
 def test_refused_logins_from_the_real_driver_stop_the_tight_retry(refusing, sqlstate, message):
@@ -178,6 +191,9 @@ def test_refused_logins_from_the_real_driver_stop_the_tight_retry(refusing, sqls
     ("57P03", "the database system is starting up"),
     ("53300", "sorry, too many clients already"),
     ("3D000", 'database "x_test" does not exist'),
+    ("XX000", "(EMAXCONNSESSION) max clients reached in session mode - max clients are limited to pool_size: 15"),
+    ("08006", "(EAUTHTIMEOUT) timeout while waiting for message"),
+    ("XX000", "(EAUTHQUERY) auth_query secret check timed out"),
 ])
 def test_other_connection_errors_do_not_block_later_attempts(refusing, sqlstate, message):
     srv = refusing(sqlstate, message)
@@ -212,7 +228,66 @@ def test_one_login_attempt_until_the_backoff_ends(refusing, monkeypatch):
         assert srv.logins == 2
 
 
+def _connect_all(connect, n):
+    """Call connect() from n threads at the same moment; returns the errors."""
+    barrier, errors = threading.Barrier(n), []
+
+    def one():
+        barrier.wait()
+        try:
+            connect()
+        except database.psycopg.Error as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=one) for _ in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(20)
+    return errors
+
+
+def test_a_burst_of_requests_sends_one_login(refusing):
+    srv = refusing()
+    dsn = srv.url.replace("+psycopg", "")
+    assert len(_connect_all(lambda: database.guarded_connect(srv.engine.dialect, None, (dsn,), {}), 20)) == 20
+    assert srv.logins == 1
+
+
+def test_a_healthy_burst_connects_every_caller(monkeypatch):
+    monkeypatch.setattr(database, "_blocked_until", 0.0)
+    dialect = SimpleNamespace(connect=lambda: "connection")
+    assert _connect_all(lambda: database.guarded_connect(dialect, None, (), {}), 20) == []
+
+
+def test_the_application_engine_uses_the_guard_and_a_connect_timeout(monkeypatch):
+    seen = []
+
+    def refuse(*args, **kwargs):
+        seen.append(kwargs)
+        raise database.psycopg.OperationalError('password authentication failed for user "x"')
+
+    monkeypatch.setattr(database, "_blocked_until", 0.0)
+    monkeypatch.setattr(database.engine.dialect, "connect", refuse)
+    for expected in ("password authentication failed", "temporarily blocked"):
+        with pytest.raises(database.psycopg.OperationalError, match=expected):
+            database.engine.pool.recreate().connect()
+    assert len(seen) == 1 and seen[0]["connect_timeout"] == database.CONNECT_TIMEOUT_SECONDS
+
+
+def test_waiting_for_another_login_is_bounded_and_is_not_an_auth_failure(monkeypatch):
+    monkeypatch.setattr(database, "LOGIN_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(database, "_blocked_until", 0.0)
+    dialect = SimpleNamespace(connect=lambda: "connection")
+    with database._login_lock:                                                    # another caller's login hangs
+        with pytest.raises(database.psycopg.OperationalError, match="still waiting") as ei:
+            database.guarded_connect(dialect, None, (), {})
+    assert not database.is_auth_or_breaker_error(ei.value) and database._blocked_until == 0.0
+    assert database.guarded_connect(dialect, None, (), {}) == "connection"
+
+
 def test_only_one_caller_tests_the_login_when_the_backoff_ends(monkeypatch):
+    """The others fail at once: waiting would fill the connection pool, whose queue then stalls further requests for 30 seconds."""
     monkeypatch.setattr(database, "_blocked_until", time.monotonic() - 1)
     calls = []
 
@@ -220,10 +295,29 @@ def test_only_one_caller_tests_the_login_when_the_backoff_ends(monkeypatch):
         def connect(self):
             calls.append(1)
             if len(calls) == 1:                                                   # a second request arrives while the first login is in progress
-                with pytest.raises(database.psycopg.OperationalError, match="temporarily blocked"):
+                started = time.monotonic()
+                with pytest.raises(database.psycopg.OperationalError, match="still waiting"):
                     database.guarded_connect(self, None, (), {})
+                assert time.monotonic() - started < 1
             return "connection"
 
     assert database.guarded_connect(Dialect(), None, (), {}) == "connection"
-    assert calls == [1]
-    assert database.guarded_connect(Dialect(), None, (), {}) == "connection"       # success lifts the block
+    assert calls == [1] and database._blocked_until == 0.0                         # success ends the single-caller mode
+
+
+STALE_POOLER = "The password for this user was recently changed. Retry the connection."       # Supavisor's hint when its cached secret was old
+
+
+def test_a_login_refused_because_the_pooler_was_stale_is_retried_at_once(refusing):
+    srv = refusing(hint=STALE_POOLER)
+    srv.accept_after = 1
+    database.guarded_connect(srv.engine.dialect, None, (srv.url.replace("+psycopg", ""),), {}).close()
+    assert srv.logins == 2 and database._blocked_until == 0.0
+
+
+def test_a_stale_pooler_refusal_is_retried_only_once(refusing):
+    srv = refusing(hint=STALE_POOLER)
+    for _ in range(3):
+        with pytest.raises(OperationalError):
+            srv.engine.connect()
+    assert srv.logins == 2 and database._blocked_until > time.monotonic()
