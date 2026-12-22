@@ -331,8 +331,9 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
     user.password_hash = sec.hash_password(body.new_password, config.settings.password_scrypt_log_n)
     user.token_version = m.UserRow.token_version + 1
     user.updated_at = datetime.now(timezone.utc)
+    db.flush()
+    db.refresh(user)          # before the commit: a later revocation must not end up in the token issued below
     db.commit()
-    db.refresh(user)
     audit(p.username, "change_password", "success", ip=ip, db=db)
     return _set_session(response, user)          # the current browser keeps a valid session; every other session is revoked
 

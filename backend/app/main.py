@@ -48,11 +48,11 @@ async def lifespan(app: FastAPI):
     try:
         log.info("bootstrap: %s", bootstrap.initialise())
     except Exception as e:  # noqa: BLE001  - keep the API up so /api/health can report the problem
-        next_wait = bootstrap.AUTH_RETRY_INTERVAL_SECONDS if bootstrap._is_auth_or_breaker_error(e) else bootstrap.RETRY_INTERVAL_SECONDS
+        next_wait = bootstrap.AUTH_RETRY_INTERVAL_SECONDS if bootstrap.is_auth_or_breaker_error(e) else bootstrap.RETRY_INTERVAL_SECONDS
         log.error("bootstrap failed: %s - retrying in the background (initial backoff %ss)", scrub(str(e)), next_wait)
         with bootstrap._state_lock:
             bootstrap._state["last_error"] = type(e).__name__
-        bootstrap.start_background_retry()
+        bootstrap.start_background_retry(initial_delay=next_wait)
     yield
 
 

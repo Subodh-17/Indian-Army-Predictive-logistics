@@ -9,7 +9,7 @@ import time
 from sqlalchemy import func, select, text
 
 from . import auth, config, migrate, models as m, repository as repo
-from .database import engine, system_session
+from .database import AUTH_RETRY_INTERVAL_SECONDS, engine, is_auth_or_breaker_error, system_session
 from .observability import metrics, scrub
 
 log = logging.getLogger("logistics.bootstrap")
@@ -17,35 +17,6 @@ _lock = threading.Lock()          # one bootstrap at a time (start-up attempt vs
 _state_lock = threading.Lock()    # protects _state reads/writes across threads
 _state = {"ready": False, "attempts": 0, "retrying": False, "last_success_at": None, "last_error": None}
 RETRY_INTERVAL_SECONDS = 5.0
-AUTH_RETRY_INTERVAL_SECONDS = 180.0
-_AUTH_SQLSTATES = frozenset({"28P01", "28000"})
-_AUTH_ERROR_MARKERS = (
-    "password authentication failed",
-    "ecircuitbreaker",
-    "circuit breaker",
-    "too many authentication failures",
-)
-
-
-def _is_auth_or_breaker_error(exc: BaseException) -> bool:
-    """Detect PostgreSQL auth/pooler circuit-breaker failures so retries do not keep tripping pooler lockouts."""
-    seen: set[int] = set()
-    stack: list[BaseException] = [exc]
-    while stack:
-        cur = stack.pop()
-        if id(cur) in seen:
-            continue
-        seen.add(id(cur))
-        sqlstate = getattr(cur, "sqlstate", None)
-        if sqlstate in _AUTH_SQLSTATES:
-            return True
-        msg = str(cur).lower()
-        if any(marker in msg for marker in _AUTH_ERROR_MARKERS):
-            return True
-        for nxt in (getattr(cur, "orig", None), cur.__cause__, cur.__context__):
-            if isinstance(nxt, BaseException) and id(nxt) not in seen:
-                stack.append(nxt)
-    return False
 
 
 def is_ready() -> bool:
@@ -66,7 +37,7 @@ def _wait_for_db() -> None:
                 c.execute(text("select 1"))
             return
         except Exception as e:  # noqa: BLE001
-            if _is_auth_or_breaker_error(e):
+            if is_auth_or_breaker_error(e):
                 raise RuntimeError(f"PostgreSQL authentication/pooler failure (stopping tight retry): {type(e).__name__}") from e
             if time.time() > deadline:
                 raise RuntimeError(f"PostgreSQL not reachable after {config.DB_WAIT_SECONDS}s: {scrub(str(e))}") from e
@@ -125,7 +96,7 @@ def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: in
         except Exception as e:  # noqa: BLE001
             with _state_lock:
                 _state["last_error"] = type(e).__name__
-            auth_err = _is_auth_or_breaker_error(e)
+            auth_err = is_auth_or_breaker_error(e)
             log.warning("bootstrap retry %d failed: %s", tries, scrub(str(e)))
             if max_attempts is not None and tries >= max_attempts:
                 raise RuntimeError(f"bootstrap did not succeed after {tries} retries") from e
@@ -137,7 +108,7 @@ def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: in
                 current_interval = min(max_interval, current_interval * 2)
 
 
-def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bool = True) -> None:
+def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bool = True, initial_delay: float = 0.0) -> None:
     """Self-heal after a failed start-up (e.g. the DB was unreachable): retry in a daemon thread so the API needs no restart."""
     with _state_lock:
         if _state["retrying"] or _state["ready"]:
@@ -146,6 +117,7 @@ def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bo
 
     def run() -> None:
         try:
+            time.sleep(initial_delay)
             retry_until_ready(interval, backoff=backoff)
         finally:
             with _state_lock:
