@@ -625,6 +625,100 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                 c.execute(f"DROP ROLE IF EXISTS {owner}")
 
 
+def test_refusal_audit_rows_persist_under_plsd_app_rls(hardened_scratch, monkeypatch):
+    """M-C: verify refusal audit rows persist under restricted plsd_app (NOBYPASSRLS, schema 0006) and fail under evaluator."""
+    import concurrent.futures
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app import auth as auth_mod, database as db_mod, main as main_mod
+
+    role = "plsd_mc_" + uuid.uuid4().hex[:8]
+    pw = "Pw-" + uuid.uuid4().hex
+    with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+        c.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{pw}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+    migrate.grant_app_privileges(role, hardened_scratch)
+    app_url = re.sub(r"//[^@]+@", f"//{role}:{pw}@", hardened_scratch)
+
+    eng = create_engine(app_url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_timeout=10)
+    LocalSess = sessionmaker(bind=eng, expire_on_commit=False)
+    monkeypatch.setattr(db_mod, "SessionLocal", LocalSess)
+    monkeypatch.setattr(auth_mod, "SessionLocal", LocalSess)
+    monkeypatch.setattr(config, "settings", config.load({
+        "APP_ENV": "test",
+        "DATABASE_URL": app_url,
+        "JWT_SECRET": secrets.token_urlsafe(48),
+        "PASSWORD_SCRYPT_LOG_N": "10",
+        "AUTO_MIGRATE": "0",
+        "AUTO_SEED_SCENARIO": "0",
+    }))
+    auth_mod.configure_limiters(200, 900)
+
+    def _get_db():
+        s = LocalSess()
+        db_mod.set_db_context(s, role="evaluator")
+        try:
+            yield s
+        finally:
+            s.close()
+
+    def _owner_counts():
+        with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as oc:
+            rows = oc.execute(
+                "SELECT action, outcome, count(*) FROM public.audit_log GROUP BY action, outcome"
+            ).fetchall()
+        return {(a, o): cnt for a, o, cnt in rows}
+
+    main_mod.app.dependency_overrides[db_mod.get_db] = _get_db
+    try:
+        with db_mod.system_session(LocalSess) as db:
+            auth_mod.create_user(db, "mc_viewer", "Mc-Viewer-Pass-2026!", "viewer")
+
+        # Negative check: inserting into audit_log as evaluator MUST be denied by migration 0006 RLS
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with psycopg.connect(migrate.dsn_of(app_url), autocommit=False) as ec:
+                ec.execute("SELECT pg_catalog.set_config('app.actor_role', 'evaluator', true)")
+                ec.execute("INSERT INTO public.audit_log (action, outcome) VALUES ('evaluator_probe', 'denied')")
+
+        before = _owner_counts()
+        # 14 concurrent failed logins
+        def bad_login(i):
+            return TestClient(main_mod.app, raise_server_exceptions=False).post(
+                "/api/auth/login", json={"username": f"mc_nobody_{i}", "password": "wrong-password-123"}
+            ).status_code
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=14) as ex:
+            assert list(ex.map(bad_login, range(14))) == [401] * 14
+
+        # 30 forbidden + 20 missing CSRF from signed-in viewer
+        vc = TestClient(main_mod.app, raise_server_exceptions=False)
+        lr = vc.post("/api/auth/login", json={"username": "mc_viewer", "password": "Mc-Viewer-Pass-2026!"})
+        assert lr.status_code == 200
+        cookie_val = vc.cookies.get(auth_mod.COOKIE_NAME)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=15) as ex:
+            assert list(ex.map(lambda _: TestClient(main_mod.app, raise_server_exceptions=False, cookies={auth_mod.COOKIE_NAME: cookie_val}).get("/api/users").status_code, range(30))) == [403] * 30
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+            assert list(ex.map(lambda _: TestClient(main_mod.app, raise_server_exceptions=False, cookies={auth_mod.COOKIE_NAME: cookie_val}).post("/api/simulation/run", json={}).status_code, range(20))) == [403] * 20
+
+        # 1 rate-limited login
+        auth_mod.configure_limiters(1, 900)
+        assert TestClient(main_mod.app).post("/api/auth/login", json={"username": "mc_rl", "password": "bad"}).status_code == 401
+        assert TestClient(main_mod.app).post("/api/auth/login", json={"username": "mc_rl", "password": "bad"}).status_code == 429
+
+        after = _owner_counts()
+        assert after.get(("login", "failure"), 0) - before.get(("login", "failure"), 0) == 15
+        assert after.get(("login", "denied"), 0) - before.get(("login", "denied"), 0) == 1
+        assert after.get(("forbidden", "denied"), 0) - before.get(("forbidden", "denied"), 0) == 30
+        assert after.get(("csrf_rejected", "denied"), 0) - before.get(("csrf_rejected", "denied"), 0) == 20
+    finally:
+        auth_mod.configure_limiters(config.settings.login_max_failures, config.settings.login_window_seconds)
+        main_mod.app.dependency_overrides.pop(db_mod.get_db, None)
+        eng.dispose()
+        with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{config.database_name(hardened_scratch)}" WITH (FORCE)')
+            c.execute(f"DROP ROLE IF EXISTS {role}")
+
+
 def test_upgrade_from_0005_and_documented_rollback_in_scratch_db(db_available, tmp_path):
     """Verify CI-only 0005 -> 0006 upgrade and 0006 -> 0005 test rollback in a disposable scratch DB.
 

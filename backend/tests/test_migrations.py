@@ -2,9 +2,12 @@
 Runs in a throw-away database created (and dropped) by the test itself; the application's own test database is never touched."""
 import re
 import shutil
+import threading
+import time
 import uuid
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -76,6 +79,82 @@ def test_failed_migration_rolls_back_completely(scratch, tmp_path):
     assert migrate.migrate(scratch, d) == ["0099"]                                         # and it can be retried once fixed
 
 
+def test_migration_is_retried_after_a_deadlock(scratch, tmp_path, caplog):
+    """Autovacuum can deadlock with a migration on a freshly loaded table; a second session stands in for it here."""
+    (tmp_path / "0001_tables.sql").write_text("CREATE TABLE a (id int);\nCREATE TABLE b (id int);\n")
+    migrate.migrate(scratch, tmp_path)
+    (tmp_path / "0002_locks.sql").write_text("LOCK TABLE a;\nSELECT pg_sleep(1);\nLOCK TABLE b;\nCREATE TABLE done (id int);\n")
+    errors = []
+    with psycopg.connect(migrate.dsn_of(scratch)) as other, psycopg.connect(migrate.dsn_of(scratch), autocommit=True) as watch:
+        other.execute("SET deadlock_timeout = '60s'")                                      # so PostgreSQL always cancels the migration, not this session
+        other.execute("LOCK TABLE b")
+
+        def take_a():
+            try:
+                deadline = time.monotonic() + 20
+                while not watch.execute("select 1 from pg_locks where relation = 'a'::regclass and granted").fetchone():
+                    assert time.monotonic() < deadline
+                other.execute("LOCK TABLE a")
+                other.commit()
+            except BaseException as e:  # noqa: BLE001 - reported by the test thread
+                errors.append(e)
+
+        t = threading.Thread(target=take_a)
+        t.start()
+        try:
+            assert migrate.migrate(scratch, tmp_path) == ["0002"]
+        finally:
+            t.join(30)
+        assert errors == []
+    assert "deadlock" in caplog.text                                                       # the first attempt really was cancelled
+    assert q(scratch, "select to_regclass('public.done') is not null")[0][0] is True
+
+
+@pytest.mark.parametrize("deadlocks, succeeds", [(2, True), (99, False)])
+def test_role_grants_are_retried_after_a_deadlock(monkeypatch, deadlocks, succeeds):
+    attempts = []
+
+    class Granted(Exception):
+        pass
+
+    def connect(*a, **k):
+        attempts.append(1)
+        raise psycopg.errors.DeadlockDetected("deadlock detected") if len(attempts) <= deadlocks else Granted
+
+    monkeypatch.setattr(migrate, "time", SimpleNamespace(sleep=lambda s: None))
+    monkeypatch.setattr(migrate.psycopg, "connect", connect)
+    with pytest.raises(Granted if succeeds else psycopg.errors.DeadlockDetected):
+        migrate.grant_app_privileges("plsd_app", "postgresql://h/d")
+    assert len(attempts) == (deadlocks + 1 if succeeds else migrate.DEADLOCK_ATTEMPTS)
+
+
+def test_dropped_connection_does_not_mask_migration_error(monkeypatch, tmp_path):
+    (tmp_path / "0001_init.sql").write_text("CREATE TABLE t (id int);\n")
+
+    class Boom(RuntimeError):
+        pass
+
+    class FakeConn:
+        closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, *a):
+            if "pg_advisory_unlock" in str(sql):
+                raise psycopg.OperationalError("the connection is closed")
+            if "select version, checksum" in str(sql):
+                raise Boom("real migration failure")
+            return SimpleNamespace(fetchall=lambda: [], fetchone=lambda: (False,))
+
+    monkeypatch.setattr(migrate.psycopg, "connect", lambda *a, **k: FakeConn())
+    with pytest.raises(Boom, match="real migration failure"):
+        migrate.migrate("postgresql://u:p@localhost:5432/db_test", tmp_path)
+
+
 def test_unexpected_or_duplicate_files_are_rejected(tmp_path):
     (tmp_path / "notes.sql").write_text("select 1")
     with pytest.raises(migrate.MigrationError, match="unexpected file"):
@@ -134,6 +213,41 @@ def test_destructive_reset_is_guarded(scratch, monkeypatch):
     assert q(scratch, "select count(*) from schema_migrations")[0][0] == 6
     migrate.reset_database(scratch, confirm_database_name=name)
     assert q(scratch, "select to_regclass('public.locations')")[0][0] is None
+
+
+def test_seed_and_reset_do_not_mask_error_when_connection_drops(monkeypatch):
+    class DeadConn:
+        closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, params=None):
+            if "pg_advisory_unlock" in sql:
+                raise psycopg.OperationalError("the connection is closed")
+            if "pg_advisory_lock" in sql:
+                return None
+            raise RuntimeError("original failure cause")
+
+        def transaction(self):
+            class _Tx:
+                def __enter__(self_inner):
+                    return self_inner
+
+                def __exit__(self_inner, *exc):
+                    return False
+
+            return _Tx()
+
+    monkeypatch.setattr(migrate.psycopg, "connect", lambda *a, **k: DeadConn())
+    monkeypatch.setattr(migrate, "scenario_state", lambda c: (_ for _ in ()).throw(RuntimeError("original seed cause")))
+    with pytest.raises(RuntimeError, match="original seed cause"):
+        migrate.seed_scenario("postgresql+psycopg://u:p@localhost:5432/logistics_test")
+    with pytest.raises(RuntimeError, match="original failure cause"):
+        migrate.reset_database("postgresql+psycopg://u:p@localhost:5432/logistics_test", confirm_database_name="logistics_test")
 
 
 @pytest.fixture()

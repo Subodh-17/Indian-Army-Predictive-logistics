@@ -19,6 +19,8 @@ services:
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
+    # Private service: Render uses TCP checks only (healthCheckPath has no effect here).
+    # Never set /api/health/ready as a public web service health check (180s auth backoff > 60s restart threshold); use /api/health/live.
     healthCheckPath: /api/health/ready
     envVars:
       - { key: APP_ENV, value: production }
