@@ -8,7 +8,7 @@ Creates three throw-away accounts (viewer / operator / admin helper) with random
 Exit code 0 only if every check passed; skipped checks are counted and listed.
 """
 import importlib.util, json, os, re, secrets, sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import URL, USER, PASSWORD, login, api, http, preflight
 
@@ -213,7 +213,13 @@ with sync_playwright() as p:
     newname = f'e2e_new_{tag}'
     pg.fill('[data-testid=user-form] input:not([type=password])', newname); pg.fill('[data-testid=user-form] input[type=password]', PW)
     pg.click('[data-testid=user-form] button[type=submit]'); pg.wait_for_selector(f'text=User {newname} created')
-    check('Admin', 'new user can be created from the form', pg.locator(f'td:has-text("{newname}")').count() >= 1)
+    # Users.tsx shows the success notice before the async GET /api/users reload finishes; .count() does not auto-wait.
+    try:
+        pg.locator(f'td:has-text("{newname}")').first.wait_for(state='visible', timeout=10000)
+        created_visible = True
+    except PlaywrightTimeoutError:
+        created_visible = False
+    check('Admin', 'new user can be created from the form', created_visible)
     pg.fill('[data-testid=user-form] input:not([type=password])', newname); pg.fill('[data-testid=user-form] input[type=password]', PW)
     pg.click('[data-testid=user-form] button[type=submit]'); pg.wait_for_timeout(800)
     check('Admin', 'duplicate user name is rejected with a message', 'already exists' in pg.inner_text('main'))

@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import DataError, IntegrityError, InterfaceError, OperationalError, ProgrammingError
+from sqlalchemy.exc import DataError, IntegrityError, InterfaceError, OperationalError, ProgrammingError, TimeoutError as SATimeoutError
 
 import app.main as app_main
 from app import buildinfo
@@ -65,6 +65,7 @@ CASES = [
     ("syntax", ProgrammingError("selec", {}, _pg(psycopg.errors.SyntaxError, "syntax error at or near selec")), 500, "INTERNAL_ERROR"),
     ("data", DataError("insert", {}, _pg(psycopg.errors.StringDataRightTruncation, "value too long")), 422, "INVALID_INPUT"),
     ("not_ready", NotReadyError("database is not seeded (host 10.0.0.5)"), 503, "NOT_READY"),
+    ("pool_timeout", SATimeoutError("QueuePool limit of size 5 overflow 5 reached, connection timed out at 10.0.0.5"), 503, "DB_UNAVAILABLE"),
     ("runtime", RuntimeError("unexpected state in engine at 10.0.0.5"), 500, "INTERNAL_ERROR"),
 ]
 

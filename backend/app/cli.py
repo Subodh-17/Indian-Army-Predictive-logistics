@@ -36,6 +36,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     from . import config
+    if config.settings.is_production and config.settings.allow_db_sslmode_require:
+        print(
+            "WARNING: ALLOW_DB_SSLMODE_REQUIRE=1 is enabled: database TLS server certificate verification is bypassed; "
+            "migrate to sslmode=verify-full with sslrootcert=<path>.",
+            file=sys.stderr,
+        )
     if a.cmd == "check-config":
         s = config.settings
         print(f"configuration OK: env={s.app_env} database={config.database_target(s.database_url)} cors={list(s.cors_origins)} docs={s.enable_api_docs} cookie_secure={s.cookie_secure}")
@@ -76,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             sec.validate_new_password(password, u.username)
             u.password_hash = sec.hash_password(password, config.settings.password_scrypt_log_n)
-            u.token_version += 1
+            u.token_version = m.UserRow.token_version + 1          # in SQL: a session issued while we were hashing must be revoked too
             db.commit()
             auth.audit(None, "password_set_cli", "success", target=u.username)
             print("password updated; existing sessions revoked")
@@ -84,9 +90,14 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-if __name__ == "__main__":
+def run() -> int:
+    from .observability import scrub
     try:
-        raise SystemExit(main())
+        return main()
     except Exception as e:  # noqa: BLE001 - print a clean message instead of a traceback for operational errors
-        print(f"error: {e}", file=sys.stderr)
-        raise SystemExit(1) from None
+        print(f"error: {scrub(str(e))}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

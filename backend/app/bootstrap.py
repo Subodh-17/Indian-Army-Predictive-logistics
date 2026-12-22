@@ -9,8 +9,8 @@ import time
 from sqlalchemy import func, select, text
 
 from . import auth, config, migrate, models as m, repository as repo
-from .database import engine, system_session
-from .observability import metrics
+from .database import AUTH_RETRY_INTERVAL_SECONDS, engine, is_auth_or_breaker_error, system_session
+from .observability import metrics, scrub
 
 log = logging.getLogger("logistics.bootstrap")
 _lock = threading.Lock()          # one bootstrap at a time (start-up attempt vs. background retry)
@@ -37,8 +37,10 @@ def _wait_for_db() -> None:
                 c.execute(text("select 1"))
             return
         except Exception as e:  # noqa: BLE001
+            if is_auth_or_breaker_error(e):
+                raise RuntimeError(f"PostgreSQL authentication/pooler failure (stopping tight retry): {type(e).__name__}") from e
             if time.time() > deadline:
-                raise RuntimeError(f"PostgreSQL not reachable after {config.DB_WAIT_SECONDS}s: {e}") from e
+                raise RuntimeError(f"PostgreSQL not reachable after {config.DB_WAIT_SECONDS}s: {scrub(str(e))}") from e
             log.info("waiting for database...")
             time.sleep(2)
 
@@ -81,7 +83,7 @@ def initialise() -> dict:
         return {"migrations_applied": applied, "scenario_seeded": seeded, "forecast_rows_created": n, "admin": admin_state}
 
 
-def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: int | None = None, sleep=time.sleep, backoff: bool = False, max_interval: float = 30.0) -> int:
+def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: int | None = None, sleep=time.sleep, backoff: bool = False, max_interval: float = 30.0, auth_interval: float = AUTH_RETRY_INTERVAL_SECONDS) -> int:
     """Keep calling initialise() until it succeeds (returns the number of retries used). Raises RuntimeError after max_attempts."""
     tries = 0
     current_interval = interval
@@ -94,15 +96,19 @@ def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: in
         except Exception as e:  # noqa: BLE001
             with _state_lock:
                 _state["last_error"] = type(e).__name__
-            log.warning("bootstrap retry %d failed: %s", tries, e)
+            auth_err = is_auth_or_breaker_error(e)
+            log.warning("bootstrap retry %d failed: %s", tries, scrub(str(e)))
             if max_attempts is not None and tries >= max_attempts:
                 raise RuntimeError(f"bootstrap did not succeed after {tries} retries") from e
-            sleep(current_interval)
-            if backoff:
+            wait_s = max(current_interval, auth_interval) if auth_err else current_interval
+            if auth_err:
+                log.warning("auth/circuit-breaker error detected; backing off %.0fs before retry", wait_s)
+            sleep(wait_s)
+            if backoff and not auth_err:
                 current_interval = min(max_interval, current_interval * 2)
 
 
-def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bool = True) -> None:
+def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bool = True, initial_delay: float = 0.0) -> None:
     """Self-heal after a failed start-up (e.g. the DB was unreachable): retry in a daemon thread so the API needs no restart."""
     with _state_lock:
         if _state["retrying"] or _state["ready"]:
@@ -111,6 +117,7 @@ def start_background_retry(interval: float = RETRY_INTERVAL_SECONDS, backoff: bo
 
     def run() -> None:
         try:
+            time.sleep(initial_delay)
             retry_until_ready(interval, backoff=backoff)
         finally:
             with _state_lock:

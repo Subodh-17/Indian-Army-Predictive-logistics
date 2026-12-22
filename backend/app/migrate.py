@@ -11,9 +11,11 @@
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +27,7 @@ from . import config
 log = logging.getLogger("logistics.migrate")
 ADVISORY_LOCK_KEY = 7_262_026_251          # arbitrary constant: "this application's schema lock"
 _FILE_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
+DEADLOCK_ATTEMPTS = 5
 SCENARIO_TABLES = ("supplies", "locations", "depots", "vehicles", "routes", "terrain", "weather", "consumption", "inventory")
 SAFE_RESET_NAME = re.compile(r"(^|[_-])(dev|test|ci|scratch)([_-]|$)", re.I)
 
@@ -69,6 +72,30 @@ def _table_exists(conn: psycopg.Connection, name: str) -> bool:
     return bool(conn.execute("select to_regclass(%s) is not null", (f"public.{name}",)).fetchone()[0])
 
 
+def _retry_deadlock(fn):
+    """Autovacuum can deadlock with DDL on a freshly loaded table. PostgreSQL rolls the transaction back, so running it again is safe."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        for attempt in range(1, DEADLOCK_ATTEMPTS + 1):
+            try:
+                return fn(*args, **kwargs)
+            except psycopg.errors.DeadlockDetected:
+                if attempt == DEADLOCK_ATTEMPTS:
+                    raise
+                log.warning("deadlock in %s (attempt %d of %d): retrying", fn.__name__, attempt, DEADLOCK_ATTEMPTS)
+                time.sleep(1)
+    return run
+
+
+@_retry_deadlock
+def _apply(conn: psycopg.Connection, f: MigrationFile) -> None:
+    with conn.transaction():          # all-or-nothing per migration with bounded lock/statement wait
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        conn.execute("SET LOCAL statement_timeout = '120s'")
+        conn.execute(f.sql)
+        conn.execute("insert into schema_migrations (version, name, checksum) values (%s, %s, %s)", (f.version, f.name, f.checksum))
+
+
 def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
     """Apply all pending migrations. Returns the versions applied by this call (empty when already up to date)."""
     url = url or migration_url()
@@ -93,15 +120,15 @@ def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
                         raise MigrationError(f"migration {f.version}_{f.name} was modified after it was applied (checksum mismatch); "
                                              "add a new migration instead of editing an applied one")
                     continue
-                with conn.transaction():          # all-or-nothing per migration with bounded lock/statement wait
-                    conn.execute("SET LOCAL lock_timeout = '5s'")
-                    conn.execute("SET LOCAL statement_timeout = '120s'")
-                    conn.execute(f.sql)
-                    conn.execute("insert into schema_migrations (version, name, checksum) values (%s, %s, %s)", (f.version, f.name, f.checksum))
+                _apply(conn, f)
                 applied_now.append(f.version)
                 log.info("applied migration %s_%s", f.version, f.name)
         finally:
-            conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
+            if not conn.closed:
+                try:
+                    conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
+                except psycopg.Error:
+                    pass          # never hide the real migration error behind an unlock failure on a dropped connection (L-4)
     return applied_now
 
 
@@ -113,6 +140,14 @@ def current_version(url: str | None = None) -> str | None:
             conn.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
             row = conn.execute("select max(version) from schema_migrations").fetchone()
         return row[0] if row else None
+
+
+def current_version_from_session(db) -> str | None:
+    """Read the applied schema version through an existing SQLAlchemy session so runtime probes share the engine login guard (M-1)."""
+    from sqlalchemy import text
+    if not db.execute(text("select to_regclass('public.schema_migrations') is not null")).scalar():
+        return None
+    return db.execute(text("select max(version) from schema_migrations")).scalar()
 
 
 def scenario_state(conn: psycopg.Connection) -> dict[str, int]:
@@ -142,7 +177,11 @@ def seed_scenario(url: str | None = None, seed_file: Path | None = None) -> bool
             log.info("scenario seed loaded from %s", seed_file.name)
             return True
         finally:
-            conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
+            if not conn.closed:
+                try:
+                    conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
+                except psycopg.Error:
+                    pass          # never hide the real error behind an unlock failure on a dropped connection (L-D)
 
 
 ROLE_RE = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
@@ -240,6 +279,7 @@ def _ensure_role_policy(conn: psycopg.Connection, table: str, policy_prefix: str
     conn.execute(psycopg.sql.SQL(f"CREATE POLICY {{}} ON {{}} FOR {cmd} TO {{}} {clause}").format(pname, tbl, role_ident))
 
 
+@_retry_deadlock
 def grant_app_privileges(role: str, url: str | None = None) -> None:
     """Give an existing LOGIN role narrowly scoped per-table DML, view SELECT, writable sequences, and matching RLS policies.
     No DDL, no TRUNCATE, no write access to schema_migrations or seeded reference tables, no UPDATE/DELETE on audit_log. Run as owner; idempotent."""
@@ -333,5 +373,9 @@ def reset_database(url: str | None = None, *, confirm_database_name: str) -> Non
                 conn.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
                 conn.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
         finally:
-            conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
+            if not conn.closed:
+                try:
+                    conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
+                except psycopg.Error:
+                    pass          # never hide the real error behind an unlock failure on a dropped connection (L-D)
     log.warning("database %s reset", name)

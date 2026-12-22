@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Callable
 
@@ -49,6 +50,25 @@ def validate_new_password(password: str, username: str = "") -> None:
 
 # ------------------------------------------------------------------------------------------------------------ passwords
 _SCRYPT_R, _SCRYPT_P = 8, 3
+MAX_CONCURRENT_HASHES = 3          # 3 * 32 MiB (N=2^15, r=8) = 96 MiB peak hashing memory (headroom inside 512 MiB instances)
+HASH_WAIT_SECONDS = 10.0           # bounded wait before returning retryable 503 AUTH_BUSY
+_hash_semaphore = threading.BoundedSemaphore(MAX_CONCURRENT_HASHES)
+_dummy_lock = threading.Lock()
+
+
+class HashCapacityError(RuntimeError):
+    """Raised when too many scrypt password hashing operations are simultaneously in flight."""
+
+
+@contextmanager
+def _hash_slot(timeout: float | None = None):
+    wait = HASH_WAIT_SECONDS if timeout is None else timeout
+    if not _hash_semaphore.acquire(timeout=wait):
+        raise HashCapacityError("Password hashing capacity temporarily exhausted.")
+    try:
+        yield
+    finally:
+        _hash_semaphore.release()
 
 
 def _b64(b: bytes) -> str:
@@ -58,7 +78,8 @@ def _b64(b: bytes) -> str:
 def hash_password(password: str, log_n: int = 15) -> str:
     salt = secrets.token_bytes(16)
     n = 1 << log_n
-    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=_SCRYPT_R, p=_SCRYPT_P, maxmem=256 * 1024 * 1024, dklen=32)
+    with _hash_slot():
+        dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=_SCRYPT_R, p=_SCRYPT_P, maxmem=256 * 1024 * 1024, dklen=32)
     return f"scrypt${n}${_SCRYPT_R}${_SCRYPT_P}${_b64(salt)}${_b64(dk)}"
 
 
@@ -71,10 +92,15 @@ def verify_password(password: str, stored: str) -> bool:
         n, r, p = int(n), int(r), int(p)
         if n > (1 << 20) or r > 32 or p > 16:          # refuse absurd parameters from a corrupted row
             return False
-        dk = hashlib.scrypt(password.encode("utf-8"), salt=base64.b64decode(salt), n=n, r=r, p=p, maxmem=1024 * 1024 * 1024, dklen=len(base64.b64decode(expected)))
-        return hmac.compare_digest(dk, base64.b64decode(expected))
-    except (ValueError, TypeError, OverflowError, MemoryError):
+        salt_b, expected_b = base64.b64decode(salt), base64.b64decode(expected)
+    except (ValueError, TypeError):
         return False
+    with _hash_slot():
+        try:
+            dk = hashlib.scrypt(password.encode("utf-8"), salt=salt_b, n=n, r=r, p=p, maxmem=1024 * 1024 * 1024, dklen=len(expected_b))
+            return hmac.compare_digest(dk, expected_b)
+        except (ValueError, TypeError, OverflowError, MemoryError):
+            return False
 
 
 def needs_rehash(stored: str, log_n: int) -> bool:
@@ -92,7 +118,11 @@ def burn_password_check(password: str, log_n: int) -> None:
     """Spend the same time as a real verification (used for unknown user names so timing does not reveal them)."""
     h = _DUMMY_HASH.get(log_n)
     if h is None:
-        h = _DUMMY_HASH.setdefault(log_n, hash_password(secrets.token_urlsafe(12), log_n))
+        with _dummy_lock:
+            h = _DUMMY_HASH.get(log_n)
+            if h is None:
+                h = hash_password(secrets.token_urlsafe(12), log_n)
+                _DUMMY_HASH[log_n] = h
     verify_password(password, h)
 
 
@@ -143,6 +173,7 @@ class SlidingWindowLimiter:
         self.limit, self.window, self.clock = limit, window_seconds, clock
         self.max_keys = max(1, int(max_keys))
         self._hits: dict[str, deque] = defaultdict(deque)
+        self._inflight: dict[str, int] = defaultdict(int)
         self._lock = threading.Lock()
         self._last_purge = clock()
 
@@ -151,9 +182,68 @@ class SlidingWindowLimiter:
             q.popleft()
 
     def _purge_stale(self, now: float) -> None:
-        for k in [k for k, q in self._hits.items() if not q or q[-1] <= now - self.window]:
+        for k in [k for k, q in self._hits.items() if (not q or q[-1] <= now - self.window) and not self._inflight.get(k)]:
             del self._hits[k]
         self._last_purge = now
+
+    def _ensure_capacity(self, key: str, now: float) -> None:
+        if now - self._last_purge > self.window:
+            self._purge_stale(now)
+        if key not in self._hits and len(self._hits) >= self.max_keys:
+            self._purge_stale(now)
+            while len(self._hits) >= self.max_keys:
+                victim = next((k for k in self._hits if not self._inflight.get(k)), None)
+                if victim is None:
+                    break
+                del self._hits[victim]
+
+    def acquire(self, key: str) -> tuple[str, int]:
+        """Atomically reserve an in-flight slot without recording a failure.
+
+        Returns ``("ok", 0)``, ``("locked", retry_after)`` when confirmed failures reached ``limit``,
+        or ``("busy", 1)`` when only confirmed failures + in-flight requests reached ``limit``.
+        """
+        now = self.clock()
+        with self._lock:
+            self._ensure_capacity(key, now)
+            q = self._hits[key]
+            self._trim(q, now)
+            if len(q) >= self.limit:
+                return "locked", max(1, int(q[0] + self.window - now) + 1) if q else 1
+            if len(q) + self._inflight[key] >= self.limit:
+                return "busy", 1
+            self._inflight[key] += 1
+            return "ok", 0
+
+    def commit_failure(self, key: str) -> None:
+        """Convert one in-flight slot into a confirmed failure timestamp atomically."""
+        now = self.clock()
+        with self._lock:
+            cur = self._inflight.get(key, 0)
+            if cur <= 1:
+                self._inflight.pop(key, None)
+            else:
+                self._inflight[key] = cur - 1
+            self._ensure_capacity(key, now)
+            q = self._hits[key]
+            self._trim(q, now)
+            q.append(now)
+
+    def release_inflight(self, key: str) -> None:
+        """Release one in-flight slot without modifying confirmed failure counts."""
+        with self._lock:
+            cur = self._inflight.get(key, 0)
+            if cur <= 1:
+                self._inflight.pop(key, None)
+            else:
+                self._inflight[key] = cur - 1
+            q = self._hits.get(key)
+            if q is not None and not q and key not in self._inflight:
+                self._hits.pop(key, None)
+
+    def inflight(self, key: str) -> int:
+        with self._lock:
+            return self._inflight.get(key, 0)
 
     def hit(self, key: str, cost: int = 1) -> tuple[bool, int]:
         now = self.clock()
@@ -186,6 +276,7 @@ class SlidingWindowLimiter:
         with self._lock:
             if key is None:
                 self._hits.clear()
+                self._inflight.clear()
             else:
                 self._hits.pop(key, None)
 
