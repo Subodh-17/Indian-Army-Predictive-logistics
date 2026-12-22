@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import re
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import psycopg
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -11,6 +15,53 @@ from . import config
 engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5,
                        connect_args={"options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"})
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+AUTH_RETRY_INTERVAL_SECONDS = 180.0      # longer than Supavisor's two-minute block, which every further attempt extends
+_AUTH_SQLSTATES = frozenset({"28P01", "28000"})
+# psycopg leaves sqlstate empty when the connection itself is refused, so the server's message is the only evidence
+_AUTH_ERROR = re.compile(
+    r'password authentication failed|is not permitted to log in|FATAL:\s+role "[^"]*" does not exist|no pg_hba\.conf entry'
+    r"|tenant or user not found|tenant/user \S+ not found|ecircuitbreaker|circuit breaker|too many authentication failures"
+    r"|new connections are temporarily blocked", re.I)
+_login_lock = threading.Lock()
+_blocked_until = 0.0                     # time.monotonic(); 0 = the last login was not refused
+
+
+def is_auth_or_breaker_error(exc: BaseException) -> bool:
+    """Detect PostgreSQL auth/pooler circuit-breaker failures so retries do not keep tripping pooler lockouts."""
+    seen: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if getattr(cur, "sqlstate", None) in _AUTH_SQLSTATES or _AUTH_ERROR.search(str(cur)):
+            return True
+        for nxt in (getattr(cur, "orig", None), cur.__cause__, cur.__context__):
+            if isinstance(nxt, BaseException) and id(nxt) not in seen:
+                stack.append(nxt)
+    return False
+
+
+@event.listens_for(engine, "do_connect")
+def guarded_connect(dialect, conn_rec, cargs, cparams):
+    """After a refused login, fail new connections locally until the back-off ends; then let one caller test the login again."""
+    global _blocked_until
+    with _login_lock:
+        now = time.monotonic()
+        if now < _blocked_until:
+            raise psycopg.OperationalError(f"database login was refused; new connections are temporarily blocked for {_blocked_until - now:.0f}s")
+        if _blocked_until:
+            _blocked_until = now + AUTH_RETRY_INTERVAL_SECONDS
+    try:
+        conn = dialect.connect(*cargs, **cparams)
+    except Exception as e:
+        _blocked_until = time.monotonic() + AUTH_RETRY_INTERVAL_SECONDS if is_auth_or_breaker_error(e) else 0.0
+        raise
+    _blocked_until = 0.0
+    return conn
+
 
 VALID_DB_ROLES = frozenset({"evaluator", "auth_lookup", "token_verify", "viewer", "operator", "admin", "system"})
 

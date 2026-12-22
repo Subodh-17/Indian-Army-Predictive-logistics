@@ -233,8 +233,29 @@ def test_change_password_revokes_old_tokens_and_enforces_policy(app, client):
     ok = c.post("/api/auth/change-password", json={"current_password": "Initial-pass-1234", "new_password": "New-pass-98765"}, headers=h)
     assert ok.status_code == 200
     assert TestClient(app, headers={"Authorization": "Bearer " + old}).get("/api/auth/me").status_code == 401
+    assert TestClient(app, headers={"Authorization": "Bearer " + ok.json()["access_token"]}).get("/api/auth/me").status_code == 200
     assert login(app, "t_pwchange", "Initial-pass-1234")[1].status_code == 401
     assert login(app, "t_pwchange", "New-pass-98765")[1].status_code == 200
+
+
+def test_change_password_token_does_not_outlive_a_revocation_that_follows_the_commit(app, client):
+    from sqlalchemy import event, update
+    from app.database import engine
+
+    uid = client.post("/api/users", json={"username": "t_pwrace", "password": "Initial-pass-1234", "role": "viewer"}).json()["id"]
+    c, r = login(app, "t_pwrace", "Initial-pass-1234")
+
+    def admin_revokes(_session):                             # another transaction revokes every session right after the password change commits
+        with engine.begin() as conn:
+            conn.execute(update(m.UserRow).where(m.UserRow.id == uid).values(token_version=m.UserRow.token_version + 1))
+
+    event.listen(SessionLocal, "after_commit", admin_revokes, once=True)
+    out = c.post("/api/auth/change-password", json={"current_password": "Initial-pass-1234", "new_password": "New-pass-98765"},
+                 headers={"X-CSRF-Token": r.json()["csrf_token"]})
+    assert out.status_code == 200
+    with SessionLocal() as db:
+        assert db.get(m.UserRow, uid).token_version == 2     # both bumps happened
+    assert TestClient(app, headers={"Authorization": "Bearer " + out.json()["access_token"]}).get("/api/auth/me").status_code == 401
 
 
 # ----------------------------------------------------------------------------------------------------------- user administration
