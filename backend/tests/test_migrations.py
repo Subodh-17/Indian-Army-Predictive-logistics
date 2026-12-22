@@ -2,9 +2,12 @@
 Runs in a throw-away database created (and dropped) by the test itself; the application's own test database is never touched."""
 import re
 import shutil
+import threading
+import time
 import uuid
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -74,6 +77,55 @@ def test_failed_migration_rolls_back_completely(scratch, tmp_path):
     assert q(scratch, "select count(*) from schema_migrations where version='0099'")[0][0] == 0
     (d / "0099_broken.sql").write_text("CREATE TABLE fixed_ok (id int);\n")
     assert migrate.migrate(scratch, d) == ["0099"]                                         # and it can be retried once fixed
+
+
+def test_migration_is_retried_after_a_deadlock(scratch, tmp_path, caplog):
+    """Autovacuum can deadlock with a migration on a freshly loaded table; a second session stands in for it here."""
+    (tmp_path / "0001_tables.sql").write_text("CREATE TABLE a (id int);\nCREATE TABLE b (id int);\n")
+    migrate.migrate(scratch, tmp_path)
+    (tmp_path / "0002_locks.sql").write_text("LOCK TABLE a;\nSELECT pg_sleep(1);\nLOCK TABLE b;\nCREATE TABLE done (id int);\n")
+    errors = []
+    with psycopg.connect(migrate.dsn_of(scratch)) as other, psycopg.connect(migrate.dsn_of(scratch), autocommit=True) as watch:
+        other.execute("SET deadlock_timeout = '60s'")                                      # so PostgreSQL always cancels the migration, not this session
+        other.execute("LOCK TABLE b")
+
+        def take_a():
+            try:
+                deadline = time.monotonic() + 20
+                while not watch.execute("select 1 from pg_locks where relation = 'a'::regclass and granted").fetchone():
+                    assert time.monotonic() < deadline
+                other.execute("LOCK TABLE a")
+                other.commit()
+            except BaseException as e:  # noqa: BLE001 - reported by the test thread
+                errors.append(e)
+
+        t = threading.Thread(target=take_a)
+        t.start()
+        try:
+            assert migrate.migrate(scratch, tmp_path) == ["0002"]
+        finally:
+            t.join(30)
+        assert errors == []
+    assert "deadlock" in caplog.text                                                       # the first attempt really was cancelled
+    assert q(scratch, "select to_regclass('public.done') is not null")[0][0] is True
+
+
+@pytest.mark.parametrize("deadlocks, succeeds", [(2, True), (99, False)])
+def test_role_grants_are_retried_after_a_deadlock(monkeypatch, deadlocks, succeeds):
+    attempts = []
+
+    class Granted(Exception):
+        pass
+
+    def connect(*a, **k):
+        attempts.append(1)
+        raise psycopg.errors.DeadlockDetected("deadlock detected") if len(attempts) <= deadlocks else Granted
+
+    monkeypatch.setattr(migrate, "time", SimpleNamespace(sleep=lambda s: None))
+    monkeypatch.setattr(migrate.psycopg, "connect", connect)
+    with pytest.raises(Granted if succeeds else psycopg.errors.DeadlockDetected):
+        migrate.grant_app_privileges("plsd_app", "postgresql://h/d")
+    assert len(attempts) == (deadlocks + 1 if succeeds else migrate.DEADLOCK_ATTEMPTS)
 
 
 def test_unexpected_or_duplicate_files_are_rejected(tmp_path):

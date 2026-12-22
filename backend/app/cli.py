@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             sec.validate_new_password(password, u.username)
             u.password_hash = sec.hash_password(password, config.settings.password_scrypt_log_n)
-            u.token_version += 1
+            u.token_version = m.UserRow.token_version + 1          # in SQL: a session issued while we were hashing must be revoked too
             db.commit()
             auth.audit(None, "password_set_cli", "success", target=u.username)
             print("password updated; existing sessions revoked")

@@ -462,3 +462,35 @@ def test_login_rehash_does_not_overwrite_concurrent_admin_reset(app, client, mon
     monkeypatch.setattr(auth.sec, "needs_rehash", lambda _h, _n: False)
     assert login(app, "t_s02_rehash", "Admin-reset-pass-88")[1].status_code == 200
     assert login(app, "t_s02_rehash", "Initial-pass-1234")[1].status_code == 401
+
+
+def test_cli_password_reset_revokes_a_session_issued_while_it_was_hashing(app, client, monkeypatch):
+    from app import cli
+
+    client.post("/api/users", json={"username": "t_cli_race", "password": "Initial-pass-1234", "role": "viewer"})
+    c, r = login(app, "t_cli_race", "Initial-pass-1234")
+    real_hash, issued = auth.sec.hash_password, []
+
+    def hash_during_a_password_change(password, log_n):
+        monkeypatch.setattr(auth.sec, "hash_password", real_hash)
+        out = c.post("/api/auth/change-password", json={"current_password": "Initial-pass-1234", "new_password": "New-attacker-pass-9"},
+                     headers={"X-CSRF-Token": r.json()["csrf_token"]})
+        assert out.status_code == 200
+        issued.append(out.json()["access_token"])
+        return real_hash(password, log_n)
+
+    monkeypatch.setenv("PLSD_NEW_PASSWORD", "Admin-reset-pass-88")
+    monkeypatch.setattr(auth.sec, "hash_password", hash_during_a_password_change)
+    assert cli.main(["set-password", "t_cli_race"]) == 0
+    assert TestClient(app, headers={"Authorization": "Bearer " + issued[0]}).get("/api/auth/me").status_code == 401
+    assert login(app, "t_cli_race", "Admin-reset-pass-88")[1].status_code == 200
+
+
+def test_cli_error_for_a_duplicate_user_does_not_print_the_password_hash(app_ctx, monkeypatch, capsys):
+    from app import cli
+
+    monkeypatch.setenv("PLSD_NEW_PASSWORD", "Another-pass-1234")
+    monkeypatch.setattr("sys.argv", ["cli", "create-user", "t_viewer"])
+    assert cli.run() == 1
+    err = capsys.readouterr().err
+    assert "duplicate key" in err and "scrypt$" not in err
