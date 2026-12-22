@@ -3,4 +3,5 @@ ml/artifacts/**/model.txt -text
 
 # Ensure SQL migrations and shell init scripts keep LF line endings across platforms for deterministic checksums
 db/migrations/*.sql text eol=lf
+db/rollback/*.sql text eol=lf
 db/init/*.sh text eol=lf
