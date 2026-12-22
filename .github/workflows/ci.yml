@@ -115,11 +115,16 @@ jobs:
           pip install -r ml/requirements-ml.txt
       - name: Run ML Pipeline Tests
         run: pytest ml/tests/test_pipeline.py -v
+      - name: Run Safe Rollback Artifact Verification (Live PostGIS)
+        env:
+          DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
+          REQUIRE_DB: "1"
+        run: pytest backend/tests/test_rollback_artifact.py -v
       - name: Run Backend Integration Suite (Live PostGIS)
         env:
           DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
           REQUIRE_DB: "1"
-        run: pytest backend/tests -v
+        run: pytest backend/tests -v --ignore=backend/tests/test_rollback_artifact.py
 
   security-e2e:
     name: Security E2E (Least-Privilege Stack & Evaluator Mode)
