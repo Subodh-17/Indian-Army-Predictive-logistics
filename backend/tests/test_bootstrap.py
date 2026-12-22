@@ -273,6 +273,11 @@ def test_the_application_engine_uses_the_guard_and_a_connect_timeout(monkeypatch
         with pytest.raises(database.psycopg.OperationalError, match=expected):
             database.engine.pool.recreate().connect()
     assert len(seen) == 1 and seen[0]["connect_timeout"] == database.CONNECT_TIMEOUT_SECONDS
+    assert seen[0]["keepalives"] == 1
+    assert seen[0]["keepalives_idle"] == database.KEEPALIVES_IDLE_SECONDS
+    assert seen[0]["keepalives_interval"] == database.KEEPALIVES_INTERVAL_SECONDS
+    assert seen[0]["keepalives_count"] == database.KEEPALIVES_COUNT
+    assert seen[0]["tcp_user_timeout"] == database.TCP_USER_TIMEOUT_MS
 
 
 def test_waiting_for_another_login_is_bounded_and_is_not_an_auth_failure(monkeypatch):

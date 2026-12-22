@@ -128,6 +128,33 @@ def test_role_grants_are_retried_after_a_deadlock(monkeypatch, deadlocks, succee
     assert len(attempts) == (deadlocks + 1 if succeeds else migrate.DEADLOCK_ATTEMPTS)
 
 
+def test_dropped_connection_does_not_mask_migration_error(monkeypatch, tmp_path):
+    (tmp_path / "0001_init.sql").write_text("CREATE TABLE t (id int);\n")
+
+    class Boom(RuntimeError):
+        pass
+
+    class FakeConn:
+        closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, *a):
+            if "pg_advisory_unlock" in str(sql):
+                raise psycopg.OperationalError("the connection is closed")
+            if "select version, checksum" in str(sql):
+                raise Boom("real migration failure")
+            return SimpleNamespace(fetchall=lambda: [], fetchone=lambda: (False,))
+
+    monkeypatch.setattr(migrate.psycopg, "connect", lambda *a, **k: FakeConn())
+    with pytest.raises(Boom, match="real migration failure"):
+        migrate.migrate("postgresql://u:p@localhost:5432/db_test", tmp_path)
+
+
 def test_unexpected_or_duplicate_files_are_rejected(tmp_path):
     (tmp_path / "notes.sql").write_text("select 1")
     with pytest.raises(migrate.MigrationError, match="unexpected file"):
@@ -186,6 +213,41 @@ def test_destructive_reset_is_guarded(scratch, monkeypatch):
     assert q(scratch, "select count(*) from schema_migrations")[0][0] == 6
     migrate.reset_database(scratch, confirm_database_name=name)
     assert q(scratch, "select to_regclass('public.locations')")[0][0] is None
+
+
+def test_seed_and_reset_do_not_mask_error_when_connection_drops(monkeypatch):
+    class DeadConn:
+        closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, params=None):
+            if "pg_advisory_unlock" in sql:
+                raise psycopg.OperationalError("the connection is closed")
+            if "pg_advisory_lock" in sql:
+                return None
+            raise RuntimeError("original failure cause")
+
+        def transaction(self):
+            class _Tx:
+                def __enter__(self_inner):
+                    return self_inner
+
+                def __exit__(self_inner, *exc):
+                    return False
+
+            return _Tx()
+
+    monkeypatch.setattr(migrate.psycopg, "connect", lambda *a, **k: DeadConn())
+    monkeypatch.setattr(migrate, "scenario_state", lambda c: (_ for _ in ()).throw(RuntimeError("original seed cause")))
+    with pytest.raises(RuntimeError, match="original seed cause"):
+        migrate.seed_scenario("postgresql+psycopg://u:p@localhost:5432/logistics_test")
+    with pytest.raises(RuntimeError, match="original failure cause"):
+        migrate.reset_database("postgresql+psycopg://u:p@localhost:5432/logistics_test", confirm_database_name="logistics_test")
 
 
 @pytest.fixture()

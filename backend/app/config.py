@@ -22,7 +22,8 @@ from urllib.parse import parse_qs, urlsplit
 ENVIRONMENTS = ("development", "test", "production")
 DEFAULT_DEV_DATABASE_URL = "postgresql+psycopg://logistics_dev@localhost:5432/logistics_dev"
 _LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1", "db"}
-_REQUIRED_SSL_MODES = {"require", "verify-ca", "verify-full"}
+_REQUIRED_SSL_MODES = {"verify-full"}
+_TEMP_COMPAT_SSL_MODES = {"require"}
 _PLACEHOLDER = re.compile(r"(change[-_ ]?me|replace[-_ ]?me|your[-_ ]?(secret|password)|example|placeholder|todo|password123|secret123)", re.I)
 _KNOWN_WEAK_PASSWORDS = {"logistics", "postgres", "password", "admin", "root", "changeme", "123456", "letmein"}
 DATA_NOTICE = ("Illustrative scenario: fictional locations and simulated telemetry, not operational records. "
@@ -122,8 +123,9 @@ def _validate_db_userinfo(url: str, key: str, problems: list[str]) -> None:
         problems.append(f"{key} password contains whitespace or control characters; percent-encode special characters")
 
 
-def _validate_prod_tls(url: str, key: str, problems: list[str]) -> None:
-    """Require sslmode=require|verify-ca|verify-full for non-local production hosts without echoing credentials."""
+def _validate_prod_tls(url: str, key: str, problems: list[str], *, allow_require: bool = False) -> None:
+    """Require sslmode=verify-full (plus sslrootcert) for non-local production hosts without echoing credentials (M-4/M-A).
+    ALLOW_DB_SSLMODE_REQUIRE=1 temporarily permits sslmode=require during CA migration, never disable/allow/prefer/verify-ca."""
     try:
         u = urlsplit(url.replace("postgresql+psycopg://", "postgresql://"))
     except ValueError:
@@ -132,9 +134,51 @@ def _validate_prod_tls(url: str, key: str, problems: list[str]) -> None:
     host = (u.hostname or "").strip().lower()
     if not host or host in _LOCAL_DB_HOSTS:
         return
-    modes = [v.strip().lower() for v in parse_qs(u.query).get("sslmode", []) if v.strip()]
-    if not modes or any(m not in _REQUIRED_SSL_MODES for m in modes):
-        problems.append(f"{key} must enforce TLS (sslmode=require, verify-ca, or verify-full) for non-local host {host!r}")
+    query = parse_qs(u.query)
+    allowed = _REQUIRED_SSL_MODES | (_TEMP_COMPAT_SSL_MODES if allow_require else set())
+    modes = [v.strip().lower() for v in query.get("sslmode", []) if v.strip()]
+    if not modes or any(m not in allowed for m in modes):
+        hint = "sslmode=verify-full (recommended with sslrootcert)" if not allow_require else "sslmode=verify-full or temporary sslmode=require"
+        problems.append(f"{key} must enforce verified TLS ({hint}) for non-local host {host!r}")
+        return
+    if "verify-full" in modes:
+        certs = [v.strip() for v in query.get("sslrootcert", []) if v.strip()]
+        if not certs:
+            problems.append(
+                f"{key} with sslmode=verify-full must specify sslrootcert=<path> "
+                f"(or sslrootcert=system for publicly trusted CAs) for non-local host {host!r}"
+            )
+        elif len(certs) > 1:
+            problems.append(f"{key} must not specify multiple sslrootcert parameters")
+        elif certs[0].lower() == "system":
+            if host.endswith(".supabase.com") or host.endswith(".supabase.co"):
+                problems.append(
+                    f"{key} host {host!r} uses a private CA (Supabase Root 2021 CA); "
+                    "provide sslrootcert=<path to prod-ca-2021.crt> instead of 'system'"
+                )
+        else:
+            cert_path = Path(certs[0])
+            try:
+                is_file = cert_path.is_file()
+            except OSError:
+                problems.append(
+                    f"{key} sslrootcert file {certs[0]!r} is not accessible "
+                    "(check directory permissions and container group access)"
+                )
+            else:
+                if not is_file:
+                    problems.append(f"{key} sslrootcert file {certs[0]!r} does not exist")
+                else:
+                    try:
+                        head = cert_path.read_bytes()[:4096]
+                    except OSError:
+                        problems.append(
+                            f"{key} sslrootcert file {certs[0]!r} is not readable "
+                            "(check file permissions and container group access)"
+                        )
+                    else:
+                        if b"-----BEGIN CERTIFICATE-----" not in head:
+                            problems.append(f"{key} sslrootcert file {certs[0]!r} does not contain a PEM certificate")
 
 
 @dataclass(frozen=True)
@@ -168,6 +212,7 @@ class Settings:
     ml_recompute_timeout_s: float = 30.0
     log_level: str = "INFO"
     log_json: bool = True
+    allow_db_sslmode_require: bool = False
 
     @property
     def is_production(self) -> bool:
@@ -201,7 +246,8 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
             problems.append("DATABASE_URL has no password; production databases must require one")
         elif pw.lower() in _KNOWN_WEAK_PASSWORDS or _PLACEHOLDER.search(pw) or len(pw) < 12:
             problems.append("DATABASE_URL uses a weak, default or placeholder password (need >= 12 characters, not a known default)")
-        _validate_prod_tls(db_url, "DATABASE_URL", problems)
+        allow_ssl_require = _bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False)
+        _validate_prod_tls(db_url, "DATABASE_URL", problems, allow_require=allow_ssl_require)
 
     # least privilege: optional separate (DDL-capable) connection used only for migrations / seeding / privilege grants
     mig_url = normalise_database_url((env.get("MIGRATION_DATABASE_URL") or "").strip()) or None
@@ -213,7 +259,7 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         mpw = database_password(mig_url)
         if not mpw or mpw.lower() in _KNOWN_WEAK_PASSWORDS or _PLACEHOLDER.search(mpw) or len(mpw) < 12:
             problems.append("MIGRATION_DATABASE_URL uses a missing, weak, default or placeholder password")
-        _validate_prod_tls(mig_url, "MIGRATION_DATABASE_URL", problems)
+        _validate_prod_tls(mig_url, "MIGRATION_DATABASE_URL", problems, allow_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False))
     auto_migrate = _bool(env, "AUTO_MIGRATE", True)
     if not auto_migrate and mig_url is None and prod:
         pass        # allowed: migrations are then applied by a separate release step (python -m app.cli migrate with MIGRATION_DATABASE_URL)
@@ -302,7 +348,7 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         ml_artifact_dir=Path(env.get("ML_ARTIFACT_DIR") or str(ml_dir / "artifacts")),
         ml_reports_dir=Path(env.get("ML_REPORTS_DIR") or str(ml_dir / "reports")),
         ml_pins=pins, forecast_model_mode=mode, ml_recompute_timeout_s=timeout, log_level=level,
-        log_json=_bool(env, "LOG_JSON", True))
+        log_json=_bool(env, "LOG_JSON", True), allow_db_sslmode_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False))
 
 
 # ---------------------------------------------------------------------------------------------------------------------

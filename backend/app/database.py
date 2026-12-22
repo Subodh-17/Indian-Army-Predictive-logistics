@@ -13,9 +13,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from . import config
 
 CONNECT_TIMEOUT_SECONDS = 5              # per address: psycopg tries every address the host name resolves to
+POOL_TIMEOUT_SECONDS = 10                # fail busy/silent-pooler checkouts faster so worker threads are freed (M-D)
+TCP_USER_TIMEOUT_MS = 15_000             # drop open connections whose network path stops acknowledging packets (M-3)
+KEEPALIVES_IDLE_SECONDS = 15
+KEEPALIVES_INTERVAL_SECONDS = 5
+KEEPALIVES_COUNT = 3
 engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5,
+                       pool_timeout=POOL_TIMEOUT_SECONDS,
                        hide_parameters=True,      # error text is logged and printed, and parameters include password hashes
-                       connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"})
+                       connect_args={
+                           "connect_timeout": CONNECT_TIMEOUT_SECONDS,
+                           "keepalives": 1,
+                           "keepalives_idle": KEEPALIVES_IDLE_SECONDS,
+                           "keepalives_interval": KEEPALIVES_INTERVAL_SECONDS,
+                           "keepalives_count": KEEPALIVES_COUNT,
+                           "tcp_user_timeout": TCP_USER_TIMEOUT_MS,
+                           "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000",
+                       })
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 AUTH_RETRY_INTERVAL_SECONDS = 180.0      # longer than Supavisor's two-minute block, which every further attempt extends

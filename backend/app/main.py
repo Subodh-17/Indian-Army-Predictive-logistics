@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from psycopg import errors as pg_errors
-from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, InterfaceError, OperationalError, TimeoutError as SATimeoutError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -21,7 +21,7 @@ from .database import get_db
 from .errors import NotReadyError
 from .observability import configure_logging, metrics, request_id_var, scrub
 from .routers import decision, forecast, gis, inventory, iot, ml, simulation
-from .security import SlidingWindowLimiter
+from .security import HashCapacityError, SlidingWindowLimiter
 from .services import model_service as ms
 
 configure_logging(config.settings.log_level, config.settings.log_json)
@@ -45,6 +45,8 @@ async def lifespan(app: FastAPI):
     log.info("starting: env=%s database=%s docs=%s cookie_secure=%s", s.app_env, config.database_target(s.database_url), s.enable_api_docs, s.cookie_secure)
     if s.jwt_secret_is_ephemeral:
         log.warning("JWT_SECRET not set: using a random per-process secret (sessions end when the process restarts). Acceptable for development only.")
+    if s.is_production and s.allow_db_sslmode_require:
+        log.warning("ALLOW_DB_SSLMODE_REQUIRE=1 is enabled: database TLS server certificate verification is bypassed; migrate to sslmode=verify-full.")
     try:
         log.info("bootstrap: %s", bootstrap.initialise())
     except Exception as e:  # noqa: BLE001  - keep the API up so /api/health can report the problem
@@ -159,6 +161,20 @@ async def db_error(request: Request, exc: DBAPIError):
     return _error(status, code, message)
 
 
+@app.exception_handler(SATimeoutError)
+async def db_pool_timeout(request: Request, exc: SATimeoutError):
+    metrics.inc("database_errors")
+    log.error("database pool timeout: %s", type(exc).__name__)
+    return _error(503, "DB_UNAVAILABLE", "Database connection pool is busy. Retry shortly.")
+
+
+@app.exception_handler(HashCapacityError)
+async def hash_capacity_error(_: Request, exc: HashCapacityError):
+    metrics.inc("auth_busy")
+    log.warning("password hashing capacity exhausted")
+    return _error(503, "AUTH_BUSY", "Authentication service is busy. Retry shortly.", {"Retry-After": "1"})
+
+
 @app.exception_handler(NotReadyError)
 async def not_ready(_: Request, exc: NotReadyError):
     metrics.inc("not_ready_errors")
@@ -197,7 +213,7 @@ def _model_component() -> dict:
 
 @app.get("/api/health/live", tags=["health"])
 @app.get("/health", tags=["health"])
-def live():
+async def live():
     """Liveness: the process is running and serving requests. Says nothing about the database or models."""
     return {"status": "ok"}
 
@@ -280,7 +296,7 @@ def health_detail(db: Session = Depends(get_db), p: auth.Principal | None = Depe
     if ok:
         try:
             if p is not None:
-                out["database"]["schema_version"] = migrate.current_version()
+                out["database"]["schema_version"] = migrate.current_version_from_session(db)
                 out["database"]["expected_schema_version"] = migrate.expected_version()
             out["data_freshness"] = repo.data_freshness(db)
             out["forecast_meta"] = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in repo.forecast_meta(db).items()}
