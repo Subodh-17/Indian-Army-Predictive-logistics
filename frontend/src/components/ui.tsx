@@ -1,6 +1,6 @@
 import {
   createContext, Fragment, useCallback, useContext, useEffect, useRef, useState,
-  type ButtonHTMLAttributes, type ReactNode,
+  type ButtonHTMLAttributes, type ReactNode, type RefObject,
 } from 'react'
 import { ApiError, type ApiState } from '../api'
 import { statusGlyph } from '../format'
@@ -274,7 +274,8 @@ export function EmptyState({ title, detail, action }: { title: string; detail?: 
 }
 
 export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
-  const title = error.code === 'BACKEND_UNREACHABLE' ? 'Backend unavailable'
+  const title = error.code === 'SERVICE_ASLEEP' ? 'Server asleep or rate-limited by its host'
+    : error.code === 'BACKEND_UNREACHABLE' ? 'Backend unavailable'
     : error.code === 'BACKEND_TIMEOUT' ? 'Request timed out'
       : error.code === 'DB_UNAVAILABLE' ? 'Database unavailable'
         : error.code === 'NOT_READY' ? 'Service not ready'
@@ -283,7 +284,8 @@ export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => 
               : error.code === 'CONFLICT' ? 'Conflicting change'
                 : error.code === 'INTERNAL_ERROR' ? 'Server error'
                   : 'Request failed'
-  const hint = error.code === 'BACKEND_UNREACHABLE' ? 'Check your connection, then retry. If it persists, contact the administrator.'
+  const hint = error.code === 'SERVICE_ASLEEP' ? 'Nothing to fix on your side. The page checks again by itself. If this lasts more than a few minutes, the administrator should look at the hosting dashboard.'
+    : error.code === 'BACKEND_UNREACHABLE' ? 'Check your connection, then retry. If it persists, contact the administrator.'
     : error.code === 'BACKEND_TIMEOUT' ? 'The backend did not respond in time (it may be waking from sleep). Retry shortly.'
       : error.code === 'DB_UNAVAILABLE' || error.code === 'NOT_READY' ? 'Retry in a moment. If it persists, the administrator can check the system status and server logs.'
         : error.code === 'FORBIDDEN' ? 'Your role does not allow this action.'
@@ -364,27 +366,44 @@ export const act = (fn: () => void) => ({
   },
 })
 
+// ---- Modal behaviour shared by every dialog: focus moves in, Tab stays in, Escape closes, focus returns to the opener ----
+export function useModal(box: RefObject<HTMLElement>, onClose: () => void, active = true) {
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!active) return
+    const opener = document.activeElement
+    const stops = () => Array.from(box.current?.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex="0"]') ?? [])
+      .filter(e => !(e as HTMLButtonElement).disabled && e.offsetParent !== null)
+    if (!box.current?.contains(document.activeElement)) (box.current?.querySelector<HTMLElement>('input') ?? stops()[0])?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { close.current(); return }
+      if (e.key !== 'Tab') return
+      const s = stops(), first = s[0], last = s[s.length - 1], inside = box.current?.contains(document.activeElement)
+      if (!first) return
+      if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+  }, [active, box])
+}
+
 // ---- Destructive Confirmation Dialog (F-04: typed confirmation + focus management + Escape cancel) ----
 export function ConfirmDialog({ title, consequence, phrase, confirmLabel, busy = false, onConfirm, onCancel }: {
   title: string; consequence: ReactNode; phrase: string; confirmLabel: string; busy?: boolean; onConfirm: () => void; onCancel: () => void
 }) {
   const [typed, setTyped] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  const opener = useRef<Element | null>(null)
-  useEffect(() => {
-    opener.current = document.activeElement
-    input.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      if (opener.current instanceof HTMLElement) opener.current.focus()
-    }
-  }, [onCancel])
+  const box = useRef<HTMLFormElement>(null)
+  useModal(box, onCancel)
   const ok = typed.trim() === phrase
   return (
     <div className="fixed inset-0 z-[2000] bg-black/65 flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onCancel() }}>
       <form
+        ref={box}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
@@ -400,7 +419,6 @@ export function ConfirmDialog({ title, consequence, phrase, confirmLabel, busy =
         </label>
         <input
           id="confirm-input"
-          ref={input}
           type="text"
           autoComplete="off"
           spellCheck={false}
@@ -454,5 +472,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         </div>
       )}
     </ToastContext.Provider>
+  )
+}
+
+// ---- Meters: a thin bar on a quiet track. The number is always written next to it, so the bar never carries meaning alone. ----
+const FILL: Record<BadgeTone, string> = { ok: 'bg-ok', wr: 'bg-wrf', cr: 'bg-cr', info: 'bg-info', '': 'bg-ac' }
+export function Meter({ pct, tone = '', mark, className = '' }: { pct: number; tone?: BadgeTone; mark?: number; className?: string }) {
+  return (
+    <span aria-hidden="true" className={`relative block h-1.5 rounded bg-bar ${className}`}>
+      <i className={`absolute inset-y-0 left-0 rounded ${FILL[tone]}`} style={{ width: `${pct}%` }} />
+      {mark !== undefined && <i className="absolute -inset-y-1 w-0.5 bg-tx" style={{ left: `calc(${mark}% - 1px)` }} />}
+    </span>
   )
 }

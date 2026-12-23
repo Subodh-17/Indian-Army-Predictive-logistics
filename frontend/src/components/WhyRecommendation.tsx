@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApi } from '../api'
-import { dd, fx } from '../format'
+import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
 import { corridorText, criticalityLabel, FACTOR_LABEL, legsText, mainRoute, tone } from '../recommend'
 import type { Allocation, InvItem, Priority, Route, Vehicle } from '../types'
 import { Card, LevelTag, StatusTag, Tag } from './ui'
@@ -28,8 +28,10 @@ export default function WhyRecommendation({ prio, inv, alloc, routes, vehicles }
   const mainId = (row && mainRoute(row.legs)) ?? p.best_route
   const route = routes?.find(r => r.id === mainId) ?? null
   const otherRoutes = Array.from(new Set((row?.legs ?? []).map(l => l.route))).filter(id => id !== mainId)
-  const lead = item?.lead_days ?? row?.lead_days ?? 0
-  const margin = p.days_cover - lead
+  const feasible = item?.route_feasible !== false && row?.route_feasible !== false && p.route_feasible
+  const lead = feasible ? (item?.lead_days ?? row?.lead_days ?? null) : null
+  const theoreticalLead = item?.theoretical_lead_days ?? row?.theoretical_lead_days ?? null
+  const margin = p.days_cover !== null && lead !== null ? p.days_cover - lead : null
   const W = weights.data?.weights
   const parts = W ? Object.keys(W).map(f => ({ f, w: W[f], v: p.components[f] ?? 0, pts: W[f] * (p.components[f] ?? 0) * 100 })) : []
   const crit = p.components.criticality ?? 0
@@ -52,9 +54,9 @@ export default function WhyRecommendation({ prio, inv, alloc, routes, vehicles }
         <div className="text-xs text-mu mt-0.5">Advisory only: a suggestion for authorized personnel to review and approve. It is not an autonomous command and nothing is dispatched automatically.</div>
       </div>
       <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" data-testid="why-facts">
-        <Fact label="STOCK-OUT HORIZON" t={tone(p.status)} value={`${p.days_cover.toFixed(1)} days`} sub={`stock-out ${dd(p.stockout_date)} · ${margin >= 0 ? margin.toFixed(1) + ' d after' : Math.abs(margin).toFixed(1) + ' d before'} the replenishment lead time`} />
+        <Fact label="STOCK-OUT HORIZON" t={tone(p.status)} value={`${formatCover(p.days_cover)} days`} sub={p.days_cover === null ? NO_STOCKOUT.toLowerCase() : `stock-out ${utcDate(p.stockout_date)}${margin !== null ? ` · ${margin >= 0 ? margin.toFixed(1) + ' d after' : Math.abs(margin).toFixed(1) + ' d before'} the replenishment lead time` : ' · no usable route'}`} />
         <Fact label="PREDICTED SHORTAGE" t={item && item.shortage_14d > 0 ? 'cr' : 'ok'} value={item ? `${fx(item.shortage_14d)} units / 14 d` : '—'} sub={item ? `stock ${fx(item.stock)} vs safety ${fx(item.safety_stock)}${item.below_safety ? ' — below safety stock' : ''}` : undefined} />
-        <Fact label="LEAD TIME" value={`${lead.toFixed(1)} days`} sub="1 d handling + ETA of the fastest route" />
+        <Fact label="LEAD TIME" value={lead !== null ? `${lead.toFixed(1)} days` : 'Unavailable'} sub={lead !== null ? '1 d handling + ETA of the fastest usable route' : `no usable route${theoreticalLead !== null ? ` (theoretical ETA ${theoreticalLead.toFixed(1)} d)` : ''}`} />
         <Fact label="SUPPLY CRITICALITY" value={`${Math.round(crit * 100)} / 100`} sub={`${criticalityLabel(crit)} · fixed configured weight for ${p.supply}`} />
         <Fact label="ROUTE RISK" t={route ? (route.risk < 0.3 ? 'ok' : route.risk < 0.5 ? 'wr' : 'cr') : 'cr'} value={route ? <>{route.id}{otherRoutes.length ? ` (+${otherRoutes.join(', ')})` : ''} · <LevelTag level={route.risk_level} /></> : 'No feasible route'}
           sub={route ? `main route ${route.depot} → ${route.destination} · ETA ${route.eta_h.toFixed(1)} h · ${route.terrain.type} (terrain risk ${Math.round(route.terrain.risk * 100)}) · risk ${Math.round(route.risk * 100)}/100` : 'no available vehicle serves this location'} />

@@ -8,22 +8,31 @@ CRITICAL_MIN_DAYS = 3.0           # cover below this many days is CRITICAL
 CRITICAL_LEAD_MARGIN_DAYS = 1.0   # ... or cover below lead time + this margin
 WARNING_LEAD_MARGIN_DAYS = 3.0    # cover below lead time + this margin (or stock below safety stock) is WARNING
 SHORTAGE_HORIZON_DAYS = 14
+MAX_COVER_DAYS = 365               # a stock-out further away than this is not a plannable date: cover counts as unbounded (None)
 DEMAND_WINDOW_DAYS = 7            # daily demand = mean of the first 7 forecast days
 
 
-def days_of_supply(stock: float, daily_demand: float) -> float:
-    """Days of supply = stock / daily demand. Infinite when demand is zero."""
-    if daily_demand <= 0:
-        return float("inf")
+def days_of_supply(stock: float, daily_demand: float) -> float | None:
+    """Days of supply = stock / daily demand. None (unbounded) without demand or beyond MAX_COVER_DAYS."""
+    if daily_demand <= 0 or stock > daily_demand * MAX_COVER_DAYS:
+        return None
     return stock / daily_demand
 
 
-def classify(days: float, lead_days: float, stock: float, safety: float) -> str:
+def by_cover(item) -> float:
+    """Sort key: soonest stock-out first, unbounded cover last."""
+    return float("inf") if item.days is None else item.days
+
+
+def classify(days: float | None, lead_days: float, stock: float, safety: float) -> str:
     """CRITICAL (red): <3 d cover or cover below lead time + 1 d.
     WARNING (yellow): cover below lead time + 3 d, or stock under safety stock. Otherwise NORMAL (green)."""
-    if days < CRITICAL_MIN_DAYS or days < lead_days + CRITICAL_LEAD_MARGIN_DAYS:
-        return CRITICAL
-    if days < lead_days + WARNING_LEAD_MARGIN_DAYS or stock < safety:
+    if days is not None:
+        if days < CRITICAL_MIN_DAYS or days < lead_days + CRITICAL_LEAD_MARGIN_DAYS:
+            return CRITICAL
+        if days < lead_days + WARNING_LEAD_MARGIN_DAYS:
+            return WARNING
+    if stock < safety:
         return WARNING
     return OK
 
@@ -62,7 +71,14 @@ def risk_basis() -> dict:
     """Plain-language source, horizon, rules and limitations of every inventory risk estimate shown by the application."""
     return {
         "method": "deterministic business rules over a demand forecast",
-        "source": "Days of supply = current stock / mean daily forecast demand over the next %d days; lead time comes from the best feasible route's ETA." % DEMAND_WINDOW_DAYS,
+        "source": (
+            "Days of supply = current stock / mean daily forecast demand over the next %d days "
+            "(null when no stock-out falls within %d days). "
+            "Lead time = 1 day + the fastest usable corridor's ETA; it is null when no corridor is usable. "
+            "Status, quantity and priority then still use the theoretical ETA of the fastest closed or unserved corridor, "
+            "so an item can be NORMAL although nothing can reach the location."
+            % (DEMAND_WINDOW_DAYS, MAX_COVER_DAYS)
+        ),
         "horizon_days": SHORTAGE_HORIZON_DAYS,
         "status_rules": {
             "CRITICAL": f"days of supply < {CRITICAL_MIN_DAYS:g} OR days of supply < lead time + {CRITICAL_LEAD_MARGIN_DAYS:g} day",

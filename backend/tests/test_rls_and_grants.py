@@ -218,17 +218,17 @@ def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
 
 def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
     """Verify anon/authenticated have zero privileges and zero RLS bypasses across all 19 tables, views, sequences, and PostGIS RPC."""
-    with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-        is_super = c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]
-        created = []
-        for rname in ("anon", "authenticated"):
-            if not c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (rname,)).fetchone():
-                if not is_super:
-                    pytest.skip("needs superuser to temporarily create anon/authenticated roles for verification")
-                c.execute(f"CREATE ROLE {rname} NOLOGIN INHERIT")
-                created.append(rname)
-
+    created: list[str] = []
     try:
+        with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+            is_super = c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]
+            for rname in ("anon", "authenticated"):
+                if not c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (rname,)).fetchone():
+                    if not is_super:
+                        pytest.skip("needs superuser to temporarily create anon/authenticated roles for verification")
+                    c.execute(f"CREATE ROLE {rname} NOLOGIN INHERIT")
+                    created.append(rname)
+
         # Simulate pre-hardening Supabase exposure across public schema, tables (incl. spatial_ref_sys), sequences & st_estimatedextent
         with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
             for rname in ("anon", "authenticated"):
@@ -304,6 +304,361 @@ def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
                 c.execute(f'DROP DATABASE IF EXISTS "{config.database_name(hardened_scratch)}" WITH (FORCE)')
                 for rname in created:
                     c.execute(f"DROP ROLE IF EXISTS {rname}")
+
+
+@pytest.mark.parametrize("already_applied_0006", [False, True])
+def test_0006_spatial_ref_sys_lock_order_prevents_autovacuum_deadlock(db_available, tmp_path, already_applied_0006):
+    """Deterministic regression test for the 0006 spatial_ref_sys <-> autovacuum AB-BA deadlock.
+
+    Session A holds ShareUpdateExclusiveLock on public.spatial_ref_sys (the lock held by
+    autovacuum VACUUM ANALYZE). Session B runs 0006 in a transaction. Once Session B blocks
+    on AccessExclusiveLock for spatial_ref_sys, Session A updates spatial_ref_sys's pg_class
+    row (simulated via REVOKE SELECT from an unrelated role). On unfixed 0006, Session B
+    already updated pg_class.relacl via REVOKE before ENABLE ROW LEVEL SECURITY, deterministically
+    raising DeadlockDetected. With ENABLE ROW LEVEL SECURITY ordered first, both commit cleanly.
+    """
+    if not db_available:
+        pytest.skip("no test database server")
+    import shutil
+    import threading
+    import time
+
+    db_name = "logistics_dl_reg_" + uuid.uuid4().hex[:8]
+    peer_role = "plsd_dl_peer_" + uuid.uuid4().hex[:8]
+    created_roles: list[str] = []
+    url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", config.DATABASE_URL)
+    dsn = migrate.dsn_of(url)
+
+    with _role_snapshot():
+        try:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                is_super = c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]
+                if not is_super:
+                    pytest.skip("needs superuser to temporarily create test roles for lock-order verification")
+                c.execute(f'CREATE DATABASE "{db_name}"')
+                c.execute(f'CREATE ROLE "{peer_role}" NOLOGIN')
+                created_roles.append(peer_role)
+                for rname in ("anon", "authenticated"):
+                    if not c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (rname,)).fetchone():
+                        c.execute(f"CREATE ROLE {rname} NOLOGIN INHERIT")
+                        created_roles.append(rname)
+
+            if already_applied_0006:
+                migrate.migrate(url, MIGRATIONS)
+            else:
+                m_dir = tmp_path / "migrations_0005"
+                shutil.copytree(MIGRATIONS, m_dir)
+                (m_dir / "0006_supabase_rls_and_role_hardening.sql").unlink()
+                migrate.migrate(url, m_dir)
+
+            with psycopg.connect(dsn, autocommit=True) as c:
+                if not c.execute("SELECT to_regclass('public.spatial_ref_sys') IS NOT NULL").fetchone()[0]:
+                    pytest.skip("public.spatial_ref_sys not present")
+                c.execute(f'GRANT SELECT ON TABLE public.spatial_ref_sys TO "{peer_role}"')
+                for rname in ("anon", "authenticated"):
+                    c.execute(f"GRANT USAGE ON SCHEMA public TO {rname}")
+                    c.execute(f"GRANT SELECT ON TABLE public.spatial_ref_sys TO {rname}")
+
+            sql_0006 = (MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8")
+            a_locked = threading.Event()
+            b_started = threading.Event()
+            errs: dict[str, BaseException] = {}
+
+            def session_b() -> None:
+                try:
+                    assert a_locked.wait(timeout=10), "Session A failed to acquire ShareUpdateExclusiveLock"
+                    with psycopg.connect(dsn, autocommit=False) as cb:
+                        cb.execute("SET LOCAL lock_timeout = '10s'")
+                        cb.execute("SET LOCAL deadlock_timeout = '100ms'")
+                        b_started.set()
+                        cb.execute(sql_0006)
+                        cb.commit()
+                except BaseException as exc:
+                    errs["B"] = exc
+
+            def session_a() -> None:
+                try:
+                    with psycopg.connect(dsn, autocommit=False) as ca:
+                        ca.execute("SET LOCAL lock_timeout = '10s'")
+                        ca.execute("SET LOCAL deadlock_timeout = '100ms'")
+                        ca.execute("LOCK TABLE public.spatial_ref_sys IN SHARE UPDATE EXCLUSIVE MODE")
+                        a_locked.set()
+                        assert b_started.wait(timeout=10), "Session B failed to start"
+                        deadline = time.monotonic() + 8.0
+                        while time.monotonic() < deadline:
+                            row = ca.execute(
+                                "SELECT 1 FROM pg_catalog.pg_locks l "
+                                "JOIN pg_catalog.pg_class c ON c.oid = l.relation "
+                                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                                "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' "
+                                "AND l.mode = 'AccessExclusiveLock' AND NOT l.granted"
+                            ).fetchone()
+                            if row:
+                                break
+                            time.sleep(0.02)
+                        else:
+                            raise AssertionError("Session B never blocked on AccessExclusiveLock for public.spatial_ref_sys")
+                        ca.execute(f'REVOKE SELECT ON TABLE public.spatial_ref_sys FROM "{peer_role}"')
+                        ca.commit()
+                except BaseException as exc:
+                    errs["A"] = exc
+
+            ta = threading.Thread(target=session_a, daemon=True)
+            tb = threading.Thread(target=session_b, daemon=True)
+            ta.start()
+            tb.start()
+            ta.join(timeout=15)
+            tb.join(timeout=15)
+            assert not ta.is_alive() and not tb.is_alive(), "lock-order regression test timed out"
+            assert not errs, f"unexpected deadlock or lock error: {errs!r}"
+
+            # Security postconditions remain intact after 0006 completes under contention.
+            with psycopg.connect(dsn, autocommit=True) as c:
+                ver_num = int(c.execute("SHOW server_version_num").fetchone()[0])
+                priv_list = "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER" + (",MAINTAIN" if ver_num >= 170000 else "")
+                rls_enabled = c.execute(
+                    "SELECT c.relrowsecurity FROM pg_catalog.pg_class c "
+                    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys'"
+                ).fetchone()[0]
+                assert rls_enabled is True
+                for rname in ("anon", "authenticated"):
+                    assert c.execute(
+                        "SELECT has_table_privilege(%s, 'public.spatial_ref_sys', %s)",
+                        (rname, priv_list),
+                    ).fetchone()[0] is False
+                has_app_roles = bool(c.execute(
+                    "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname IN ('plsd_app', 'plsd_worker')"
+                ).fetchone())
+                if has_app_roles:
+                    pol_exists = bool(c.execute(
+                        "SELECT 1 FROM pg_catalog.pg_policies "
+                        "WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' "
+                        "AND policyname = 'plsd_spatial_select'"
+                    ).fetchone())
+                    assert pol_exists is True
+        finally:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+                for rname in created_roles:
+                    c.execute(f'DROP ROLE IF EXISTS "{rname}"')
+
+
+def test_grant_app_privileges_spatial_ref_sys_lock_order_prevents_deadlock(db_available):
+    """Regression test: grant_app_privileges() must acquire AccessExclusiveLock on
+    spatial_ref_sys via CREATE POLICY before GRANT SELECT updates pg_class.relacl,
+    even when the role's spatial_ref_sys policy does not yet exist (DROP POLICY IF EXISTS
+    alone does not acquire AccessExclusiveLock when the policy is absent).
+    """
+    if not db_available:
+        pytest.skip("no test database server")
+    import threading
+    import time
+
+    db_name = "logistics_gap_reg_" + uuid.uuid4().hex[:8]
+    peer_role = "plsd_gap_peer_" + uuid.uuid4().hex[:8]
+    app_role = "plsd_gap_app_" + uuid.uuid4().hex[:8]
+    url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", config.DATABASE_URL)
+    dsn = migrate.dsn_of(url)
+
+    with _role_snapshot():
+        try:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                is_super = c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]
+                if not is_super:
+                    pytest.skip("needs superuser to temporarily create test roles for lock-order verification")
+                c.execute(f'CREATE DATABASE "{db_name}"')
+                c.execute(f'CREATE ROLE "{peer_role}" NOLOGIN')
+                c.execute(f'CREATE ROLE "{app_role}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS')
+
+            migrate.migrate(url, MIGRATIONS)
+            with psycopg.connect(dsn, autocommit=True) as c:
+                if not c.execute("SELECT to_regclass('public.spatial_ref_sys') IS NOT NULL").fetchone()[0]:
+                    pytest.skip("public.spatial_ref_sys not present")
+                c.execute(f'GRANT SELECT ON TABLE public.spatial_ref_sys TO "{peer_role}"')
+
+            a_locked = threading.Event()
+            b_started = threading.Event()
+            errs: dict[str, BaseException] = {}
+
+            def session_b() -> None:
+                try:
+                    assert a_locked.wait(timeout=10), "Session A failed to acquire ShareUpdateExclusiveLock"
+                    b_started.set()
+                    # Call the unwrapped body so _retry_deadlock cannot mask a real deadlock.
+                    migrate.grant_app_privileges.__wrapped__(app_role, url)
+                except BaseException as exc:
+                    errs["B"] = exc
+
+            def session_a() -> None:
+                try:
+                    with psycopg.connect(dsn, autocommit=False) as ca:
+                        ca.execute("SET LOCAL lock_timeout = '10s'")
+                        ca.execute("SET LOCAL deadlock_timeout = '100ms'")
+                        ca.execute("LOCK TABLE public.spatial_ref_sys IN SHARE UPDATE EXCLUSIVE MODE")
+                        a_locked.set()
+                        assert b_started.wait(timeout=10), "Session B failed to start"
+                        deadline = time.monotonic() + 8.0
+                        while time.monotonic() < deadline:
+                            row = ca.execute(
+                                "SELECT 1 FROM pg_catalog.pg_locks l "
+                                "JOIN pg_catalog.pg_class c ON c.oid = l.relation "
+                                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                                "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' "
+                                "AND l.mode = 'AccessExclusiveLock' AND NOT l.granted"
+                            ).fetchone()
+                            if row:
+                                break
+                            time.sleep(0.02)
+                        else:
+                            raise AssertionError("Session B never blocked on AccessExclusiveLock for public.spatial_ref_sys")
+                        ca.execute(f'REVOKE SELECT ON TABLE public.spatial_ref_sys FROM "{peer_role}"')
+                        ca.commit()
+                except BaseException as exc:
+                    errs["A"] = exc
+
+            ta = threading.Thread(target=session_a, daemon=True)
+            tb = threading.Thread(target=session_b, daemon=True)
+            ta.start()
+            tb.start()
+            ta.join(timeout=15)
+            tb.join(timeout=15)
+            assert not ta.is_alive() and not tb.is_alive(), "grant_app_privileges lock-order regression test timed out"
+            assert not errs, f"unexpected deadlock or lock error: {errs!r}"
+
+            with psycopg.connect(dsn, autocommit=True) as c:
+                assert c.execute(
+                    "SELECT has_table_privilege(%s, 'public.spatial_ref_sys', 'SELECT')",
+                    (app_role,),
+                ).fetchone()[0] is True
+                assert c.execute(
+                    "SELECT 1 FROM pg_catalog.pg_policies "
+                    "WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' "
+                    "AND policyname = %s",
+                    (f"app_{app_role}"[:50] + "_spatial_select",),
+                ).fetchone() is not None
+        finally:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+                c.execute(f'DROP ROLE IF EXISTS "{peer_role}"')
+                c.execute(f'DROP ROLE IF EXISTS "{app_role}"')
+
+
+@pytest.mark.parametrize("mode", ["0005", "grant_app_privileges"])
+def test_app_table_lock_order_prevents_autovacuum_deadlock(db_available, tmp_path, mode):
+    """Deterministic regression test: both 0005 and grant_app_privileges() must acquire
+    AccessExclusiveLock on application tables (tested on public.locations) before REVOKE/GRANT
+    updates pg_class.relacl, preventing AB-BA deadlocks with concurrent autovacuum.
+    """
+    if not db_available:
+        pytest.skip("no test database server")
+    import shutil
+    import threading
+    import time
+
+    db_name = "logistics_app_dl_" + uuid.uuid4().hex[:8]
+    peer_role = "plsd_appdl_peer_" + uuid.uuid4().hex[:8]
+    app_role = "plsd_appdl_role_" + uuid.uuid4().hex[:8]
+    url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", config.DATABASE_URL)
+    dsn = migrate.dsn_of(url)
+
+    with _role_snapshot():
+        try:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                is_super = c.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").fetchone()[0]
+                if not is_super:
+                    pytest.skip("needs superuser to temporarily create test roles for lock-order verification")
+                c.execute(f'CREATE DATABASE "{db_name}"')
+                c.execute(f'CREATE ROLE "{peer_role}" NOLOGIN')
+                c.execute(f'CREATE ROLE "{app_role}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS')
+
+            if mode == "0005":
+                m_dir = tmp_path / "migrations_0004"
+                m_dir.mkdir(parents=True, exist_ok=True)
+                for f in sorted(MIGRATIONS.glob("*.sql")):
+                    if f.name[:4] <= "0004":
+                        shutil.copy2(f, m_dir / f.name)
+                migrate.migrate(url, m_dir)
+            else:
+                migrate.migrate(url, MIGRATIONS)
+
+            with psycopg.connect(dsn, autocommit=True) as c:
+                c.execute(f'GRANT SELECT ON TABLE public.locations TO "{peer_role}"')
+
+            sql_0005 = (MIGRATIONS / "0005_production_least_privilege.sql").read_text(encoding="utf-8")
+            a_locked = threading.Event()
+            b_started = threading.Event()
+            errs: dict[str, BaseException] = {}
+
+            def session_b() -> None:
+                try:
+                    assert a_locked.wait(timeout=10), "Session A failed to acquire ShareUpdateExclusiveLock"
+                    if mode == "0005":
+                        with psycopg.connect(dsn, autocommit=False) as cb:
+                            cb.execute("SET LOCAL lock_timeout = '10s'")
+                            cb.execute("SET LOCAL deadlock_timeout = '100ms'")
+                            b_started.set()
+                            cb.execute(sql_0005)
+                            cb.commit()
+                    else:
+                        b_started.set()
+                        # Call unwrapped body so _retry_deadlock cannot mask a real deadlock.
+                        migrate.grant_app_privileges.__wrapped__(app_role, url)
+                except BaseException as exc:
+                    errs["B"] = exc
+
+            def session_a() -> None:
+                try:
+                    with psycopg.connect(dsn, autocommit=False) as ca:
+                        ca.execute("SET LOCAL lock_timeout = '10s'")
+                        ca.execute("SET LOCAL deadlock_timeout = '100ms'")
+                        ca.execute("LOCK TABLE public.locations IN SHARE UPDATE EXCLUSIVE MODE")
+                        a_locked.set()
+                        assert b_started.wait(timeout=10), "Session B failed to start"
+                        deadline = time.monotonic() + 8.0
+                        while time.monotonic() < deadline:
+                            row = ca.execute(
+                                "SELECT 1 FROM pg_catalog.pg_locks l "
+                                "JOIN pg_catalog.pg_class c ON c.oid = l.relation "
+                                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                                "WHERE n.nspname = 'public' AND c.relname = 'locations' "
+                                "AND l.mode = 'AccessExclusiveLock' AND NOT l.granted"
+                            ).fetchone()
+                            if row:
+                                break
+                            time.sleep(0.02)
+                        else:
+                            raise AssertionError("Session B never blocked on AccessExclusiveLock for public.locations")
+                        ca.execute(f'REVOKE SELECT ON TABLE public.locations FROM "{peer_role}"')
+                        ca.commit()
+                except BaseException as exc:
+                    errs["A"] = exc
+
+            ta = threading.Thread(target=session_a, daemon=True)
+            tb = threading.Thread(target=session_b, daemon=True)
+            ta.start()
+            tb.start()
+            ta.join(timeout=15)
+            tb.join(timeout=15)
+            assert not ta.is_alive() and not tb.is_alive(), f"{mode} lock-order regression test timed out"
+            assert not errs, f"unexpected deadlock or lock error in {mode}: {errs!r}"
+
+            with psycopg.connect(dsn, autocommit=True) as c:
+                assert c.execute(
+                    "SELECT c.relrowsecurity FROM pg_catalog.pg_class c "
+                    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'public' AND c.relname = 'locations'"
+                ).fetchone()[0] is True
+                if mode == "grant_app_privileges":
+                    assert c.execute(
+                        "SELECT has_table_privilege(%s, 'public.locations', 'SELECT')",
+                        (app_role,),
+                    ).fetchone()[0] is True
+        finally:
+            with psycopg.connect(_admin_dsn(), autocommit=True) as c:
+                c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+                c.execute(f'DROP ROLE IF EXISTS "{peer_role}"')
+                c.execute(f'DROP ROLE IF EXISTS "{app_role}"')
 
 
 def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(hardened_scratch):

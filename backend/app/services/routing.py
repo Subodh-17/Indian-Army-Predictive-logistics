@@ -76,14 +76,18 @@ def rank_routes(evals: list, vehicles_eff: dict, dest_id: str, required: float =
     return rows
 
 
+def blocked_text(rows: list) -> str:
+    """Why the infeasible routes in `rows` cannot be used, e.g. "no available vehicle and route closed"."""
+    return " and ".join(sorted({r["blocked_reason"].lower() for r in rows if r["blocked_reason"]})) or "no corridor serves this location"
+
+
 def explain_selection(rows: list, dest_id: str) -> str:
     feas = [r for r in rows if r["feasible"]]
     if not feas:
-        why = sorted({r["blocked_reason"] for r in rows if r.get("blocked_reason")})
-        return "No feasible route: " + (" and ".join(w.lower() for w in why) if why else "no corridor serves this location") + "."
+        return f"No feasible route: {blocked_text(rows)}."
     ch = feas[0]["ev"]
     if len(feas) == 1:
-        tail = " (the other routes have no available vehicle)." if len(rows) > 1 else " (single-corridor location)."
+        tail = f" (other routes: {blocked_text(rows)})." if len(rows) > 1 else " (single-corridor location)."
         return f"{ch.id} is the only feasible corridor to {dest_id}{tail}"
     o = feas[1]["ev"]
     risk_txt = "lower route risk" if ch.risk <= o.risk else "higher route risk but shorter ETA"

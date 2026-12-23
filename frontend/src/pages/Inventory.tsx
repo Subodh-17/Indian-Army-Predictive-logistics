@@ -1,29 +1,44 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ApiError, get, post, useApi, useCatalog } from '../api'
 import IotFlow, { type FlowState } from '../components/IotFlow'
 import { useApp } from '../state'
 import { useAuth } from '../auth'
 import { usePalette } from '../theme'
-import { Async, Btn, act, Card, ConfirmDialog, DataTable, ErrorBox, GridHalf, PageHeader, SearchInput, StatusTag, Tag, useToast } from '../components/ui'
+import { Async, Btn, act, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, GridHalf, KV, Meter, PageHeader, Panel, SearchInput, StatusTag, Tag, useToast } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
-import { fx } from '../format'
+import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
+import { barPct, countByStatus, sortInventory, type SortKey } from '../insights'
+import { tone } from '../recommend'
 import type { InvItem, IotEvent, Status } from '../types'
 
-interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number }
+interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number | null }
 interface IotResult {
   event_id?: number; stock_before: number; stock_after: number; clipped_at_zero: boolean
-  item: { days_left: number; status: string } | null; location_status: string | null
+  item: { days_left: number | null; status: string } | null; location_status: string | null
   dashboard: { critical_items: number; warning_items: number; risk_index: number }; notice: string
   request?: { event_type: string; location_id: string; supply_id: string; quantity: number }
 }
 
+const COLUMNS: [SortKey, string][] = [
+  ['location', 'Location'], ['supply', 'Supply'], ['days_left', 'Days left'], ['stock', 'Stock'], ['safety_stock', 'Safety stock'], ['daily_use', 'Daily use'], ['shortage_14d', 'Short in 14 d'], ['status', 'Risk'],
+]
+const COVER_SCALE = 14      // days shown on the cover bars: the horizon of the risk rules
+
+function CoverBar({ i }: { i: InvItem }) {
+  const pct = i.days_left === null ? (i.status === 'NORMAL' ? 100 : 0) : barPct(i.days_left, COVER_SCALE)
+  const mark = i.route_feasible !== false && i.lead_days !== null ? Math.min(100, (i.lead_days / COVER_SCALE) * 100) : undefined
+  return <Meter pct={pct} mark={mark} tone={tone(i.status)} className="w-full" />
+}
+
 export default function Inventory() {
   const pal = usePalette()
-  const { route, navigate, sq, refreshKey, refresh } = useApp()
+  const { route, navigate, go, sq, refreshKey, refresh } = useApp()
   const { locs: LOCS, sups: SUPS } = useCatalog(refreshKey)
   const [f, setF] = useState({ l: route.loc ?? '', t: route.sup ?? '', s: route.status ?? '' })
   const [searchText, setSearchText] = useState('')
   const [selKey, setSelKey] = useState<string | null>(null)
+  const [allOnMobile, setAllOnMobile] = useState(false)
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'days_left', desc: false })
   const [flow, setFlow] = useState<FlowState | null>(null)
 
   useEffect(() => {
@@ -38,113 +53,169 @@ export default function Inventory() {
     )
   }
 
-  const inv = useApi<InvItem[]>(
-    '/api/inventory' + (sq ? sq + '&' : '?') + new URLSearchParams({ ...(f.l && { location: f.l }), ...(f.t && { supply: f.t }), ...(f.s && { risk: f.s }) }).toString(),
-    refreshKey,
-  )
+  // All positions in one request; filters, counts and sorting then respond at once and always agree with each other.
+  const inv = useApi<InvItem[]>('/api/inventory' + sq, refreshKey)
   const q = searchText.trim().toLowerCase()
-  const rows = (inv.data ?? []).filter(i => !q || i.location.toLowerCase().includes(q) || i.supply.toLowerCase().includes(q) || i.status.toLowerCase().includes(q))
+  const scope = useMemo(() => (inv.data ?? []).filter(i =>
+    (!f.l || i.location === f.l) && (!f.t || i.supply === f.t) && (!q || `${i.location} ${i.supply} ${i.status}`.toLowerCase().includes(q))), [inv.data, f.l, f.t, q])
+  const counts = countByStatus(scope)
+  const rows = useMemo(() => sortInventory(f.s ? scope.filter(i => i.status === f.s) : scope, sort.key, sort.desc), [scope, f.s, sort])
   const cur = rows.find(i => i.location + i.supply === selKey) ?? rows[0]
+  const filtered = Boolean(f.l || f.t || f.s || q)
+  const clearFilters = () => { setSearchText(''); updateFilters({ l: '', t: '', s: '' }) }
   const proj = useApi<Proj>(cur ? '/api/inventory/projection' + (sq ? sq + '&' : '?') + new URLSearchParams({ location: cur.location, supply: cur.supply }).toString() : null, refreshKey)
   const events = useApi<IotEvent[]>('/api/iot/events?limit=8', refreshKey)
 
   return (
     <div>
-      <PageHeader title="Inventory" subtitle="Stock positions against safety threshold, 14-day projections, and simulated RFID / ESP32 stock events." />
+      <PageHeader title="Inventory" subtitle="What each base holds, how long it lasts, and which positions need resupply first." />
 
-      <div className="panel px-3.5 py-2.5 mb-3 flex flex-wrap gap-3 items-center">
-        <div className="flex items-center gap-1.5">
-          <label className="text-mu font-mono text-xs uppercase tracking-wide" htmlFor="il">Location</label>
+      <div className="panel px-3.5 py-2.5 mb-4 flex flex-wrap gap-x-4 gap-y-2.5 items-center" role="group" aria-label="Inventory filters">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Risk">
+          {([['', 'All', scope.length], ['CRITICAL', 'Critical', counts.CRITICAL], ['WARNING', 'Warning', counts.WARNING], ['NORMAL', 'Normal', counts.NORMAL]] as const).map(([k, label, n]) => (
+            <Btn key={k} active={f.s === k} aria-pressed={f.s === k} onClick={() => updateFilters({ ...f, s: k })} className="max-md:min-h-[44px]" data-testid={`risk-filter-${k || 'ALL'}`}>
+              {label} <span className="tabular-nums">{n}</span>
+            </Btn>
+          ))}
+        </div>
+        <label className="text-sm text-mu flex items-center gap-1.5">Base
           <select id="il" value={f.l} onChange={e => updateFilters({ ...f, l: e.target.value })}>
             <option value="">All</option>
             {LOCS.map(x => <option key={x}>{x}</option>)}
           </select>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="text-mu font-mono text-xs uppercase tracking-wide" htmlFor="it">Supply</label>
+        </label>
+        <label className="text-sm text-mu flex items-center gap-1.5">Supply
           <select id="it" value={f.t} onChange={e => updateFilters({ ...f, t: e.target.value })}>
             <option value="">All</option>
             {SUPS.map(x => <option key={x}>{x}</option>)}
           </select>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <label className="text-mu font-mono text-xs uppercase tracking-wide" htmlFor="is">Risk</label>
-          <select id="is" value={f.s} onChange={e => updateFilters({ ...f, s: e.target.value })}>
-            <option value="">All</option>
-            {['CRITICAL', 'WARNING', 'NORMAL'].map(x => <option key={x}>{x}</option>)}
-          </select>
-        </div>
-        <SearchInput value={searchText} onChange={setSearchText} placeholder="Filter text (/)" className="w-44" />
-        <span className="font-mono text-xs ml-auto bg-ins px-2.5 py-1 border border-ln rounded" data-testid="item-count">{rows.length} items</span>
+        </label>
+        <SearchInput value={searchText} onChange={setSearchText} placeholder="Search (press /)" label="Search base, supply or risk" className="w-44" />
+        {filtered && <Btn onClick={clearFilters}>Clear filters</Btn>}
+        <span className="text-sm text-mu ml-auto tabular-nums" data-testid="item-count">{rows.length} items</span>
       </div>
 
-      {cur && (
-        <Card title={`Stock projection · ${cur.location} · ${cur.supply} · 14 d`} className="mb-3">
-          <Async state={proj} what="projection">
-            {p => (
-              <LineChartBox
-                xFormat={s => s}
-                height={220}
-                data={p.days.map((d, i) => ({ date: 'D+' + d, stock: p.projected_stock[i], safety: p.safety_stock })) as never}
-                lines={[{ key: 'stock', name: 'Projected stock', color: pal.accent }, { key: 'safety', name: 'Safety stock', color: pal.danger, dashed: true }]}
-              />
+      <Async state={inv} what="inventory">
+        {() => (
+          <div className="grid gap-4 mb-4 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
+            <Panel title="Stock positions" meta={`Bar: days of stock on a ${COVER_SCALE}-day scale. Tick: resupply lead time. A bar that ends before the tick runs out before resupply arrives.`}>
+              {!rows.length ? (
+                <EmptyState title="No positions match these filters" action={filtered ? <Btn onClick={clearFilters}>Clear filters</Btn> : undefined} />
+              ) : (<>
+                <div className="hidden md:block">
+                  <DataTable
+                    stickyFirstCol
+                    compact
+                    label="Inventory position"
+                    head={COLUMNS.map(([key, label]) => {
+                      const on = sort.key === key
+                      return (
+                        <button key={key} type="button" aria-label={`Sort by ${label}${on ? (sort.desc ? ', now descending' : ', now ascending') : ''}`} onClick={() => setSort({ key, desc: on ? !sort.desc : false })} className={`bg-transparent border-0 p-0 min-h-[24px] min-w-[24px] cursor-pointer text-xs font-medium ${on ? 'text-tx' : 'text-mu hover:text-tx'}`}>
+                          {label} <span aria-hidden>{on ? (sort.desc ? '↓' : '↑') : ''}</span>
+                        </button>
+                      )
+                    })}
+                  >
+                    {rows.map(i => (
+                      <tr key={i.location + i.supply} aria-current={cur === i ? 'true' : undefined} className={`row ${cur === i ? 'sel' : ''}`} {...act(() => setSelKey(i.location + i.supply))}>
+                        <td className="font-medium">{i.location}</td>
+                        <td>{i.supply}</td>
+                        <td>
+                          <span className="grid grid-cols-[38px_72px] items-center gap-2">
+                            <span className="tabular-nums text-right" title={i.days_left === null ? NO_STOCKOUT : undefined}>{formatCover(i.days_left)}</span><CoverBar i={i} />
+                          </span>
+                        </td>
+                        <td className="tabular-nums text-right">{fx(i.stock)}</td>
+                        <td className="tabular-nums text-right">{fx(i.safety_stock)}</td>
+                        <td className="tabular-nums text-right">{fx(i.daily_use)}</td>
+                        <td className="tabular-nums text-right">{i.shortage_14d > 0 ? fx(i.shortage_14d) : '—'}</td>
+                        <td><StatusTag s={i.status} /></td>
+                      </tr>
+                    ))}
+                  </DataTable>
+                </div>
+                <div className="md:hidden space-y-2">
+                  {(allOnMobile ? rows : rows.slice(0, 10)).map(i => (
+                    <button
+                      key={i.location + i.supply}
+                      type="button"
+                      aria-pressed={cur === i}
+                      onClick={() => { setSelKey(i.location + i.supply); document.getElementById('position-detail')?.scrollIntoView({ block: 'start' }) }}
+                      className={`w-full text-left border rounded p-3 cursor-pointer ${cur === i ? 'border-ac bg-ins' : 'border-ln bg-pn'}`}
+                    >
+                      <span className="flex items-center justify-between gap-2 mb-2">
+                        <span className="font-semibold text-base text-tx">{i.supply} · {i.location}</span>
+                        <StatusTag s={i.status} />
+                      </span>
+                      <CoverBar i={i} />
+                      <span className="block text-xs text-soft mt-2 tabular-nums">
+                        {formatCover(i.days_left)} days left ·{' '}
+                        {i.route_feasible !== false && i.lead_days !== null
+                          ? `resupply takes ${i.lead_days.toFixed(1)} d`
+                          : `no usable route${i.theoretical_lead_days != null ? ` (theoretical ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} units in stock
+                      </span>
+                    </button>
+                  ))}
+                  {rows.length > 10 && <Btn onClick={() => setAllOnMobile(v => !v)} className="w-full min-h-[44px]">{allOnMobile ? 'Show the first 10 only' : `Show all ${rows.length} positions`}</Btn>}
+                </div>
+              </>)}
+            </Panel>
+
+            {cur && (
+              <div id="position-detail" className="scroll-mt-14 max-lg:order-first lg:sticky lg:top-14">
+                <Panel title={`${cur.supply} at ${cur.location}`} action={<StatusTag s={cur.status} />}>
+                  {(() => {
+                    const unbounded = cur.days_left === null
+                    const feasible = cur.route_feasible !== false && cur.lead_days !== null
+                    const late = !unbounded && feasible && cur.days_left! < cur.lead_days!
+                    const coverSentence = unbounded
+                      ? `${NO_STOCKOUT} at the forecast demand.`
+                      : `Stock lasts ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
+                    const leadSentence = feasible
+                      ? ` Resupply takes ${cur.lead_days!.toFixed(1)} days${late ? ', so it would arrive too late.' : '.'}`
+                      : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
+                    return (
+                      <p className={`m-0 mb-3 text-base ${late || (!feasible && cur.status !== 'NORMAL') ? 'text-cr' : 'text-tx'}`} data-testid="position-summary">
+                        {coverSentence}{leadSentence}
+                      </p>
+                    )
+                  })()}
+                  <Async state={proj} what="projection">
+                    {p => (
+                      <LineChartBox
+                        xFormat={x => x}
+                        height={180}
+                        label={`Projected stock of ${cur.supply} at ${cur.location} over ${p.days.length} days against its safety stock`}
+                        data={p.days.map((d, i) => ({ date: 'D+' + d, stock: p.projected_stock[i], safety: p.safety_stock })) as never}
+                        lines={[{ key: 'stock', name: 'Projected stock', color: pal.accent }, { key: 'safety', name: 'Safety stock', color: pal.danger, dashed: true }]}
+                      />
+                    )}
+                  </Async>
+                  <div className="mt-3"><KV rows={[
+                    ['In stock', `${fx(cur.stock)} units`],
+                    ['Safety stock', `${fx(cur.safety_stock)} units${cur.below_safety ? ' (stock is below it)' : ''}`],
+                    ['Use per day', `${fx(cur.daily_use)} units`],
+                    ['Short in 14 days', `${fx(cur.shortage_14d)} units`],
+                    ['Suggested resupply', `${fx(cur.replenish_qty)} units`],
+                  ]} /></div>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <Btn onClick={() => go('fc', { loc: cur.location, sup: cur.supply })}>Open forecast</Btn>
+                    <Btn onClick={() => go('gis', { loc: cur.location })}>Open routes</Btn>
+                  </div>
+                </Panel>
+              </div>
             )}
-          </Async>
-        </Card>
-      )}
+          </div>
+        )}
+      </Async>
 
       <RiskBasis refreshKey={refreshKey} />
 
-      <Card title="Inventory position" className="mb-3">
-        <Async state={inv} what="inventory">
-          {() => (
-            <>
-              <div className="hidden md:block">
-                <DataTable stickyFirstCol label="Inventory position" head={['Location', 'Supply', 'Stock', 'Safety', 'Daily use', 'Days left', 'Pred. shortage 14 d', 'Risk']}>
-                  {rows.map(i => (
-                    <tr key={i.location + i.supply} className={`row ${cur && cur.location + cur.supply === i.location + i.supply ? 'sel' : ''}`} {...act(() => setSelKey(i.location + i.supply))}>
-                      <td className="font-mono font-semibold">{i.location}</td>
-                      <td>{i.supply}</td>
-                      <td className="font-mono tabular-nums">{fx(i.stock)}</td>
-                      <td className="font-mono tabular-nums">{fx(i.safety_stock)}</td>
-                      <td className="font-mono tabular-nums">{fx(i.daily_use)}</td>
-                      <td className="font-mono tabular-nums">{i.days_left.toFixed(1)}</td>
-                      <td className="font-mono tabular-nums">{fx(i.shortage_14d)}</td>
-                      <td><StatusTag s={i.status} /></td>
-                    </tr>
-                  ))}
-                  {!rows.length && <tr><td colSpan={8}>No items match filters.</td></tr>}
-                </DataTable>
-              </div>
-              <div className="md:hidden space-y-2">
-                {rows.map(i => (
-                  <button
-                    key={i.location + i.supply}
-                    type="button"
-                    onClick={() => setSelKey(i.location + i.supply)}
-                    className={`w-full text-left border rounded p-2.5 cursor-pointer ${cur && cur.location + cur.supply === i.location + i.supply ? 'border-ac bg-ins' : 'border-ln bg-pn'}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-base text-tx">{i.location} · {i.supply}</span>
-                      <StatusTag s={i.status} />
-                    </div>
-                    <div className="text-xs text-mu font-mono mt-1">
-                      Stock {fx(i.stock)} / Safety {fx(i.safety_stock)} · {i.days_left.toFixed(1)} d left · Short {fx(i.shortage_14d)}
-                    </div>
-                  </button>
-                ))}
-                {!rows.length && <div className="text-sm text-mu">No items match filters.</div>}
-              </div>
-            </>
-          )}
-        </Async>
-      </Card>
-
-      <IotFlow state={flow} />
+      {flow && <IotFlow state={flow} />}
 
       <GridHalf>
         <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
-        <Card title="Recent simulated RFID / ESP32 events · PostgreSQL iot_events">
+        <Card title="Latest simulated scans">
           <Async state={events} what="IoT events">
             {ev => (
               <DataTable compact label="Recent simulated telemetry events" head={['ID', 'Device', 'Type', 'Location', 'Supply', 'Qty', 'Stock']}>
@@ -159,7 +230,7 @@ export default function Inventory() {
                     <td className="font-mono tabular-nums">{fx(e.stock_before)} → {fx(e.stock_after)}</td>
                   </tr>
                 ))}
-                {!ev.length && <tr><td colSpan={7}>No events yet. Send one on the left.</td></tr>}
+                {!ev.length && <tr><td colSpan={7}>No scans recorded yet.</td></tr>}
               </DataTable>
             )}
           </Async>
@@ -180,8 +251,8 @@ function RiskBasis({ refreshKey }: { refreshKey?: number }) {
   const b = useApi<Basis>('/api/inventory/risk-basis', refreshKey)
   return (
     <details className="panel p-3.5 mb-3" data-testid="risk-basis">
-      <summary className="cursor-pointer font-mono text-xs tracking-[.1em] font-semibold text-mu hover:text-tx select-none uppercase">
-        How is this risk estimated? · Source, horizon, limitations
+      <summary className="cursor-pointer text-sm font-medium text-mu hover:text-tx select-none">
+        How is this risk estimated? Source, horizon and limitations
       </summary>
       <Async state={b} what="risk method">
         {x => (
@@ -219,7 +290,7 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
           before = { critical: Number(d.kpis.critical_shortages), risk: Number(d.kpis.risk_index) }
           if (opts?.item) {
             const it = await get<InvItem[]>(`/api/inventory?location=${opts.item.l}&supply=${opts.item.s}`)
-            if (it[0]) { before.itemStatus = it[0].status; before.itemDays = it[0].days_left }
+            if (it[0]) { before.itemStatus = it[0].status; before.itemDays = it[0].days_left ?? undefined }
           }
         } catch { before = undefined }
       }
@@ -260,16 +331,16 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
         <label className="text-xs text-mu">Location<br /><select value={v.location_id} onChange={e => setV({ ...v, location_id: e.target.value })}>{LOCS.map(x => <option key={x}>{x}</option>)}</select></label>
         <label className="text-xs text-mu">Supply<br /><select value={v.supply_id} onChange={e => setV({ ...v, supply_id: e.target.value })}>{SUPS.map(x => <option key={x}>{x}</option>)}</select></label>
         <label className="text-xs text-mu">Quantity<br /><input type="number" min={0} step={10} className="w-24" value={v.quantity} onChange={e => setV({ ...v, quantity: Number(e.target.value) })} /></label>
-        <Btn type="submit" primary disabled={busy}>SEND SCAN</Btn>
-        <Btn disabled={busy} onClick={() => void run(async () => (await post<{ events: IotResult[] }>('/api/iot/simulate', { count: 5 })).events, { toast: 'Executed 5 simulated telemetry events' })}>RUN SIMULATOR ×5</Btn>
-        {can('admin') && <Btn disabled={busy} onClick={() => setConfirmReset(true)} data-testid="reset-inventory">RESET INVENTORY</Btn>}
+        <Btn type="submit" primary disabled={busy}>Send scan</Btn>
+        <Btn disabled={busy} onClick={() => void run(async () => (await post<{ events: IotResult[] }>('/api/iot/simulate', { count: 5 })).events, { toast: 'Executed 5 simulated telemetry events' })}>Simulate 5 scans</Btn>
+        {can('admin') && <Btn disabled={busy} onClick={() => setConfirmReset(true)} data-testid="reset-inventory">Reset inventory</Btn>}
       </form>
 
       {confirmReset && (
         <ConfirmDialog
           title="Reset all inventory?"
           phrase="RESET"
-          confirmLabel="RESET INVENTORY"
+          confirmLabel="Reset inventory"
           busy={busy}
           onCancel={closeReset}
           onConfirm={() => { setConfirmReset(false); void run(async () => { await post('/api/iot/reset'); return [] }, { reset: true, toast: 'Inventory restored to seeded scenario state' }) }}
@@ -284,7 +355,7 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
             <div key={i} className="mb-1.5 border-l-[3px] border-ac pl-2 bg-ins py-1">
               {o.request && <b>{o.request.event_type} {o.request.location_id}/{o.request.supply_id} ×{fx(o.request.quantity)} · </b>}
               stock {fx(o.stock_before)} → <b>{fx(o.stock_after)}</b>{o.clipped_at_zero ? ' (clipped at 0)' : ''}
-              {o.item && <> · cover {o.item.days_left.toFixed(1)} d · {o.item.status}</>} · dashboard: {o.dashboard.critical_items} critical, risk {o.dashboard.risk_index}/100
+              {o.item && <> · cover {formatCover(o.item.days_left)} d · {o.item.status}</>} · dashboard: {o.dashboard.critical_items} critical, risk {o.dashboard.risk_index}/100
             </div>
           ))}
           <div className="text-mu text-xs">{out[0].notice}</div>

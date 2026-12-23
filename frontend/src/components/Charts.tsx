@@ -25,7 +25,7 @@ export function LineChartBox({ data, lines, band, height = 250, xFormat = dd, re
           <XAxis dataKey="date" tickFormatter={xFormat} {...AX} minTickGap={28} />
           <YAxis tickFormatter={v => fx(v)} {...AX} width={56} domain={domain ?? [0, 'auto']} allowDataOverflow={false} />
           <Tooltip {...TT} formatter={(v: unknown) => Array.isArray(v) ? `${fx(v[0] as number)} – ${fx(v[1] as number)}` : fx(v as number)} labelFormatter={l => xFormat(String(l))} />
-          <Legend />
+          <Legend formatter={v => <span style={{ color: pal.tx }}>{v}</span>} />
           {band && <Area dataKey={band.key} name={band.name} stroke="none" fill={pal.accent} fillOpacity={0.18} isAnimationActive={false} />}
           {lines.map(l => <Line key={l.key} dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={1.8} dot={false} strokeDasharray={l.dashed ? '5 4' : undefined} connectNulls={false} isAnimationActive={false} />)}
           {refLine && <ReferenceLine y={refLine.y} stroke={pal.danger} strokeDasharray="4 4" label={{ value: refLine.label, fill: pal.danger, fontSize: 12, position: 'insideTopRight' }} />}

@@ -77,11 +77,13 @@ class InventoryOut(BaseModel):
     stock: float
     safety_stock: float
     daily_use: float
-    days_left: float
+    days_left: float | None
     shortage_14d: int
     status: str
-    lead_days: float
-    stockout_date: str
+    lead_days: float | None
+    theoretical_lead_days: float
+    route_feasible: bool
+    stockout_date: str | None
     replenish_qty: int
     below_safety: bool
 
@@ -90,9 +92,11 @@ class AlertOut(BaseModel):
     location: str
     supply: str
     severity: str
-    days_cover: float
+    days_cover: float | None
     stockout_date: str | None
-    lead_days: float
+    lead_days: float | None
+    theoretical_lead_days: float
+    route_feasible: bool
     message: str
 
 
@@ -103,8 +107,8 @@ class PriorityOut(BaseModel):
     status: str
     score: int
     components: dict
-    days_cover: float
-    stockout_date: str
+    days_cover: float | None
+    stockout_date: str | None
     replenish_qty: int
     best_route: str | None
     route_feasible: bool

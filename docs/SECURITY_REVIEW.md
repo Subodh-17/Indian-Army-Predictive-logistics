@@ -46,7 +46,7 @@ This document lists the controls implemented, the checks that were actually perf
 ## Dependency advisories (V7.1, freshly executed)
 | Scope | Tool | Result |
 |---|---|---|
-| Python runtime (pinned lock) | `pip-audit -r backend/requirements.txt --no-deps` | no known vulnerabilities |
+| Python runtime (pinned lock) | `pip-audit -r backend/requirements.txt --no-deps` | none known when run for V7.1; advisories change, so rerun before every release |
 | npm production dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
 | npm including build tooling | `npm audit` | **5 high-severity reports, all from one advisory** (below) |
 

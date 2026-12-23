@@ -1,14 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ApiError, get } from './api'
+import { ApiError, get, useApi, useIsFetching } from './api'
 import { AuthProvider, useAuth, type Role } from './auth'
 import { AppProvider, useApp, type Tab } from './state'
 import { ThemeProvider, useTheme } from './theme'
-import type { Health } from './types'
-import { Btn, Loading, ToastProvider } from './components/ui'
-import { FreshnessStamp } from './components/FreshnessStamp'
+import type { Health, Loc } from './types'
+import { Btn, Loading, ToastProvider, useModal, useToast } from './components/ui'
 import { describeBuild } from './apiBase'
-import { roadLabel, weatherLabel } from './format'
+import { roadLabel, utcDate, weatherLabel } from './format'
 import { createPoller, healthSignature } from './polling'
+import { describeService } from './serviceStatus'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
 
@@ -21,19 +21,12 @@ const Models = lazy(() => import('./pages/Models'))
 const System = lazy(() => import('./pages/System'))
 const Users = lazy(() => import('./pages/Users'))
 
-const PRIMARY_NAV: [Tab, string, Role][] = [
-  ['dash', 'Dashboard', 'viewer'],
-  ['gis', 'Map', 'viewer'],
-  ['fc', 'Forecast', 'viewer'],
-  ['inv', 'Inventory', 'viewer'],
-  ['sim', 'Simulation', 'viewer'],
-  ['mdl', 'Models', 'viewer'],
+const NAV: { group: string; items: [Tab, string, Role][] }[] = [
+  { group: 'Situation', items: [['dash', 'Dashboard', 'viewer'], ['gis', 'Map', 'viewer'], ['inv', 'Inventory', 'viewer']] },
+  { group: 'Planning', items: [['fc', 'Forecast', 'viewer'], ['sim', 'Simulation', 'viewer']] },
+  { group: 'Assurance', items: [['mdl', 'Models', 'viewer'], ['sys', 'System', 'viewer'], ['usr', 'Users', 'admin']] },
 ]
-
-const UTILITY_NAV: [Tab, string, Role][] = [
-  ['sys', 'System', 'viewer'],
-  ['usr', 'Users', 'admin'],
-]
+const STATUS_DOT = { ok: 'bg-ok', wr: 'bg-wrf', cr: 'bg-cr', '': 'bg-mu' }
 
 const ICONS: Record<Tab, React.ReactNode> = {
   dash: <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>,
@@ -60,8 +53,8 @@ function ThemeToggle({ compact = false }: { compact?: boolean }) {
       title={light ? 'Switch to dark theme' : 'Switch to light theme'}
       className={`flex items-center ${compact ? 'justify-center px-1' : 'justify-between px-2.5'} min-h-[36px] max-md:min-h-[44px] border border-ln bg-pn2 text-tx py-1.5 rounded cursor-pointer text-xs hover:border-mu w-full transition-colors`}
     >
-      <span className={`font-mono tracking-wider font-semibold ${compact ? 'sr-only' : 'text-xs'}`}>
-        {light ? 'LIGHT THEME' : 'DARK THEME'}
+      <span className={`font-medium ${compact ? 'sr-only' : 'text-xs'}`}>
+        {light ? 'Light theme' : 'Dark theme'}
       </span>
       <span aria-hidden className="inline-block w-7 h-3.5 border border-mu/70 rounded-full relative bg-pn shrink-0">
         <i className={`absolute top-px w-2.5 h-2.5 rounded-full bg-act transition-all duration-150 ${light ? 'left-[14px]' : 'left-px'}`} />
@@ -71,27 +64,20 @@ function ThemeToggle({ compact = false }: { compact?: boolean }) {
 }
 
 function Shell() {
-  const { tab, go, scenario, scenarioActive, resetScenario, headerMeta } = useApp()
-  const { user, logout, can } = useAuth()
+  const { tab, go, scenario, scenarioActive, resetScenario, sq, refreshKey, refresh } = useApp()
+  const { user, logout, can, recheck } = useAuth()
   const [loginOpen, setLoginOpen] = useState(false)
-  const [outErr, setOutErr] = useState<string | null>(null)
+  const { push } = useToast()
+  const signOut = () => { logout().catch(() => push('Sign-out failed. You are still signed in; try again.', 'cr')) }
   const [health, setHealth] = useState<Health | null>(null)
   const [hErr, setHErr] = useState<ApiError | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreSheetRef = useRef<HTMLDivElement>(null)
-  const moreOpenerRef = useRef<Element | null>(null)
-  useEffect(() => {
-    if (moreOpen) {
-      moreOpenerRef.current = document.activeElement
-      const id = window.setTimeout(() => {
-        moreSheetRef.current?.querySelector<HTMLElement>('button')?.focus()
-      }, 0)
-      return () => window.clearTimeout(id)
-    } else if (moreOpenerRef.current instanceof HTMLElement && moreOpenerRef.current.isConnected) {
-      moreOpenerRef.current.focus()
-      moreOpenerRef.current = null
-    }
-  }, [moreOpen])
+  useModal(moreSheetRef, () => setMoreOpen(false), moreOpen)
+  const fetching = useIsFetching()
+  // The same scenario-aware source for every page, so the count is right after a deep link, a scan or a scenario change.
+  const bases = useApi<Loc[]>('/api/locations' + sq, refreshKey)
+  const critCount = bases.data?.filter(l => l.status === 'CRITICAL').length ?? 0
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem('rail-collapsed') === '1' } catch { return false }
   })
@@ -99,13 +85,21 @@ function Shell() {
 
   useEffect(() => { if (user) setLoginOpen(false) }, [user])
 
+  // One poller watches the service; when it answers again after a failure, every page reloads once.
+  const pollNow = useRef<() => void>(() => {})
+  const recovered = useRef(() => {})
+  recovered.current = () => { refresh(); if (!user) recheck() }
   useEffect(() => {
     let alive = true
+    let failing = false
     const poller = createPoller(
       () =>
         get<Health>('/api/health')
-          .then(h => { if (alive) { setHealth(h); setHErr(null) } return healthSignature(h) })
-          .catch(e => { if (alive) { setHErr(e); setHealth(null) } return null }),
+          .then(h => {
+            if (alive) { setHealth(h); setHErr(null); if (failing) recovered.current(); failing = false }
+            return healthSignature(h)
+          })
+          .catch(e => { if (alive) { setHErr(e); setHealth(null); failing = true } return null }),
       {
         isHidden: () => document.visibilityState === 'hidden',
         setTimer: (fn, ms) => window.setTimeout(fn, ms),
@@ -113,6 +107,7 @@ function Shell() {
       },
     )
     const onVis = () => poller.visibilityChanged()
+    pollNow.current = onVis
     document.addEventListener('visibilitychange', onVis)
     poller.start()
     return () => { alive = false; poller.stop(); document.removeEventListener('visibilitychange', onVis) }
@@ -126,10 +121,6 @@ function Shell() {
       return tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && moreOpen) {
-        setMoreOpen(false)
-        return
-      }
       if (e.ctrlKey || e.metaKey || e.altKey || isEditable(e.target)) return
       if (e.key === '/') {
         const searchEl = document.querySelector<HTMLInputElement>('[data-search-input="true"]')
@@ -155,7 +146,7 @@ function Shell() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [go, moreOpen])
+  }, [go])
 
   function toggleRail() {
     setRailCollapsed(prev => {
@@ -165,11 +156,11 @@ function Shell() {
     })
   }
 
-  const down = hErr !== null || (health !== null && health.status !== 'ok')
+  const service = describeService(hErr, health)
   const build = describeBuild(import.meta.env.VITE_GIT_SHA, health?.build?.git_sha)
   const fcStatus = health?.components?.forecast_model?.status
-  const modelFamily = headerMeta.modelFamily ?? health?.components?.forecast_model?.family
-  const critCount = headerMeta.critical ?? null
+  const modelFamily = health?.components?.forecast_model?.family
+  const scenarioNow = health?.scenario_now
 
   const page =
     tab === 'notfound' ? <NotFound />
@@ -195,7 +186,7 @@ function Shell() {
 
       <div className={`grid min-h-screen grid-cols-1 ${desktopGridClass}`}>
         {/* Left Navigation Rail (Tablet 56px compact, Desktop 220px collapsible) */}
-        <aside className="hidden md:flex flex-col justify-between bg-side border-r border-ln py-3 px-2 select-none">
+        <aside className="hidden md:flex flex-col justify-between gap-3 bg-side border-r border-ln py-3 px-2 select-none sticky top-0 h-screen overflow-y-auto">
           <div className="space-y-3">
             <div className={`flex items-center ${railCollapsed ? 'justify-center' : 'justify-between'} px-1 pb-2.5 border-b border-ln`}>
               <div className={railCollapsed ? 'sr-only' : 'hidden xl:block'}>
@@ -208,47 +199,30 @@ function Shell() {
             </div>
 
             <nav aria-label="Primary navigation" className="space-y-1">
-              {PRIMARY_NAV.filter(n => can(n[2])).map(([k, label]) => {
-                const active = tab === k
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => go(k)}
-                    aria-label={label}
-                    aria-current={active ? 'page' : undefined}
-                    title={label}
-                    className={`flex items-center gap-2.5 w-full ${railCollapsed ? 'justify-center px-0' : 'justify-center xl:justify-start px-2.5'} py-2 border-l-2 rounded-r cursor-pointer text-sm transition-colors ${
-                      active ? 'border-ac bg-hov text-hi font-semibold' : 'border-transparent text-tx/80 hover:bg-pn2 hover:text-tx'
-                    }`}
-                  >
-                    <span className={active ? 'text-act' : 'text-mu'}>{ICONS[k]}</span>
-                    <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:truncate'}>{label}</span>
-                  </button>
-                )
-              })}
-
-              <div className="my-2 border-t border-ln" />
-
-              {UTILITY_NAV.filter(n => can(n[2])).map(([k, label]) => {
-                const active = tab === k
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => go(k)}
-                    aria-label={label}
-                    aria-current={active ? 'page' : undefined}
-                    title={label}
-                    className={`flex items-center gap-2.5 w-full ${railCollapsed ? 'justify-center px-0' : 'justify-center xl:justify-start px-2.5'} py-2 border-l-2 rounded-r cursor-pointer text-sm transition-colors ${
-                      active ? 'border-ac bg-hov text-hi font-semibold' : 'border-transparent text-tx/80 hover:bg-pn2 hover:text-tx'
-                    }`}
-                  >
-                    <span className={active ? 'text-act' : 'text-mu'}>{ICONS[k]}</span>
-                    <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:truncate'}>{label}</span>
-                  </button>
-                )
-              })}
+              {NAV.map(({ group, items }, gi) => (
+                <div key={group} className={gi ? 'pt-2 mt-2 border-t border-ln space-y-1' : 'space-y-1'}>
+                  <div className={railCollapsed ? 'hidden' : 'hidden xl:block px-2.5 pb-0.5 text-xs text-mu'}>{group}</div>
+                  {items.filter(n => can(n[2])).map(([k, label]) => {
+                    const active = tab === k
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => go(k)}
+                        aria-label={label}
+                        aria-current={active ? 'page' : undefined}
+                        title={label}
+                        className={`flex items-center gap-2.5 w-full ${railCollapsed ? 'justify-center px-0' : 'justify-center xl:justify-start px-2.5'} py-2 border-l-2 rounded-r cursor-pointer text-sm transition-colors ${
+                          active ? 'border-ac bg-hov text-hi font-semibold' : 'border-transparent text-tx/80 hover:bg-pn2 hover:text-tx'
+                        }`}
+                      >
+                        <span className={active ? 'text-act' : 'text-mu'}>{ICONS[k]}</span>
+                        <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:truncate'}>{label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
             </nav>
           </div>
 
@@ -274,21 +248,20 @@ function Shell() {
                   className="w-full justify-center"
                   title="Sign out"
                   aria-label="Sign out"
-                  onClick={() => { setOutErr(null); logout().catch(() => setOutErr('Sign-out failed. Try again.')) }}
+                  onClick={signOut}
                 >
-                  <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:inline'}>SIGN OUT</span>
+                  <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:inline'}>Sign out</span>
                   <span className={railCollapsed ? 'inline font-mono' : 'xl:hidden font-mono'}>⏻</span>
                 </Btn>
-                {outErr && <div role="alert" className="text-cr mt-1 text-xs">{outErr}</div>}
               </div>
             ) : (
               <div className="panel p-2 text-xs" data-testid="evaluator-box">
                 <div className={railCollapsed ? 'sr-only' : 'hidden xl:block mb-2'}>
-                  <div className="text-mu font-mono uppercase">Evaluator mode</div>
-                  <div className="text-tx font-semibold" data-testid="evaluator-indicator">Read only</div>
+                  <div className="text-tx font-semibold">Evaluator mode</div>
+                  <div className="text-mu" data-testid="evaluator-indicator">Read only</div>
                 </div>
                 <Btn primary onClick={() => setLoginOpen(true)} className="w-full justify-center" data-testid="sign-in-btn" title="Sign in">
-                  <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:inline'}>SIGN IN</span>
+                  <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:inline'}>Sign in</span>
                   <span className={railCollapsed ? 'inline font-mono' : 'xl:hidden font-mono'}>→</span>
                 </Btn>
               </div>
@@ -298,48 +271,43 @@ function Shell() {
 
         {/* Main Viewport */}
         <main id="main" tabIndex={-1} className="min-w-0 flex flex-col outline-none">
-          {/* Condensed Sticky Status Bar (< 56px tall so content starts <= 120px from top) */}
-          <header className="flex items-center justify-between gap-2 px-3 md:px-4 min-h-[40px] py-1.5 border-b border-ln bg-side font-mono text-xs text-mu sticky top-0 z-[1000]">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <span className={`inline-block w-2 h-2 rounded-full ${down ? 'bg-cr' : 'bg-ok'}`} />
-                <b className="text-tx">
-                  {hErr?.code === 'BACKEND_UNREACHABLE' ? 'UNREACHABLE' : hErr?.code === 'NOT_READY' ? 'STARTING' : down ? 'DB OFFLINE' : fcStatus === 'fallback_to_statistical' ? 'FALLBACK' : health ? 'NOMINAL' : 'CONNECTING'}
-                </b>
+          {/* Status bar */}
+          <header className="flex items-center justify-between gap-2 px-3 md:px-5 min-h-[44px] py-1.5 border-b border-ln bg-side text-xs text-mu sticky top-0 z-[1000]">
+            {fetching && <div className="absolute inset-x-0 -bottom-px h-0.5 bg-ac animate-pulse" aria-hidden="true" data-testid="progress-bar" />}
+            <div className="flex items-center gap-x-4 gap-y-1 min-w-0 flex-wrap">
+              <span className="flex items-center gap-1.5 whitespace-nowrap" data-testid="service-status">
+                <span aria-hidden className={`inline-block w-2 h-2 rounded-full ${STATUS_DOT[service.tone]}`} />
+                <b className="text-tx font-semibold">{service.label}</b>
               </span>
               <span className="hidden sm:inline whitespace-nowrap">
-                DB <b className="text-tx" data-testid="db-status">{health?.database.connected ? 'POSTGIS ' + (health.database.postgis?.split(' ')[0] ?? '') : hErr || health ? 'DOWN' : '…'}</b>
+                Database <b className="text-tx font-medium" data-testid="db-status">{service.database === 'up' ? (health?.database.postgis ? 'PostGIS ' + health.database.postgis.split(' ')[0] : 'connected') : service.database === 'down' ? 'down' : hErr ? 'not checked' : '…'}</b>
               </span>
-              <span className="hidden md:inline whitespace-nowrap" title="Forecast model driving inventory and alerts">
-                MODEL <b className="text-tx" data-testid="active-model">{modelFamily ? (modelFamily === 'machine_learning' ? 'TRAINED ML' : 'STATISTICAL') : '…'}</b>
+              <span className="hidden lg:inline whitespace-nowrap" title="Forecast model behind the inventory and risk figures">
+                Forecast model <b className="text-tx font-medium" data-testid="active-model">{modelFamily ? (modelFamily === 'machine_learning' ? 'trained ML' : 'statistical') : '…'}</b>
               </span>
-              <span className="hidden lg:inline">
-                {headerMeta.freshness && (
-                  <FreshnessStamp
-                    historyThrough={headerMeta.freshness.history_through}
-                    forecastsGeneratedAt={headerMeta.freshness.forecasts_generated_at}
-                    compact
-                  />
-                )}
-              </span>
+              {scenarioNow && (
+                <span className="hidden md:inline whitespace-nowrap" data-testid="scenario-clock" title="Everything on screen belongs to a fictional scenario whose clock is fixed at this day. It does not follow today's date.">
+                  Scenario day <b className="text-tx font-medium">{utcDate(scenarioNow)}</b> (fixed)
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {critCount !== null && critCount > 0 && (
+              {critCount > 0 && (
                 <button
                   type="button"
                   onClick={() => go('dash')}
                   data-testid="critical-chip"
-                  className="cursor-pointer border border-cr/60 text-cr min-h-[32px] px-2.5 py-0.5 rounded bg-cr/10 hover:bg-cr/20 font-mono text-xs font-semibold flex items-center gap-1"
+                  className="cursor-pointer border border-cr/60 text-cr min-h-[32px] max-md:min-h-[44px] px-2.5 py-0.5 rounded bg-cr/10 hover:bg-cr/20 text-xs font-semibold flex items-center gap-1"
                 >
-                  ▲ {critCount} CRITICAL
+                  <span aria-hidden>▲</span> {critCount} critical {critCount === 1 ? 'base' : 'bases'}
                 </button>
               )}
               {!user && (
                 <button
                   type="button"
                   onClick={() => setLoginOpen(true)}
-                  className="md:hidden min-h-[32px] px-2.5 border border-ac rounded bg-ac text-onac font-mono text-xs font-semibold cursor-pointer"
+                  className="md:hidden min-h-[44px] px-3 border border-ac rounded bg-ac text-onac text-xs font-semibold cursor-pointer"
                 >
                   Sign in
                 </button>
@@ -347,13 +315,10 @@ function Shell() {
             </div>
           </header>
 
-          {down && (
-            <div role="alert" className="bg-errbg border-b border-cr text-errtx px-4 py-1.5 text-sm">
-              {hErr?.code === 'BACKEND_UNREACHABLE'
-                ? 'The service is unreachable. Data on screen may be out of date.'
-                : hErr?.code === 'NOT_READY'
-                  ? 'The service is starting up (database migrations and forecasts).'
-                  : 'The database is not responding. Data on screen may be out of date.'}
+          {service.message && (
+            <div role="alert" data-testid="service-banner" className={`border-b px-3 md:px-5 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-2 ${service.tone === 'wr' ? 'bg-warnbg border-wr text-wr' : 'bg-errbg border-cr text-errtx'}`}>
+              <span className="min-w-0 flex-1 basis-64">{service.message}</span>
+              <Btn onClick={() => pollNow.current()} data-testid="check-now">Check now</Btn>
             </div>
           )}
 
@@ -365,7 +330,7 @@ function Shell() {
 
           {scenarioActive && (
             <div className="bg-warnbg border-b border-wr text-wr px-4 py-1.5 text-sm flex gap-3 items-center flex-wrap" data-testid="scenario-banner">
-              SCENARIO ACTIVE — demand +{Math.round(scenario.demand * 100)}% · weather {weatherLabel(scenario.weather)} · road {roadLabel(scenario.road)} · fleet {Math.round(scenario.vehicles * 100)}%
+              SCENARIO ACTIVE: demand +{Math.round(scenario.demand * 100)}% · weather {weatherLabel(scenario.weather)} · road {roadLabel(scenario.road)} · fleet {Math.round(scenario.vehicles * 100)}%
               <Btn onClick={resetScenario}>Clear</Btn>
             </div>
           )}
@@ -378,7 +343,7 @@ function Shell() {
 
           <footer className="hidden md:flex bg-footbg border-t border-ac/50 text-act px-4 py-1.5 text-xs items-center justify-between flex-wrap gap-2">
             <div>
-              <b>Decision Support Only</b> — Illustrative scenario with fictional coordinates and simulated telemetry. Final decisions remain with authorised personnel.
+              <b>Decision support only.</b> Fictional scenario with simulated telemetry, not operational records. Final decisions remain with authorised personnel.
             </div>
             <div className="font-mono text-xs text-mu" data-testid="build-stamp" title="Commit the web app and API were built from">
               web {build.web ?? 'dev'} · api {build.api ?? (health ? 'unknown' : '…')}
@@ -412,7 +377,7 @@ function Shell() {
           onClick={() => setMoreOpen(v => !v)}
           aria-expanded={moreOpen}
           className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-xs cursor-pointer ${
-            moreOpen || ['fc', 'sim', 'mdl', 'sys', 'usr'].includes(tab) ? 'text-act font-semibold bg-hov/50' : 'text-mu'
+            moreOpen || ['fc', 'mdl', 'sys', 'usr', 'sim'].includes(tab) ? 'text-act font-semibold bg-hov/50' : 'text-mu'
           }`}
         >
           <span className="font-mono text-base leading-none">•••</span>
@@ -450,7 +415,7 @@ function Shell() {
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-ln text-xs font-mono text-mu">
               <span>{user ? `${user.username} (${user.role})` : 'Evaluator (Read-only)'}</span>
               {user ? (
-                <Btn onClick={() => { setMoreOpen(false); void logout() }}>Sign out</Btn>
+                <Btn onClick={() => { setMoreOpen(false); signOut() }}>Sign out</Btn>
               ) : (
                 <Btn primary onClick={() => { setMoreOpen(false); setLoginOpen(true) }}>Sign in</Btn>
               )}

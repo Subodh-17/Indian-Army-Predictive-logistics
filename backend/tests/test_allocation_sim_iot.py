@@ -184,3 +184,121 @@ def test_iot_generator_is_deterministic_and_valid(snap):
     assert e1 == e2 and len(e1) == 10
     assert all(e["event_type"] in iot.EVENT_TYPES and e["quantity"] > 0 and e["device_id"].startswith("ESP32-SIM") for e in e1)
     assert all(c["simulated"] for c in iot.feed_from_allocation(a))
+
+
+# ---------------- closed corridors and zero demand
+def test_closed_corridor_is_never_offered_as_the_best_route(snap):
+    """Severe weather closes the only corridor to Base_05: no screen may still name it as the best route."""
+    from app.serializers import insight_dict, location_dict
+    from app.services.explain import why_at_risk
+    r = engine.compute(snap, Params(weather=1.0))
+    loc = next(l for l in snap.forward if l.id == "Base_05")
+    d = location_dict(loc, r, snap)
+    assert d["best_route"] is None and d["best_route_risk"] is None
+    why = why_at_risk(r, "Base_05")
+    assert why["best_route"] is None and "no usable route" in why["summary"]
+    item = next(i for i in r.items if i.location_id == "Base_05" and i.status != "NORMAL")
+    assert "route closed" in insight_dict(item, r)["reason"].lower()
+
+
+def test_best_route_on_the_map_is_the_route_the_selection_picks(snap):
+    from app.serializers import location_dict
+    from app.services import routing as rt
+    for p in (Params(), Params(demand=.5), Params(vehicles=.5), Params(weather=1.0), Params(road=1.0), Params(.5, 1, 1, .5)):
+        r = engine.compute(snap, p)
+        for loc in snap.forward:
+            rows = rt.rank_routes(r.routes, r.vehicles_eff, loc.id, sum(i.qty for i in r.items if i.location_id == loc.id))
+            picked = next((x["ev"].id for x in rows if x["feasible"]), None)
+            assert location_dict(loc, r, snap)["best_route"] == picked
+
+
+def test_zero_forecast_demand_does_not_break_the_engine(snap):
+    """R-02: zero-demand items have unbounded (None) cover, never 999, and never distort mean_days_cover."""
+    import dataclasses
+    import json as _json
+    from app.serializers import alert_dict, insight_dict, item_dict, location_dict
+    from app.services.explain import why_at_risk
+    ps = snap.positions[0]
+    idle = dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=0.0, fut=tuple([0.0] * 30)), *snap.positions[1:]])
+    base_r = engine.compute(snap, Params())
+    r = engine.compute(idle, Params())
+    i = next(x for x in r.items if (x.location_id, x.supply_id) == (ps.location_id, ps.supply_id))
+    assert i.days is None and i.stockout_date is None and i.short == 0
+    # Mean cover excludes the unbounded item instead of jumping +20 days
+    expected_finite = [x.days for x in base_r.items if (x.location_id, x.supply_id) != (ps.location_id, ps.supply_id)]
+    assert r.avg_days == pytest.approx(sum(expected_finite) / len(expected_finite), abs=1e-9)
+    assert r.unbounded_items == 1
+    _json.dumps(item_dict(i), allow_nan=False)
+    _json.dumps(alert_dict(i), allow_nan=False)
+    _json.dumps(insight_dict(i, r), allow_nan=False)
+    sim = simulation.run(idle, Params(demand=0.2))
+    assert sim["before"]["unbounded_cover_items"] == 1
+    assert sim["before"]["mean_days_cover"] == pytest.approx(r.avg_days, abs=0.02)
+    # Zero-demand + zero-stock is still WARNING (below safety) with unbounded cover
+    zs = dataclasses.replace(snap, positions=[dataclasses.replace(ps, stock=0.0, f7=0.0, fut=tuple([0.0] * 30)), *snap.positions[1:]])
+    rz = engine.compute(zs, Params())
+    iz = next(x for x in rz.items if (x.location_id, x.supply_id) == (ps.location_id, ps.supply_id))
+    assert iz.days is None and iz.stockout_date is None and iz.status == "WARNING"
+    _json.dumps(why_at_risk(rz, ps.location_id), allow_nan=False)
+    # All-zero-demand location has min_days=None, min_supply=None
+    loc_id = snap.forward[0].id
+    all_zero = dataclasses.replace(
+        snap,
+        positions=[dataclasses.replace(p, f7=0.0, fut=tuple([0.0] * 30)) if p.location_id == loc_id else p for p in snap.positions],
+    )
+    raz = engine.compute(all_zero, Params())
+    loc_d = location_dict(snap.forward[0], raz, all_zero)
+    assert loc_d["min_days"] is None and loc_d["min_supply"] is None
+
+
+def test_priority_and_lead_time_exclude_closed_corridors(snap):
+    """R-01 & R-05: closed corridors are never exposed as best_route on priority or as achievable lead_days."""
+    import dataclasses
+    from app.serializers import item_dict
+    from app.services.explain import why_at_risk
+    from app.services.priority import prioritise
+    rw = engine.compute(snap, Params(weather=1.0))
+    b5_prio = [p for p in prioritise(rw) if p.item.location_id == "Base_05"]
+    assert b5_prio and all(p.best_route is None and not p.route_feasible for p in b5_prio)
+    b5_item = next(i for i in rw.items if i.location_id == "Base_05" and i.status != "NORMAL")
+    d = item_dict(b5_item)
+    assert d["route_feasible"] is False and d["lead_days"] is None and d["theoretical_lead_days"] > 1.0
+    why = why_at_risk(rw, "Base_05")
+    assert "no achievable replenishment lead time" in why["summary"]
+    assert all(x["route_feasible"] is False and x["lead_days"] is None and x["theoretical_lead_days"] > 1.0 for x in why["items"])
+    # No available vehicles at all also returns best_route=None
+    nv = dataclasses.replace(snap, vehicles=[dataclasses.replace(v, available=False) for v in snap.vehicles])
+    rnv = engine.compute(nv, Params())
+    assert all(p.best_route is None and not p.route_feasible for p in prioritise(rnv))
+
+
+def test_cover_beyond_the_planning_limit_is_unbounded(snap):
+    """An item that is no longer used decays to a tiny forecast, not to zero: it must not crash the dates or distort the mean."""
+    import dataclasses
+    base = engine.compute(snap, Params())
+    ps = snap.positions[0]
+    others = [i.days for i in base.items if (i.location_id, i.supply_id) != (ps.location_id, ps.supply_id)]
+    for f7 in (1e-12, 0.0005, ps.stock / 400):
+        r = engine.compute(dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=f7), *snap.positions[1:]]), Params())
+        i = r.items[0]
+        assert i.days is None and i.stockout_date is None and r.unbounded_items == 1
+        assert r.avg_days == pytest.approx(sum(others) / len(others))
+    near = engine.compute(dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=ps.stock / 300), *snap.positions[1:]]), Params()).items[0]
+    assert near.days == pytest.approx(300) and near.stockout_date is not None
+
+
+def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
+    import dataclasses
+    from app.services.recommendation import recommend
+    ps = dataclasses.replace(snap.positions[0], f7=0.0, stock=snap.positions[0].safety_stock * 0.5)
+    r = engine.compute(dataclasses.replace(snap, positions=[ps, *snap.positions[1:]]), Params())
+    assert r.items[0].status == "WARNING" and "exceeds" not in recommend(r, r.items[0])["reason"]
+    short = next(i for i in r.items if i.short > 0)
+    assert "exceeds available inventory" in recommend(r, short)["reason"]
+
+
+def test_statistical_forecast_is_never_negative():
+    """Demand that stops abruptly gives a falling trend; the database rejects negative forecasts and the refresh would fail."""
+    from app.services import forecasting as F
+    _, fut = F.fit_and_forecast([100.0] * 104 + [0.0] * 8, 0.0, [0.0] * 142)
+    assert min(fut) == 0.0
