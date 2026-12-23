@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ASLEEP_MESSAGE, hostErrorCode } from './serviceStatus'
+import { ASLEEP_MESSAGE, hostErrorCode, isBackendErrorBody } from './serviceStatus'
 import type { Scenario } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
@@ -58,15 +58,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let code = 'HTTP_' + res.status, msg = `The service answered with HTTP ${res.status}.`, isApiAnswer = false
     try {
       const j = await res.json()
-      isApiAnswer = true
-      const startingUp = j.status === 'degraded' && j.components?.database?.status === 'up'
-      code = j.code ?? (startingUp ? 'NOT_READY' : j.status === 'degraded' ? 'DB_UNAVAILABLE' : code)
-      msg = typeof j.detail === 'string' ? j.detail
-        : Array.isArray(j.detail) ? j.detail.map((d: { loc?: string[]; msg?: string }) => `${(d.loc ?? []).filter(x => x !== 'body').join('.')}: ${d.msg ?? 'invalid'}`).join('; ')
-        : startingUp ? 'The service is still starting up (database migrations and forecasts). Try again in a moment.'
-        : j.status === 'degraded' ? 'The database is unavailable.' : JSON.stringify(j.detail ?? j)
+      isApiAnswer = isBackendErrorBody(j)
+      if (isApiAnswer) {
+        const startingUp = j.status === 'degraded' && j.components?.database?.status === 'up'
+        code = j.code ?? (startingUp ? 'NOT_READY' : j.status === 'degraded' ? 'DB_UNAVAILABLE' : code)
+        msg = typeof j.detail === 'string' ? j.detail
+          : Array.isArray(j.detail) ? j.detail.map((d: { loc?: string[]; msg?: string }) => `${(d.loc ?? []).filter(x => x !== 'body').join('.')}: ${d.msg ?? 'invalid'}`).join('; ')
+          : startingUp ? 'The service is still starting up (database migrations and forecasts). Try again in a moment.'
+          : j.status === 'degraded' ? 'The database is unavailable.' : JSON.stringify(j.detail ?? j)
+      }
     } catch { /* non-JSON error body: written by the host or proxy, not by our API */ }
-    const hostCode = hostErrorCode(res.status, isApiAnswer)
+    const hostCode = hostErrorCode(res.status, isApiAnswer, res.headers.get('x-render-routing'))
     if (hostCode) { code = hostCode; msg = hostCode === 'SERVICE_ASLEEP' ? ASLEEP_MESSAGE : 'The service is unreachable. Check your connection or contact the administrator.' }
     if (res.status === 401 && !PUBLIC.includes(path.split('?')[0])) onUnauthorized?.()
     throw new ApiError(res.status, code, msg)

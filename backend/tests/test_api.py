@@ -123,3 +123,14 @@ def test_dashboard_never_proposes_a_closed_corridor(client):
     base5 = [d for d in s["decisions"] if d["location"] == "Base_05"]
     assert base5 and all(d["route_id"] is None and d["eta_h"] is None and d["depot"] is None and d["unmet_reason"] == "NO FEASIBLE ROUTE" for d in base5)
     assert s["transport"]["unmet_units"] > s["transport"]["short_units"]       # the closure strands need the pooled fleet figure hides
+    assert "scenario_now" in s["freshness"] and s["freshness"]["scenario_now"]
+
+
+def test_priority_and_allocation_endpoints_handle_closed_corridors(client):
+    """R-01 & R-05: /api/priority and /api/allocation must not expose closed corridors as usable."""
+    prio = [p for p in client.get("/api/priority?weather=1").json() if p["location"] == "Base_05"]
+    assert prio and all(p["best_route"] is None and p["route_feasible"] is False for p in prio)
+    alloc = [r for r in client.get("/api/allocation?weather=1").json()["rows"] if r["location"] == "Base_05"]
+    assert alloc and all(r["route_feasible"] is False and r["lead_days"] is None and r["theoretical_lead_days"] > 1.0 for r in alloc)
+    inv = [i for i in client.get("/api/inventory?weather=1").json() if i["location"] == "Base_05"]
+    assert inv and all(i["route_feasible"] is False and i["lead_days"] is None and i["theoretical_lead_days"] > 1.0 for i in inv)

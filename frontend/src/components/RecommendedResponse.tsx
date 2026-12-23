@@ -19,8 +19,8 @@ export default function RecommendedResponse({ res }: { res: SimResult }) {
   const lines: Line[] = []
   const worsened = res.locations.filter(l => WORSE[l.after] > WORSE[l.before])
   const critNow = res.locations.filter(l => l.after === 'CRITICAL')
-  if (worsened.length) lines.push({ sev: 'ACT NOW', text: `Escalate attention to ${worsened.map(l => `${l.id} (${l.before.toLowerCase()} → ${l.after.toLowerCase()}, ${l.days_after.toFixed(1)} d of cover)`).join('; ')}.` })
-  else if (critNow.length) lines.push({ sev: 'ACT NOW', text: `Already critical and unchanged: ${critNow.map(l => `${l.id} (${l.days_after.toFixed(1)} d of cover)`).join('; ')} — keep these first in the dispatch order.` })
+  if (worsened.length) lines.push({ sev: 'ACT NOW', text: `Escalate attention to ${worsened.map(l => `${l.id} (${l.before.toLowerCase()} → ${l.after.toLowerCase()}, ${l.days_after === null ? 'no forecast demand' : `${l.days_after.toFixed(1)} d of cover`})`).join('; ')}.` })
+  else if (critNow.length) lines.push({ sev: 'ACT NOW', text: `Already critical and unchanged: ${critNow.map(l => `${l.id} (${l.days_after === null ? 'no forecast demand' : `${l.days_after.toFixed(1)} d of cover`})`).join('; ')} — keep these first in the dispatch order.` })
   if (a.capacity_deficit > 0) {
     const fleet = res.params.vehicles < 1 ? `Restore fleet availability toward 100% (scenario: ${Math.round(res.params.vehicles * 100)}%) or request surge transport` : 'Request surge transport or stage loads from the nearest depot'
     lines.push({ sev: a.capacity_deficit > b.capacity_deficit ? 'ACT NOW' : 'PLAN', text: `Transport shortfall: ${fx(a.transport_need)} units needed vs ${fx(a.transport_capacity)} capacity (deficit ${fx(a.capacity_deficit)}, was ${fx(b.capacity_deficit)}). ${fleet}.` })

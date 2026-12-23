@@ -8,7 +8,7 @@ from ..serializers import insight_dict, iso_date, item_dict, location_dict, rout
 from ..services import forecasting as F, model_service as ms, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
-from ..services.domain import ND, NF, Params, day_date
+from ..services.domain import ND, NF, T0, Params, day_date
 from ..services.explain import why_at_risk
 from ..services.inventory import risk_band
 from ..services.priority import WEIGHTS, prioritise
@@ -23,8 +23,9 @@ def priority(limit: int = Query(0, ge=0, le=100), c: Ctx = Depends()):
     rows = prioritise(c.res)
     rows = rows[:limit] if limit else rows
     return [{"rank": k, "location": p.item.location_id, "supply": p.item.supply_id, "status": p.item.status, "score": p.score,
-             "components": {k2: round(v, 3) for k2, v in p.components.items()}, "days_cover": round(p.item.days, 2),
-             "stockout_date": iso_date(p.item.stockout_date), "replenish_qty": p.item.qty, "best_route": p.best_route,
+             "components": {k2: round(v, 3) for k2, v in p.components.items()}, "days_cover": None if p.item.days is None else round(p.item.days, 2),
+             "stockout_date": iso_date(p.item.stockout_date), "replenish_qty": p.item.qty,
+             "best_route": p.best_route if p.route_feasible else None,
              "route_feasible": p.route_feasible} for k, p in enumerate(rows, 1)]
 
 
@@ -49,7 +50,11 @@ def allocation(c: Ctx = Depends()):
         "total_need": c.res.need, "fleet_capacity": c.res.capacity, "allocated": a.used, "unmet": a.unmet, "capacity_left": a.capacity_left,
         "pooled_fleet_deficit": c.res.deficit, "unmet_by_reason": reasons,
         "rows": [{"rank": k, "location": r.prio.item.location_id, "supply": r.prio.item.supply_id, "score": r.prio.score,
-                  "safety_deficit": r.safety_deficit, "lead_days": round(r.prio.item.lead, 2), "need": r.need, "allocated": r.allocated,
+                  "safety_deficit": r.safety_deficit,
+                  "lead_days": round(r.prio.item.lead, 2) if r.prio.item.route_feasible else None,
+                  "theoretical_lead_days": round(r.prio.item.lead, 2),
+                  "route_feasible": r.prio.item.route_feasible,
+                  "need": r.need, "allocated": r.allocated,
                   "unmet": r.unmet, "status": r.status, "unmet_reason": r.unmet_reason,
                   "legs": [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in r.legs]}
                  for k, r in enumerate(a.rows, 1)],
@@ -63,7 +68,7 @@ def allocation(c: Ctx = Depends()):
 @router.get("/insights")
 def insights(c: Ctx = Depends()):
     """AI Logistics Insight (deterministic rule-based engine), prioritised dispatch list and 'Why at risk' explanations."""
-    at_risk = sorted([i for i in c.res.items if i.status != "NORMAL"], key=lambda i: i.days)
+    at_risk = sorted([i for i in c.res.items if i.status != "NORMAL"], key=lambda i: i.days if i.days is not None else float("inf"))
     crit = [i for i in at_risk if i.status == "CRITICAL"]
     top = (crit or at_risk or [None])[0]
     return {
@@ -148,7 +153,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "supply": p.item.supply_id,
             "status": p.item.status,
             "score": p.score,
-            "days_cover": round(p.item.days, 2),
+            "days_cover": None if p.item.days is None else round(p.item.days, 2),
             "stockout_date": iso_date(p.item.stockout_date),
             "need": arow.need if arow else p.item.qty,
             "allocated": arow.allocated if arow else 0,
@@ -171,7 +176,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
         "kpis": _kpis_dict(snap, res),
         "scenario": res.params.as_dict(),
         "scenario_active": not res.params.is_baseline,
-        "freshness": {**repo.data_freshness(db), "models": fmeta["models"]},
+        "freshness": {**repo.data_freshness(db), "models": fmeta["models"], "scenario_now": T0.isoformat()},
         "model": {"id": mf.model_id, "family": mf.family, "fallback_reason": mf.reason},
         "decisions": decisions,
         "locations": [location_dict(l, res, snap) for l in snap.locations],

@@ -27,22 +27,34 @@ def demand_change_pct(item) -> float:
 
 def why_at_risk(result, loc_id) -> dict | None:
     loc = next(l for l in result.locs if l.id == loc_id)
-    items = sorted([i for i in result.items if i.location_id == loc_id and i.status != "NORMAL"], key=lambda i: i.days)[:3]
+    items = sorted(
+        [i for i in result.items if i.location_id == loc_id and i.status != "NORMAL"],
+        key=lambda i: i.days if i.days is not None else float("inf"),
+    )[:3]
     if not items:
         return None
     br = best_route(result, loc_id)
     t = items[0]
     ch = demand_change_pct(t)
+    cover_txt = "no forecast demand (unbounded cover)" if t.days is None else f"{t.days:.1f} days of cover"
+    lead_txt = (
+        f"a {t.lead:.1f} day replenishment lead time"
+        if t.route_feasible and br is not None
+        else f"no achievable replenishment lead time (fastest closed or unserved corridor: {t.lead:.1f} d)"
+    )
     route_txt = f"route risk {T.risk_level(br.risk)}" if br else "no open route"
     return {
         "location": loc_id, "status": loc.status, "weather_index": round(result.weather, 2),
         "best_route": br.id if br else None, "best_route_risk_level": T.risk_level(br.risk) if br else None,
         "best_route_risk": round(br.risk * 100) if br else None,
         "items": [{"supply": i.supply_id, "demand_change_pct": round(demand_change_pct(i), 1), "stock": round(i.stock),
-                   "days_cover": round(i.days, 1), "safety": round(i.safety), "below_safety": i.stock < i.safety,
-                   "lead_days": round(i.lead, 1)} for i in items],
+                   "days_cover": None if i.days is None else round(i.days, 1), "safety": round(i.safety),
+                   "below_safety": i.stock < i.safety,
+                   "lead_days": round(i.lead, 1) if i.route_feasible else None,
+                   "theoretical_lead_days": round(i.lead, 1),
+                   "route_feasible": i.route_feasible} for i in items],
         "summary": (f"{t.supply_id}: forecast demand is {'+' if ch >= 0 else ''}{ch:.0f}% vs the last 7 days; {fx(t.stock)} units "
-                    f"on hand is {'below' if t.stock < t.safety else 'above'} the {fx(t.safety)} safety stock, giving {t.days:.1f} days "
-                    f"of cover against a {t.lead:.1f} day replenishment lead time, with {route_txt} "
+                    f"on hand is {'below' if t.stock < t.safety else 'above'} the {fx(t.safety)} safety stock, giving {cover_txt} "
+                    f"against {lead_txt}, with {route_txt} "
                     f"at weather index {result.weather:.2f}."),
     }

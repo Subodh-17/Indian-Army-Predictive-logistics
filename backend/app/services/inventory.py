@@ -11,19 +11,22 @@ SHORTAGE_HORIZON_DAYS = 14
 DEMAND_WINDOW_DAYS = 7            # daily demand = mean of the first 7 forecast days
 
 
-def days_of_supply(stock: float, daily_demand: float) -> float:
-    """Days of supply = stock / daily demand. Infinite when demand is zero."""
+def days_of_supply(stock: float, daily_demand: float) -> float | None:
+    """Days of supply = stock / daily demand. None (unbounded) when daily demand is zero or negative."""
     if daily_demand <= 0:
-        return float("inf")
+        return None
     return stock / daily_demand
 
 
-def classify(days: float, lead_days: float, stock: float, safety: float) -> str:
+def classify(days: float | None, lead_days: float, stock: float, safety: float) -> str:
     """CRITICAL (red): <3 d cover or cover below lead time + 1 d.
     WARNING (yellow): cover below lead time + 3 d, or stock under safety stock. Otherwise NORMAL (green)."""
-    if days < CRITICAL_MIN_DAYS or days < lead_days + CRITICAL_LEAD_MARGIN_DAYS:
-        return CRITICAL
-    if days < lead_days + WARNING_LEAD_MARGIN_DAYS or stock < safety:
+    if days is not None:
+        if days < CRITICAL_MIN_DAYS or days < lead_days + CRITICAL_LEAD_MARGIN_DAYS:
+            return CRITICAL
+        if days < lead_days + WARNING_LEAD_MARGIN_DAYS:
+            return WARNING
+    if stock < safety:
         return WARNING
     return OK
 
@@ -62,7 +65,13 @@ def risk_basis() -> dict:
     """Plain-language source, horizon, rules and limitations of every inventory risk estimate shown by the application."""
     return {
         "method": "deterministic business rules over a demand forecast",
-        "source": "Days of supply = current stock / mean daily forecast demand over the next %d days; lead time = 1 day + the fastest corridor's ETA (closed corridors included)." % DEMAND_WINDOW_DAYS,
+        "source": (
+            "Days of supply = current stock / mean daily forecast demand over the next %d days "
+            "(omitted / null when forecast demand is zero). "
+            "Lead time = 1 day + the fastest open corridor's ETA; when no corridor is open, "
+            "the theoretical ETA of the fastest closed or unserved corridor is kept separately and flagged as infeasible."
+            % DEMAND_WINDOW_DAYS
+        ),
         "horizon_days": SHORTAGE_HORIZON_DAYS,
         "status_rules": {
             "CRITICAL": f"days of supply < {CRITICAL_MIN_DAYS:g} OR days of supply < lead time + {CRITICAL_LEAD_MARGIN_DAYS:g} day",

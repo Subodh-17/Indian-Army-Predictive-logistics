@@ -36,6 +36,14 @@ test('the situation text states only what the figures say', () => {
   assert.match(situationText({ locations, inventory_matrix: items, transport: { committed_units: 500, total_need_units: 500, unmet_units: 0 } })[2], /cover all 500 units/)
 })
 
+test('zero-demand items (days_left: null) are skipped by soonestStockouts and sort last ascending', () => {
+  const withIdle = [...items, row('Base_01', 'Comms', null, 'NORMAL', 500)]
+  assert.deepEqual(soonestStockouts(withIdle).map(i => i.supply), ['Engineering'])
+  assert.deepEqual(soonestStockouts([row('Base_01', 'Comms', null, 'NORMAL', 500)]), [])
+  assert.deepEqual(sortInventory(withIdle, 'days_left', false).map(i => i.days_left), [1.5, 1.67, 20, null])
+  assert.deepEqual(sortInventory(withIdle, 'days_left', true).map(i => i.days_left), [null, 20, 1.67, 1.5])
+})
+
 test('inventory sorting: severity order for status, numeric for figures, input untouched', () => {
   assert.deepEqual(sortInventory(items, 'days_left', false).map(i => i.days_left), [1.5, 1.67, 20])
   assert.deepEqual(sortInventory(items, 'stock', true).map(i => i.stock), [900, 100, 50])

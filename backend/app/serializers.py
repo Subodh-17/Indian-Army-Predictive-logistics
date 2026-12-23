@@ -7,21 +7,33 @@ from .services.explain import best_route
 from .services.recommendation import recommend
 
 
-def iso_date(dt) -> str:
-    return dt.date().isoformat()
+def iso_date(dt) -> str | None:
+    return None if dt is None else dt.date().isoformat()
+
+
+def _cover(days, nd: int = 2) -> float | None:
+    return None if days is None else round(days, nd)
 
 
 def item_dict(i) -> dict:
     return {"location": i.location_id, "supply": i.supply_id, "stock": round(i.stock, 1), "safety_stock": round(i.safety, 1),
-            "daily_use": round(i.dem, 2), "days_left": round(i.days, 2), "shortage_14d": i.short, "status": i.status,
-            "lead_days": round(i.lead, 2), "stockout_date": iso_date(i.stockout_date), "replenish_qty": i.qty,
+            "daily_use": round(i.dem, 2), "days_left": _cover(i.days, 2), "shortage_14d": i.short, "status": i.status,
+            "lead_days": round(i.lead, 2) if i.route_feasible else None,
+            "theoretical_lead_days": round(i.lead, 2),
+            "route_feasible": i.route_feasible,
+            "stockout_date": iso_date(i.stockout_date), "replenish_qty": i.qty,
             "below_safety": i.stock < i.safety}
 
 
 def alert_dict(i) -> dict:
-    return {"location": i.location_id, "supply": i.supply_id, "severity": i.status, "days_cover": round(i.days, 1),
-            "stockout_date": iso_date(i.stockout_date), "lead_days": round(i.lead, 1),
-            "message": f"{i.location_id} \u00b7 {i.supply_id}: {i.days:.1f} d cover \u00b7 stock-out {i.stockout_date:%d %b} \u00b7 lead {i.lead:.1f} d"}
+    cover_txt = "no forecast demand" if i.days is None else f"{i.days:.1f} d cover \u00b7 stock-out {i.stockout_date:%d %b}"
+    lead_txt = f"lead {i.lead:.1f} d" if i.route_feasible else f"no open route (theoretical {i.lead:.1f} d)"
+    return {"location": i.location_id, "supply": i.supply_id, "severity": i.status, "days_cover": _cover(i.days, 1),
+            "stockout_date": iso_date(i.stockout_date),
+            "lead_days": round(i.lead, 1) if i.route_feasible else None,
+            "theoretical_lead_days": round(i.lead, 1),
+            "route_feasible": i.route_feasible,
+            "message": f"{i.location_id} \u00b7 {i.supply_id}: {cover_txt} \u00b7 {lead_txt}"}
 
 
 def route_dict(ev, res, geo_len=None) -> dict:
@@ -40,10 +52,19 @@ def route_dict(ev, res, geo_len=None) -> dict:
 
 def insight_dict(i, res) -> dict:
     rec = recommend(res, i)
-    return {"location": i.location_id, "supply": i.supply_id, "days_cover": round(i.days, 1), "status": i.status,
-            "headline": f"{i.location_id} is projected to run out of {i.supply_id} in {i.days:.1f} days.",
+    headline = (
+        f"{i.location_id} has no forecast demand for {i.supply_id} (cover is unbounded)."
+        if i.days is None
+        else f"{i.location_id} is projected to run out of {i.supply_id} in {i.days:.1f} days."
+    )
+    return {"location": i.location_id, "supply": i.supply_id, "days_cover": _cover(i.days, 1), "status": i.status,
+            "headline": headline,
             "predicted_demand_14d": round(i.dem * 14), "stock": round(i.stock), "safety_stock": round(i.safety),
-            "stockout_date": iso_date(i.stockout_date), "lead_days": round(i.lead, 1), "replenish_qty": i.qty,
+            "stockout_date": iso_date(i.stockout_date),
+            "lead_days": round(i.lead, 1) if i.route_feasible else None,
+            "theoretical_lead_days": round(i.lead, 1),
+            "route_feasible": i.route_feasible,
+            "replenish_qty": i.qty,
             "source": rec["source"], "vehicle": rec["vehicle"], "route": rec["route"], "reason": rec["reason"]}
 
 
@@ -55,7 +76,7 @@ def location_dict(loc, res, snap) -> dict:
     ls = next(l for l in res.locs if l.id == loc.id)
     br = best_route(res, loc.id)
     base.update({"status": ls.status, "n_critical": ls.n_critical, "n_warning": ls.n_warning, "n_normal": ls.n_normal,
-                 "min_days": round(ls.min_days, 2), "min_supply": ls.min_supply, "short_units": ls.short,
+                 "min_days": _cover(ls.min_days, 2), "min_supply": ls.min_supply, "short_units": ls.short,
                  "demand_per_day": round(ls.dem, 1), "best_route": br.id if br else None,
                  "best_route_risk": round(br.risk, 3) if br else None})
     return base
