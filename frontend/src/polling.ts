@@ -3,12 +3,14 @@
  *
  * - Hidden tab: no requests at all (the pending timer is cancelled).
  * - Tab becomes visible: poll immediately, then resume the fast interval.
- * - After `stableAfter` consecutive identical results, slow down to `slowMs`; any change (or an error) returns to `baseMs`.
+ * - After a failure, retry after `baseMs`, then twice as long each time up to `slowMs`: the poll is also what wakes a sleeping server.
+ * - After `stableAfter` consecutive identical results, slow down to `slowMs`; any change returns to `baseMs`.
  * Timers and visibility are injected so the scheduling logic is unit-tested without a browser.
  */
 export const POLL = { baseMs: 10_000, slowMs: 60_000, stableAfter: 3 } as const
 
-export const nextDelay = (unchangedCount: number): number => unchangedCount >= POLL.stableAfter ? POLL.slowMs : POLL.baseMs
+export const nextDelay = (unchangedCount: number, failures = 0): number =>
+  failures > 0 ? Math.min(POLL.baseMs * 2 ** (failures - 1), POLL.slowMs) : unchangedCount >= POLL.stableAfter ? POLL.slowMs : POLL.baseMs
 
 export interface PollerDeps {
   isHidden(): boolean
@@ -23,6 +25,7 @@ export function createPoller(run: () => Promise<string | null>, deps: PollerDeps
   let inFlight = false
   let last: string | null = null
   let unchanged = 0
+  let failures = 0
 
   const cancel = () => { if (timer !== null) { deps.clearTimer(timer); timer = null } }
   const schedule = (ms: number) => { cancel(); timer = deps.setTimer(() => { timer = null; void tick() }, ms) }
@@ -33,14 +36,15 @@ export function createPoller(run: () => Promise<string | null>, deps: PollerDeps
     let sig: string | null = null
     try { sig = await run() } catch { sig = null } finally { inFlight = false }
     if (stopped) return
+    failures = sig === null ? failures + 1 : 0
     if (sig !== null && sig === last) unchanged++
     else { unchanged = 0; last = sig }
-    if (!deps.isHidden()) schedule(nextDelay(unchanged))
+    if (!deps.isHidden()) schedule(nextDelay(unchanged, failures))
   }
 
   return {
     start() { void tick() },
-    /** Call from a `visibilitychange` listener. */
+    /** Call from a `visibilitychange` listener, or to check again now. */
     visibilityChanged() {
       if (stopped) return
       cancel()

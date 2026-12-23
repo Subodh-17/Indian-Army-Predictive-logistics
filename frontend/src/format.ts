@@ -3,10 +3,17 @@ export const fx = (v: number | null | undefined, d = 0) =>
     ? '—'
     : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
 
-export const dd = (iso: string) => {
+export const dd = (iso: string | null | undefined) => {
+  if (!iso) return '—'
   const d = new Date(iso + (iso.length === 10 ? 'T00:00:00Z' : ''))
+  if (Number.isNaN(d.getTime())) return '—'
   return `${d.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]}`
 }
+
+// The API sends null when no stock-out falls within its planning limit (MAX_COVER_DAYS in services/inventory.py).
+export const NO_STOCKOUT = 'No stock-out within 365 days'
+export const formatCover = (days: number | null | undefined, d = 1): string =>
+  days === null || days === undefined || !Number.isFinite(days) ? '>365' : days.toFixed(d)
 
 export const utcStamp = (iso: string | null | undefined) => {
   if (!iso) return 'unknown'
@@ -25,6 +32,18 @@ export const forecastAgeDays = (iso: string | null | undefined, nowMs = Date.now
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return null
   return Math.max(0, Math.floor((nowMs - ms) / 86_400_000))
+}
+
+export const STALE_THRESHOLD_DAYS = 7
+
+/** Two clocks: the scenario date is fictional, the age of the forecasts is real elapsed time. Neither may stand in for the other. */
+export const describeFreshness = (
+  f: { historyThrough?: string | null; forecastsGeneratedAt?: string | null; scenarioNow?: string | null },
+  nowMs = Date.now(),
+): { text: string; stale: boolean } => {
+  const age = forecastAgeDays(f.forecastsGeneratedAt, nowMs)
+  const stale = age !== null && age > STALE_THRESHOLD_DAYS
+  return { stale, text: `${f.scenarioNow ? `Scenario date ${utcDate(f.scenarioNow)} · data` : 'Scenario data'} through ${utcDate(f.historyThrough)} · forecasts computed ${utcDate(f.forecastsGeneratedAt)}${stale ? ` (${age} d ago)` : ''}` }
 }
 
 /** Semantic CSS token references for status and risk (never hardcoded hex, spec §3.3 / F-23). */

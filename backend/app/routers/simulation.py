@@ -50,9 +50,13 @@ def compare(a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = 
     for k in LABELS:
         if k in ra["after"] and k in rb["after"]:
             va, vb = ra["after"][k], rb["after"][k]
-            d = round(vb - va, 3)
-            better = "same" if d == 0 else (("b" if d > 0 else "a") if k in HIGHER_IS_BETTER else ("a" if d > 0 else "b"))
-            metrics.append({"metric": k, "label": LABELS[k], "a": va, "b": vb, "delta": d, "delta_pct": None if va == 0 else round(100 * d / abs(va), 1),
+            if va is None or vb is None:
+                d, pct, better = None, None, "same"
+            else:
+                d = round(vb - va, 3)
+                pct = None if va == 0 else round(100 * d / abs(va), 1)
+                better = "same" if d == 0 else (("b" if d > 0 else "a") if k in HIGHER_IS_BETTER else ("a" if d > 0 else "b"))
+            metrics.append({"metric": k, "label": LABELS[k], "a": va, "b": vb, "delta": d, "delta_pct": pct,
                             "better": better if k != "weather_index" else "same"})
     same = ra["before"] == rb["before"]
     return {"a": {"id": a, "created_at": ra["created_at"], "params": ra["params"]}, "b": {"id": b, "created_at": rb["created_at"], "params": rb["params"]},

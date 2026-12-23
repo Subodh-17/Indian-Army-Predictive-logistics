@@ -28,7 +28,7 @@ Model artefacts (read-only files): ml/artifacts/{forecast,shortage}/v1          
 ## Calculation pipeline (one request)
 `load_snapshot` (database) -> `engine.compute(snapshot, scenario params)`:
 1. demand forecast per (location, supply): the selected forecaster (statistical by default) -> daily demand = mean of the first 7 forecast days;
-2. inventory: days of supply = stock / daily demand; lead time from the best feasible route's ETA; status and 14-day predicted shortage by the documented rules;
+2. inventory: days of supply = stock / daily demand (`null` beyond 365 days); lead time from the best feasible route's ETA; status and 14-day predicted shortage by the documented rules;
 3. routes: effective speed (road, terrain, weather) -> ETA, delay, risk; feasibility = vehicle available **and** corridor not closed (weather risk < 0.85);
 4. priority score (documented weights) -> allocation (greedy by priority, within depot stock and vehicle capacity, with the binding constraint reported per row);
 5. recommendations/explanations from the same numbers. Scenario parameters (demand, weather, road, fleet) re-run steps 1-5 on the same snapshot; baseline and scenario therefore share one starting state.

@@ -20,7 +20,7 @@ The candidate archive was extracted into a fresh directory; Python dependencies 
 | Browser: polish | `e2e_v4_polish.py` | 38 | 0 | 0 |
 | Evaluator walkthrough (10 assertions) | `scripts/guided_walkthrough.py` | passed | 0 | - |
 | Scenario evaluation re-run from scratch | `ml/evaluate_app_series.py --no-promote` | 0 differing values vs the shipped report | - | - |
-| Python dependency audit | `pip-audit -r backend/requirements.txt --no-deps` | no known vulnerabilities | - | - |
+| Python dependency audit | `pip-audit -r backend/requirements.txt --no-deps` | none known when run; advisories change, so rerun before every release | - | - |
 | npm audit: production / all | `npm audit --omit=dev` / `npm audit` | 0 vulnerabilities / **5 high, all from one advisory (`braces`, build-time, no patched release)** | - | - |
 Browser total: 282 collected, 281 passed, 0 failed, 1 skipped. Backend tests by module (434): allocation/simulation/IoT 24, API 10, API hardening 39, authentication/RBAC 53, bootstrap 3, configuration 26, seed 4, deployment files/documents/role-init script 22, forecasting 7, inventory 12, logistics integrity 22, migrations/least privilege 34, ML API 7, ML artefacts 19, ML core 22, ML regression 34, security primitives 14, terminology 72, terrain/routing 10.
 

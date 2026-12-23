@@ -20,13 +20,14 @@ class Item:
     fut: tuple
     hist7: float
     dem: float
-    days: float
+    days: float | None
     lead: float
     status: str
     qty: int
     short: int
-    stockout_date: object
+    stockout_date: object | None
     scale: float
+    route_feasible: bool = True
 
 
 @dataclass
@@ -36,10 +37,11 @@ class LocStatus:
     n_critical: int
     n_warning: int
     n_normal: int
-    min_days: float
-    min_supply: str
+    min_days: float | None
+    min_supply: str | None
     short: int
     dem: float
+    route_feasible: bool = True
 
 
 @dataclass
@@ -60,8 +62,9 @@ class Result:
     risk_index: int
     short_total: int
     mean_delay: float
-    avg_days: float
+    avg_days: float | None
     shortage_locations: int
+    unbounded_items: int = 0
 
     def route(self, rid):
         return next(r for r in self.routes if r.id == rid)
@@ -85,30 +88,47 @@ def compute(snap: Snapshot, p: Params) -> Result:
     cap = sum(c for _, c in veff.values())
 
     lead = {}
+    loc_feasible = {}
     for loc in snap.forward:
-        etas = [r.eta for r in routes if r.dest_id == loc.id]
+        dest_routes = [r for r in routes if r.dest_id == loc.id]
+        open_etas = [
+            r.eta for r in dest_routes
+            if rt.depot_capacity(veff, r.depot_id) > 0 and r.weather_risk < rt.CLOSURE_WEATHER_RISK
+        ]
+        all_etas = [r.eta for r in dest_routes]
+        loc_feasible[loc.id] = bool(open_etas)
+        etas = open_etas or all_etas
         lead[loc.id] = 1 + (min(etas) if etas else 0) / 24
 
     items = []
     for ps in snap.positions:
         s = snap.supply(ps.supply_id)
-        dem = ps.f7 * dm(s.sensitivity)
+        scale = dm(s.sensitivity)
+        dem = ps.f7 * scale
         days = inv.days_of_supply(ps.stock, dem)
         ld = lead[ps.location_id]
+        feas = loc_feasible[ps.location_id]
         st = inv.classify(days, ld, ps.stock, ps.safety_stock)
         items.append(Item(ps.location_id, ps.supply_id, s.sensitivity, s.criticality, ps.stock, ps.safety_stock,
                           ps.f7, ps.fut, ps.hist7, dem, days, ld, st,
                           inv.replenishment_qty(st, ps.safety_stock, dem, ld, ps.stock),
-                          inv.predicted_shortage(dem, ps.stock, 14), day_date(snap.nd + days), dem / ps.f7))
+                          inv.predicted_shortage(dem, ps.stock, 14),
+                          day_date(snap.nd + days) if days is not None else None, scale,
+                          route_feasible=feas))
 
     locs = []
     for loc in snap.forward:
         it = [i for i in items if i.location_id == loc.id]
         c = sum(1 for i in it if i.status == "CRITICAL")
         n = sum(1 for i in it if i.status == "WARNING")
-        mn = min(it, key=lambda i: i.days)
-        locs.append(LocStatus(loc.id, inv.location_status(c, n), c, n, len(it) - c - n, mn.days, mn.supply_id,
-                              sum(i.short for i in it), sum(i.dem for i in it)))
+        finite_it = [i for i in it if i.days is not None]
+        if finite_it:
+            mn = min(finite_it, key=lambda i: i.days)
+            min_days, min_supply = mn.days, mn.supply_id
+        else:
+            min_days, min_supply = None, None
+        locs.append(LocStatus(loc.id, inv.location_status(c, n), c, n, len(it) - c - n, min_days, min_supply,
+                              sum(i.short for i in it), sum(i.dem for i in it), route_feasible=loc_feasible[loc.id]))
 
     need = sum(i.qty for i in items)
     deficit = max(0, need - cap)
@@ -117,6 +137,9 @@ def compute(snap: Snapshot, p: Params) -> Result:
     warn = sum(1 for i in items if i.status == "WARNING")
     ar = sum(r.risk for r in routes) / len(routes)
     risk = inv.overall_risk_index(crit, warn, N, ar, deficit, need)
+    finite_days = [i.days for i in items if i.days is not None]
+    avg_days = (sum(finite_days) / len(finite_days)) if finite_days else None
     return Result(p, w, wn, items, locs, routes, veff, cap, need, deficit, crit, warn, ar, risk,
                   sum(i.short for i in items), sum(r.delay for r in routes) / len(routes),
-                  sum(i.days for i in items) / N, sum(1 for l in locs if l.status != "NORMAL"))
+                  avg_days, sum(1 for l in locs if l.status != "NORMAL"),
+                  unbounded_items=N - len(finite_days))

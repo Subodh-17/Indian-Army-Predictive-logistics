@@ -301,9 +301,14 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
             if has_internal:
                 conn.execute(psycopg.sql.SQL("GRANT USAGE ON SCHEMA app_internal TO {}").format(ident))
                 conn.execute(psycopg.sql.SQL("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app_internal TO {}").format(ident))
-            for t in _ALL_APP_TABLES:
-                if _table_exists(conn, t):
-                    conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {} FROM {}").format(psycopg.sql.Identifier(t), ident))
+            # Acquire AccessExclusiveLock in deterministic order BEFORE any REVOKE/GRANT updates
+            # pg_class.relacl to prevent AB-BA deadlocks with autovacuum (DROP POLICY IF EXISTS does
+            # not acquire AccessExclusiveLock when a policy is absent) and concurrent grant runs.
+            existing_app_tables = [t for t in sorted(_ALL_APP_TABLES) if _table_exists(conn, t)]
+            for t in existing_app_tables:
+                conn.execute(psycopg.sql.SQL("LOCK TABLE public.{} IN ACCESS EXCLUSIVE MODE").format(psycopg.sql.Identifier(t)))
+            for t in existing_app_tables:
+                conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {} FROM {}").format(psycopg.sql.Identifier(t), ident))
             if _table_exists(conn, "v_consumption_enriched"):
                 conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE v_consumption_enriched FROM {}").format(ident))
                 conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE v_consumption_enriched TO {}").format(ident))
@@ -340,10 +345,12 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
                     "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' AND r.rolname = current_user"
                 ).fetchone()[0])
                 if owns_spatial:
-                    conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
+                    # Acquire AccessExclusiveLock via CREATE POLICY before GRANT updates pg_class.relacl:
+                    # DROP POLICY IF EXISTS does not take AccessExclusiveLock when the policy is absent.
                     sp_pol = psycopg.sql.Identifier(f"{policy_prefix}_spatial_select")
                     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON public.spatial_ref_sys").format(sp_pol))
                     conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))").format(sp_pol, ident))
+                    conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
                 else:
                     log.info("skipping spatial_ref_sys grant/policy: extension table is not owned by current role")
             for s in _WRITE_SEQUENCES:

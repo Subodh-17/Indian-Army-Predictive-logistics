@@ -85,7 +85,29 @@ BEGIN
   END IF;
 END $$;
 
--- 3. Revoke PUBLIC, anon, and authenticated privileges across all 18 application tables, view, sequences, and PostGIS extent RPC
+-- 3. Enable RLS on all 18 application-owned tables BEFORE any REVOKE updates pg_class.relacl.
+--    Acquiring AccessExclusiveLock in alphabetical order first prevents AB-BA deadlocks with
+--    concurrent autovacuum (FORCE is intentionally omitted so owner/migration connection remains operational).
+ALTER TABLE public.alerts            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.allocations       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_log         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.consumption       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.depots            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.forecasts         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inventory         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.iot_events        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.locations         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.priority_scores   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.routes            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.simulation_runs   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.supplies          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.terrain           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vehicles          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.weather           ENABLE ROW LEVEL SECURITY;
+
+-- 4. Revoke PUBLIC, anon, and authenticated privileges across all 18 application tables, view, sequences, and PostGIS extent RPC
 DO $$
 DECLARE
   v_tables text[] := ARRAY[
@@ -158,28 +180,8 @@ BEGIN
   END LOOP;
 END $$;
 
--- 4. Fix SECURITY DEFINER view behavior
+-- 5. Fix SECURITY DEFINER view behavior
 ALTER VIEW public.v_consumption_enriched SET (security_invoker = true);
-
--- 5. Enable RLS on all 18 application-owned tables (FORCE is intentionally omitted so owner/migration connection remains operational)
-ALTER TABLE public.alerts            ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.allocations       ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.audit_log         ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.consumption       ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.depots            ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.forecasts         ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.inventory         ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.iot_events        ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.locations         ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.priority_scores   ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.routes            ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.simulation_runs   ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.supplies          ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.terrain           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.users             ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.vehicles          ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.weather           ENABLE ROW LEVEL SECURITY;
 
 -- 6. Apply narrowly scoped per-tier grants and explicit RLS policies for `plsd_app` (zero policies for anon/authenticated)
 DO $$

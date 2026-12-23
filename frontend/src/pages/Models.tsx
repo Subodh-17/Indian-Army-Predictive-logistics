@@ -98,13 +98,13 @@ function ShortageCheck() {
 }
 
 export default function Models() {
-  const { sq } = useApp()
-  const ev = useApi<Evaluation>('/api/ml/evaluation')
-  const md = useApi<ModelsStatus>('/api/ml/models')
-  const dash = useApi<Dashboard>('/api/dashboard' + sq)
-  const prio = useApi<Priority[]>('/api/priority' + (sq ? sq + '&' : '?') + 'limit=3')
-  const alloc = useApi<Allocation>('/api/allocation' + sq)
-  const routes = useApi<Route[]>('/api/routes' + sq)
+  const { sq, refreshKey } = useApp()
+  const ev = useApi<Evaluation>('/api/ml/evaluation', refreshKey)
+  const md = useApi<ModelsStatus>('/api/ml/models', refreshKey)
+  const dash = useApi<Dashboard>('/api/dashboard' + sq, refreshKey)
+  const prio = useApi<Priority[]>('/api/priority' + (sq ? sq + '&' : '?') + 'limit=3', refreshKey)
+  const alloc = useApi<Allocation>('/api/allocation' + sq, refreshKey)
+  const routes = useApi<Route[]>('/api/routes' + sq, refreshKey)
   const actions = buildActions(prio.data, alloc.data, routes.data, 3)
 
   return (

@@ -49,7 +49,7 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
     a = out["applied"]
     return {"event_id": out["id"], "event_time": out["event_time"], "simulated": True, "notice": NOTICE,
             "stock_before": a.before, "stock_after": a.after, "clipped_at_zero": a.clipped,
-            "item": None if item is None else {"days_left": round(item.days, 2), "status": item.status, "replenish_qty": item.qty},
+            "item": None if item is None else {"days_left": None if item.days is None else round(item.days, 2), "status": item.status, "replenish_qty": item.qty},
             "location_status": next((l.status for l in res.locs if l.id == ev["location_id"]), None),
             "dashboard": {"critical_items": res.n_critical, "warning_items": res.n_warning, "risk_index": res.risk_index}}
 
@@ -79,7 +79,7 @@ def update(body: IotUpdateIn, request: Request, p: auth.Principal = Depends(auth
 def simulate(body: IotSimulateIn, request: Request, p: auth.Principal = Depends(auth.operator), db: Session = Depends(get_db)):
     """Run the built-in ESP32/RFID simulator: generates `count` deterministic events and applies them all-or-nothing."""
     snap, res = snapshot_cache.get_or_load(db, Params())
-    seed = 1000 + len(repo.list_iot_events(db, 200))
+    seed = 1000 + repo.count_iot_events(db)
     evs = iot_svc.generate_events(res, allocate(res, snap), body.count, seed)
     results = [r | {"request": ev} for r, ev in zip(_ingest(db, evs), evs, strict=True)]
     auth.audit(p.username, "iot_simulate", "success", ip=auth.get_client_ip(request), detail={"events": len(results)})

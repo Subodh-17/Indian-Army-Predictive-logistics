@@ -14,6 +14,7 @@ interface AuthCtx {
   logout: () => Promise<void>
   adopt: (s: Session) => void  // after a password change the server issues a fresh session
   can: (role: Role) => boolean
+  recheck: () => void          // ask again who is signed in, e.g. after an outage
 }
 const C = createContext<AuthCtx>(null as unknown as AuthCtx)
 export const useAuth = () => useContext(C)
@@ -23,12 +24,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [checking, setChecking] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
   const adopt = useCallback((s: Session) => { setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
-  useEffect(() => {
-    let alive = true
+  const recheck = useCallback(() => {
     get<Session & { authenticated: boolean }>('/api/auth/session')
-      .then(s => { if (alive && s.authenticated) adopt(s) })
-      .catch(() => { /* not signed in: default to anonymous evaluator */ })
-      .finally(() => { if (alive) setChecking(false) })
+      .then(s => { if (s.authenticated) adopt(s) })
+      .catch(() => { /* not signed in, or the service is down: stay in evaluator mode until the next check */ })
+      .finally(() => setChecking(false))
+  }, [adopt])
+  useEffect(() => {
+    recheck()
     setUnauthorizedHandler(() => {
       setCsrf('')
       setUser(u => {
@@ -36,8 +39,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return null
       })
     })
-    return () => { alive = false; setUnauthorizedHandler(null) }
-  }, [adopt])
+    return () => setUnauthorizedHandler(null)
+  }, [recheck])
   const login = useCallback(async (username: string, password: string) => {
     adopt(await post<Session>('/api/auth/login', { username, password }))
   }, [adopt])
@@ -51,6 +54,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) return r === 'viewer'
     return RANK[user.role] >= RANK[r]
   }, [user])
-  const value = useMemo(() => ({ user, checking, notice, login, logout, adopt, can }), [user, checking, notice, login, logout, adopt, can])
+  const value = useMemo(() => ({ user, checking, notice, login, logout, adopt, can, recheck }), [user, checking, notice, login, logout, adopt, can, recheck])
   return <C.Provider value={value}>{children}</C.Provider>
 }

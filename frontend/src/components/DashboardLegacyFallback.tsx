@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useApi } from '../api'
 import { fx } from '../format'
 import { useApp } from '../state'
@@ -27,21 +27,13 @@ function asNum(value: number | string | undefined): number | null {
  * and /api/routes without fabricated metrics.
  */
 export function DashboardLegacyFallback() {
-  const { sq, refreshKey, go, setHeaderMeta } = useApp()
+  const { sq, refreshKey, go } = useApp()
   const pal = usePalette()
   const dash = useApi<LegacyDashboard>('/api/dashboard' + sq, refreshKey)
   const locs = useApi<Loc[]>('/api/locations' + sq, refreshKey)
   const routes = useApi<Route[]>('/api/routes' + sq, refreshKey)
   const [selectedLoc, setSelectedLoc] = useState<string | null>(null)
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null)
-
-  useEffect(() => {
-    const d = dash.data
-    if (!d) return
-    setHeaderMeta({
-      critical: asNum(d.kpis.critical_locations) ?? 0,
-    })
-  }, [dash.data, setHeaderMeta])
 
   const activeLoc = selectedLoc && locs.data?.some(l => l.id === selectedLoc) ? selectedLoc : null
   const activeRoute = selectedRoute && routes.data?.some(r => r.id === selectedRoute) ? selectedRoute : null

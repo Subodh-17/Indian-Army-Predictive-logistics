@@ -23,6 +23,7 @@ from .observability import configure_logging, metrics, request_id_var, scrub
 from .routers import decision, forecast, gis, inventory, iot, ml, simulation
 from .security import HashCapacityError, SlidingWindowLimiter
 from .services import model_service as ms
+from .services.domain import T0
 
 configure_logging(config.settings.log_level, config.settings.log_json)
 log = logging.getLogger("logistics")
@@ -238,7 +239,7 @@ def ready(db: Session = Depends(get_db)):
 @app.get("/api/health", tags=["health"])
 def health(db: Session = Depends(get_db), user: auth.Principal | None = Depends(auth.optional_principal)):
     """API / database / model status. Anonymous callers get statuses only; signed-in users also get versions and counts."""
-    notice = {"data_notice": config.DATA_NOTICE, "simulated_iot": True, "build": _build()}
+    notice = {"data_notice": config.DATA_NOTICE, "simulated_iot": True, "scenario_now": T0.isoformat(), "build": _build()}
     ok, err = _db_check(db)
     models = _model_component()
     comps = {"api": {"status": "up"}, "database": {"status": "up" if ok else "down"}, "startup": {"status": "complete" if bootstrap.is_ready() else "pending"},

@@ -14,7 +14,9 @@ def metrics(res, alloc) -> dict:
         "expected_shortage_units": res.short_total, "transport_capacity": res.capacity, "capacity_deficit": res.deficit,
         "transport_need": res.need, "mean_route_risk": round(res.avg_route_risk * 100, 2),
         "mean_eta_delay_h": round(res.mean_delay, 3), "overall_risk_index": res.risk_index,
-        "unmet_after_allocation": alloc.unmet, "allocated_units": alloc.used, "mean_days_cover": round(res.avg_days, 2),
+        "unmet_after_allocation": alloc.unmet, "allocated_units": alloc.used,
+        "mean_days_cover": None if res.avg_days is None else round(res.avg_days, 2),
+        "unbounded_cover_items": res.unbounded_items,
         "weather_index": round(res.weather, 3),
     }
 
@@ -25,7 +27,10 @@ def run(snap, p: Params, base_params: Params = Params()) -> dict:
     ab, aa = allocate(B, snap), allocate(A, snap)
     why = []
     if p.demand:
-        why.append(f"Demand +{round(p.demand * 100)}% scales every item's burn rate, cutting mean cover from {B.avg_days:.1f} d to {A.avg_days:.1f} d.")
+        if B.avg_days is not None and A.avg_days is not None:
+            why.append(f"Demand +{round(p.demand * 100)}% scales every item's burn rate, cutting mean cover from {B.avg_days:.1f} d to {A.avg_days:.1f} d.")
+        else:
+            why.append(f"Demand +{round(p.demand * 100)}% scales every item with positive forecast demand.")
     if p.weather:
         why.append(f"{weather_label(p.weather)} weather lifts consumption of weather-sensitive supplies (Water, Fuel, Shelter) and slows convoys; "
                    f"mean route risk {B.avg_route_risk * 100:.0f} \u2192 {A.avg_route_risk * 100:.0f}.")
@@ -43,7 +48,7 @@ def run(snap, p: Params, base_params: Params = Params()) -> dict:
     why.append(f"Status escalated at: {', '.join(changed)}." if changed else "No location changed status; margins narrowed only.")
     return {
         "params": p.as_dict(), "before": metrics(B, ab), "after": metrics(A, aa),
-        "locations": [{"id": b.id, "before": b.status, "after": a.status, "days_before": round(b.min_days, 2), "days_after": round(a.min_days, 2)} for b, a in zip(B.locs, A.locs, strict=True)],
+        "locations": [{"id": b.id, "before": b.status, "after": a.status, "days_before": None if b.min_days is None else round(b.min_days, 2), "days_after": None if a.min_days is None else round(a.min_days, 2)} for b, a in zip(B.locs, A.locs, strict=True)],
         "routes": [{"id": b.id, "eta_before": round(b.eta, 2), "eta_after": round(a.eta, 2), "risk_before": round(b.risk * 100), "risk_after": round(a.risk * 100)} for b, a in zip(B.routes, A.routes, strict=True)],
         "explanation": why,
     }

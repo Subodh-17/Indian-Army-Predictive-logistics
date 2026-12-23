@@ -105,3 +105,12 @@ test('healthSignature ignores component order and reflects status changes', () =
   assert.notEqual(a, healthSignature({ status: 'degraded', database: { connected: false }, components: { api: { status: 'up' }, db: { status: 'down' } } }))
   assert.equal(healthSignature(null), null)
 })
+
+test('a failing service is polled less and less often, and at the base rate again once it answers', async () => {
+  const h = harness([null, null, null, null, null, 'ok', 'ok'])
+  h.poller.start(); await flush()
+  await h.advance(10_000 + 20_000 + 40_000 + 60_000 + 60_000)
+  assert.deepEqual(h.calls, [0, 10_000, 30_000, 70_000, 130_000, 190_000])
+  await h.advance(10_000)
+  assert.equal(h.calls.at(-1), 200_000)
+})

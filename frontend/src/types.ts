@@ -4,6 +4,7 @@ export const BASELINE: Scenario = { demand: 0, weather: 0, road: 0, vehicles: 1 
 
 export interface Health {
   status: 'ok' | 'degraded'; api: string; data_notice: string; simulated_iot: boolean
+  scenario_now?: string      // the scenario's fixed clock; absent on older API releases
   database: { connected: boolean; postgis?: string; counts?: Record<string, number>; error?: string }
   components?: Record<string, { status: string; family?: string }>
   build?: { git_sha: string; api_version: string }
@@ -21,25 +22,25 @@ export interface Route {
   combined_score?: number; decision?: string
 }
 export interface InvItem {
-  location: string; supply: string; stock: number; safety_stock: number; daily_use: number; days_left: number; shortage_14d: number
-  status: Status; lead_days: number; stockout_date: string; replenish_qty: number; below_safety: boolean
+  location: string; supply: string; stock: number; safety_stock: number; daily_use: number; days_left: number | null; shortage_14d: number
+  status: Status; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean; stockout_date: string | null; replenish_qty: number; below_safety: boolean
 }
 export interface Insight {
-  location: string; supply: string; days_cover: number; status: Status; headline: string; predicted_demand_14d: number; stock: number
-  safety_stock: number; stockout_date: string; lead_days: number; replenish_qty: number; source: string | null; vehicle: string | null
+  location: string; supply: string; days_cover: number | null; status: Status; headline: string; predicted_demand_14d: number; stock: number
+  safety_stock: number; stockout_date: string | null; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean; replenish_qty: number; source: string | null; vehicle: string | null
   route: string | null; reason: string
 }
 export interface Why {
-  location: string; status: Status; weather_index: number; best_route: string; best_route_risk_level: string; best_route_risk: number; summary: string
-  items: { supply: string; demand_change_pct: number; stock: number; days_cover: number; safety: number; below_safety: boolean; lead_days: number }[]
+  location: string; status: Status; weather_index: number; best_route: string | null; best_route_risk_level: string | null; best_route_risk: number | null; summary: string
+  items: { supply: string; demand_change_pct: number; stock: number; days_cover: number | null; safety: number; below_safety: boolean; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean }[]
 }
 export interface Vehicle { id: string; depot_id: string; vehicle_type: string; capacity: number; effective_capacity: number; available: boolean }
 export interface Priority {
   rank: number; location: string; supply: string; status: Status; score: number; components: Record<string, number>
-  days_cover: number; stockout_date: string; replenish_qty: number; best_route: string | null; route_feasible: boolean
+  days_cover: number | null; stockout_date: string | null; replenish_qty: number; best_route: string | null; route_feasible: boolean
 }
 export interface AllocRow {
-  rank: number; location: string; supply: string; score: number; safety_deficit: number; lead_days: number; need: number; allocated: number
+  rank: number; location: string; supply: string; score: number; safety_deficit: number; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean; need: number; allocated: number
   unmet: number; status: string; unmet_reason: string; legs: { vehicle: string; route: string; depot: string; quantity: number }[]
 }
 export interface Allocation {
@@ -59,8 +60,8 @@ export interface DecisionItem {
   supply: string
   status: Status
   score: number
-  days_cover: number
-  stockout_date: string
+  days_cover: number | null
+  stockout_date: string | null
   need: number
   allocated: number
   unmet: number
@@ -92,6 +93,7 @@ export interface DashboardSummary {
     last_inventory_event_at: string | null
     forecasts_generated_at: string | null
     models: Record<string, number>
+    scenario_now?: string
   }
   model: { id: string; family: string; fallback_reason: string | null }
   decisions: DecisionItem[]
@@ -109,7 +111,7 @@ export interface IotEvent {
 }
 export interface SimResult {
   params: Record<string, number>; run_id: number; before: Record<string, number>; after: Record<string, number>
-  locations: { id: string; before: Status; after: Status; days_before: number; days_after: number }[]
+  locations: { id: string; before: Status; after: Status; days_before: number | null; days_after: number | null }[]
   routes: { id: string; eta_before: number; eta_after: number; risk_before: number; risk_after: number }[]
   explanation: string[]
 }

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApi } from '../api'
 import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
-import { fx, statusGlyph, utcDate, utcStamp } from '../format'
+import { formatCover, fx, NO_STOCKOUT, statusGlyph, utcDate, utcStamp } from '../format'
+import { barPct, positionsText, situationText, soonestStockouts } from '../insights'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
 import LogisticsMap from '../components/LogisticsMap'
-import { Async, Btn, DataTable, EmptyState, Metric, PageHeader, Panel, Tag } from '../components/ui'
+import { Async, Btn, DataTable, EmptyState, Meter, Metric, PageHeader, Panel, Tag } from '../components/ui'
 import { DashboardLegacyFallback } from '../components/DashboardLegacyFallback'
 import { shouldUseLegacyDashboardFallback } from '../dashboardFallback'
 
@@ -16,10 +17,13 @@ function heatCellClass(status: string): string {
   return 'bg-ok/10 text-ok border-ok/30'
 }
 
+const DECISIONS_SHOWN = 6
+
 export default function Dashboard() {
-  const { route, navigate, sq, refreshKey, go, scenarioActive, resetScenario, setHeaderMeta } = useApp()
+  const { route, navigate, sq, refreshKey, go, scenarioActive, resetScenario } = useApp()
   const summary = useApi<DashboardSummary>('/api/dashboard/summary' + (sq ? sq + '&' : '?') + 'limit=20', refreshKey)
   const [mobileMapOpen, setMobileMapOpen] = useState(false)
+  const [showAll, setShowAll] = useState(false)
 
   // The selection lives in the URL (/dashboard?loc=&route=) so it survives reload and can be shared. It replaces the
   // current history entry rather than pushing one per click, and keeps the applied scenario.
@@ -28,18 +32,6 @@ export default function Dashboard() {
   const setSelection = useCallback((loc: string | null, rt: string | null) => {
     navigate({ view: 'dash', loc: loc ?? undefined, route: rt ?? undefined }, { replace: true, preserveScroll: true })
   }, [navigate])
-
-  useEffect(() => {
-    const d = summary.data
-    if (!d) return
-    setHeaderMeta({
-      critical: Number(d.kpis.critical_locations ?? 0),
-      modelId: d.model.id,
-      modelFamily: d.model.family,
-      fallbackReason: d.model.fallback_reason,
-      freshness: d.freshness,
-    })
-  }, [summary.data, setHeaderMeta])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -62,26 +54,8 @@ export default function Dashboard() {
     <div>
       <PageHeader
         title="Dashboard"
-        subtitle={
-          scenarioActive
-            ? 'Weighted forecast, inventory risk, dispatch priorities, and corridor capacity under active scenario.'
-            : 'Scenario-weighted operational summary across forward locations, corridors, and transport fleet.'
-        }
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            {summary.data?.freshness && (
-              <FreshnessStamp
-                historyThrough={summary.data.freshness.history_through}
-                forecastsGeneratedAt={summary.data.freshness.forecasts_generated_at}
-              />
-            )}
-            {scenarioActive && (
-              <Btn onClick={resetScenario} data-testid="dash-reset-scenario">
-                Clear scenario
-              </Btn>
-            )}
-          </div>
-        }
+        subtitle={scenarioActive ? 'What needs a decision under the scenario you applied.' : 'What needs a decision, and what the current plan can and cannot cover.'}
+        action={scenarioActive ? <Btn onClick={resetScenario} data-testid="dash-reset-scenario">Clear scenario</Btn> : undefined}
       />
 
       {summary.error && !summary.data && shouldUseLegacyDashboardFallback(summary.error) ? (
@@ -94,6 +68,10 @@ export default function Dashboard() {
           const criticalCount = Number(k.critical_locations ?? 0)
           const shortfallUnits = Number(k.supplies_at_risk_units ?? 0)
           const criticalItems = Number(k.critical_shortages ?? 0)
+          const soonest = soonestStockouts(data.inventory_matrix)
+          const first = soonest[0]
+          const plan = data.transport
+          const available = data.vehicles.filter(v => v.available).length
           const topDecision = data.decisions[0]
           // Ignore ids in the URL that this data set does not contain.
           const selectedLoc = urlLoc && data.locations.some(l => l.id === urlLoc) ? urlLoc : null
@@ -101,13 +79,19 @@ export default function Dashboard() {
           const visibleDecisions = selectedLoc
             ? data.decisions.filter(d => d.location === selectedLoc)
             : data.decisions
+          const shown = showAll || selectedLoc ? visibleDecisions : visibleDecisions.slice(0, DECISIONS_SHOWN)
           const focusLoc = selectedLoc ?? topDecision?.location ?? null
           const activeDecision = visibleDecisions[0] ?? data.decisions.find(d => d.location === focusLoc) ?? null
           const activeRouteId = selectedRoute ?? activeDecision?.route_id ?? null
 
           return (
-            <div className="space-y-3">
-              {/* Header 4-metric KPI strip */}
+            <div className="space-y-4">
+              <section aria-label="Situation" data-testid="situation">
+                <p className="m-0 text-md leading-relaxed text-tx max-w-[90ch]">{situationText(data).join(' ')}</p>
+                <div className="mt-1.5"><FreshnessStamp historyThrough={data.freshness.history_through} forecastsGeneratedAt={data.freshness.forecasts_generated_at} scenarioNow={data.freshness.scenario_now} /></div>
+              </section>
+
+              {/* Headline figures */}
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4" data-testid="dashboard-kpis">
                 <Metric
                   label="Critical locations"
@@ -121,34 +105,32 @@ export default function Dashboard() {
                 />
                 <Metric
                   label="Soonest stockout"
-                  value={topDecision ? `${topDecision.days_cover.toFixed(1)} d` : '—'}
-                  sub={
-                    topDecision
-                      ? `${topDecision.location} · ${topDecision.supply} (${utcDate(topDecision.stockout_date)})`
-                      : 'No imminent stockout'
-                  }
-                  tone={topDecision ? (topDecision.status === 'CRITICAL' ? 'cr' : topDecision.status === 'WARNING' ? 'wr' : 'ok') : 'ok'}
+                  value={first && first.days_left !== null ? first.days_left.toFixed(1) : '—'}
+                  unit={first && first.days_left !== null ? 'days' : undefined}
+                  sub={first && first.stockout_date ? `${positionsText(soonest)}, ${utcDate(first.stockout_date)}` : NO_STOCKOUT}
+                  tone={!first || first.status === 'NORMAL' ? 'ok' : first.status === 'WARNING' ? 'wr' : 'cr'}
                 />
                 <Metric
                   label="14-day shortfall"
                   value={fx(shortfallUnits)}
                   unit="units"
-                  sub={`${fx(criticalItems)} critical positions`}
+                  sub={`demand above stock · ${fx(criticalItems)} critical positions`}
                   tone={shortfallUnits > 0 ? 'cr' : 'ok'}
                 />
                 <Metric
-                  label="Transport short"
-                  value={fx(data.transport.short_units)}
+                  label="Unmet by the plan"
+                  value={fx(plan.unmet_units)}
                   unit="units"
-                  sub={`${fx(data.transport.committed_units)} committed / ${fx(data.transport.available_units)} available`}
-                  tone={data.transport.short_units > 0 ? 'wr' : 'ok'}
+                  sub={`of ${fx(plan.total_need_units)} needed · fleet carries ${fx(plan.available_units)}`}
+                  tone={plan.unmet_units > 0 ? 'cr' : 'ok'}
                 />
               </div>
 
-              {/* Section A (Decisions needed) + Section B (Situation map) */}
+              {/* Decisions, with the map and the transport plan beside them */}
               <div className="grid gap-3 grid-cols-1 lg:grid-cols-12 items-start">
                 <Panel
-                  title={`A · Decisions needed${selectedLoc ? ` · ${selectedLoc}` : ''}`}
+                  title={`Decisions needed${selectedLoc ? ` · ${selectedLoc}` : ''}`}
+                  meta="Ranked by urgency, criticality, volume and route"
                   className="lg:col-span-7"
                   action={
                     <div className="flex items-center gap-2">
@@ -157,17 +139,20 @@ export default function Dashboard() {
                           Clear filter (Esc)
                         </Btn>
                       )}
-                      <span className="font-mono text-xs text-mu">
-                        {visibleDecisions.length} of {data.decisions.length} prioritized
+                      <span className="text-xs text-mu tabular-nums" data-testid="decisions-count">
+                        {shown.length} of {data.decisions.length} shown
                       </span>
                     </div>
                   }
                 >
-                  <div className="space-y-2.5" data-testid="decisions-list">
-                    {visibleDecisions.slice(0, 7).map(item => (
+                  <div className="space-y-2" data-testid="decisions-list">
+                    {shown.map(item => (
                       <DecisionCard
                         key={`${item.location}|${item.supply}`}
                         item={item}
+                        leadDays={matrixData.lookup.get(`${item.location}|${item.supply}`)?.lead_days ?? null}
+                        routeFeasible={matrixData.lookup.get(`${item.location}|${item.supply}`)?.route_feasible ?? !(item.unmet_reason === 'NO FEASIBLE ROUTE' && !item.allocated)}
+                        theoreticalLeadDays={matrixData.lookup.get(`${item.location}|${item.supply}`)?.theoretical_lead_days ?? null}
                         selected={selectedLoc === item.location}
                         onOpenMap={(loc: string, routeId?: string | null) => go('gis', { loc, route: routeId ?? undefined })}
                         onOpenForecast={(loc: string, sup: string) => go('fc', { loc, sup })}
@@ -184,19 +169,25 @@ export default function Dashboard() {
                         action={selectedLoc ? <Btn onClick={() => setSelection(null, null)}>Show all decisions</Btn> : undefined}
                       />
                     )}
+                    {!selectedLoc && visibleDecisions.length > DECISIONS_SHOWN && (
+                      <Btn onClick={() => setShowAll(v => !v)} aria-expanded={showAll} className="w-full max-md:min-h-[44px]" data-testid="decisions-show-all">
+                        {showAll ? `Show the top ${DECISIONS_SHOWN} only` : `Show all ${visibleDecisions.length} decisions`}
+                      </Btn>
+                    )}
                   </div>
                 </Panel>
 
+                <div className="lg:col-span-5 grid gap-4 min-w-0">
                 <Panel
-                  title="B · Situation map"
-                  className="lg:col-span-5"
+                  title="Situation map"
+                  meta="Select a base to filter the decisions"
                   action={
                     <div className="flex items-center gap-2">
                       <Btn className="md:hidden" onClick={() => setMobileMapOpen(v => !v)}>
                         {mobileMapOpen ? 'Hide preview' : 'Preview map'}
                       </Btn>
                       <Btn onClick={() => go('gis', { loc: focusLoc ?? undefined, route: activeRouteId ?? undefined })}>
-                        Open Map →
+                        Open map
                       </Btn>
                     </div>
                   }
@@ -205,7 +196,7 @@ export default function Dashboard() {
                     <LogisticsMap
                       locs={data.locations}
                       routes={data.routes}
-                      height={360}
+                      height={340}
                       selectedLocId={focusLoc}
                       focus={{
                         selected: activeRouteId,
@@ -234,17 +225,42 @@ export default function Dashboard() {
                     </div>
                   )}
                 </Panel>
+
+                <Panel title="Transport plan" action={<Btn onClick={() => go('sim')}>Test in simulation</Btn>}>
+                  <div data-testid="transport-summary">
+                    <div className="flex justify-between gap-3 text-sm mb-1.5 tabular-nums">
+                      <span><b className="text-tx">{fx(plan.committed_units)}</b> units planned</span>
+                      <span className={plan.unmet_units > 0 ? 'text-cr' : 'text-soft'}><b>{fx(plan.unmet_units)}</b> unmet</span>
+                    </div>
+                    <Meter pct={barPct(plan.committed_units, plan.total_need_units)} tone="ok" className="h-2" />
+                    <p className="m-0 mt-2 text-sm text-soft">
+                      The bases need {fx(plan.total_need_units)} units. The available fleet carries {fx(plan.available_units)} in one trip{plan.unmet_units > 0 && plan.capacity_left_units > 0 && <>; {fx(plan.capacity_left_units)} of that is unused because no open route, vehicle or depot stock fits the remaining need</>}.
+                    </p>
+                  </div>
+                  <details className="mt-3 text-sm">
+                    <summary className="cursor-pointer text-tx py-1">Fleet: {available} of {data.vehicles.length} vehicles available</summary>
+                    <div className="mt-2">
+                      <DataTable compact label="Vehicle fleet capacity" head={['Vehicle', 'Depot', 'Carries', 'State']}>
+                        {data.vehicles.map(v => (
+                          <tr key={v.id}>
+                            <td title={v.vehicle_type}>{v.id}</td>
+                            <td>{v.depot_id}</td>
+                            <td className="tabular-nums">{fx(v.effective_capacity)}</td>
+                            <td><Tag tone={v.available ? 'ok' : 'cr'}>{v.available ? 'Available' : 'Unavailable'}</Tag></td>
+                          </tr>
+                        ))}
+                      </DataTable>
+                    </div>
+                  </details>
+                </Panel>
+                </div>
               </div>
 
-              {/* Section C · Risk by location x supply */}
+              {/* Risk by location and supply */}
               <Panel
-                title="C · Risk by location × supply"
-                action={
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-mu">
-                    <span>Click cell → Forecast</span>
-                    <Btn onClick={() => go('inv')}>Open Inventory →</Btn>
-                  </div>
-                }
+                title="Days of stock left, by base and supply"
+                meta="C critical · W warning · O normal. Select a cell to open its forecast."
+                action={<Btn onClick={() => go('inv')}>Open inventory</Btn>}
               >
                 {/* Tablet + Desktop compact heat matrix */}
                 <div className="hidden md:block" data-testid="risk-matrix">
@@ -265,7 +281,7 @@ export default function Dashboard() {
                               <button
                                 type="button"
                                 onClick={() => go('inv', { loc })}
-                                className="text-tx hover:text-act underline decoration-ln bg-transparent border-0 p-0 font-mono text-sm cursor-pointer"
+                                className="text-tx hover:text-act underline decoration-ln bg-transparent border-0 p-0 min-h-[24px] font-mono text-sm cursor-pointer"
                               >
                                 {loc}
                               </button>
@@ -278,10 +294,10 @@ export default function Dashboard() {
                                   <button
                                     type="button"
                                     onClick={() => go('fc', { loc, sup })}
-                                    title={`${loc} · ${sup}: ${cell.days_left.toFixed(1)} d cover (${cell.status})`}
+                                    title={`${loc} · ${sup}: ${formatCover(cell.days_left)} d cover (${cell.status})`}
                                     className={`w-full px-1.5 py-1 rounded border text-xs font-mono tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
                                   >
-                                    {cell.days_left.toFixed(1)}d {statusGlyph(cell.status)}
+                                    {formatCover(cell.days_left)}d {statusGlyph(cell.status)}
                                   </button>
                                 </td>
                               )
@@ -299,7 +315,7 @@ export default function Dashboard() {
                     const rowItems = matrixData.sups
                       .map(sup => matrixData.lookup.get(`${loc}|${sup}`))
                       .filter((x): x is InvItem => Boolean(x))
-                      .sort((a, b) => a.days_left - b.days_left)
+                      .sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity))
                     const flagged = rowItems.filter(x => x.status !== 'NORMAL').slice(0, 4)
                     return (
                       <div key={loc} className="border border-ln rounded p-2.5 bg-ins/60 space-y-2">
@@ -315,7 +331,7 @@ export default function Dashboard() {
                               onClick={() => go('fc', { loc, sup: cell.supply })}
                               className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer ${heatCellClass(cell.status)}`}
                             >
-                              {cell.supply}: {cell.days_left.toFixed(1)}d ({statusGlyph(cell.status)})
+                              {cell.supply}: {formatCover(cell.days_left)}d ({statusGlyph(cell.status)})
                             </button>
                           ))}
                         </div>
@@ -325,89 +341,42 @@ export default function Dashboard() {
                 </div>
               </Panel>
 
-              {/* Section D (Transport capacity) + Section E (Recent events) */}
-              <div className="grid gap-3 grid-cols-1 lg:grid-cols-2 items-start">
-                <Panel
-                  title="D · Transport capacity"
-                  action={<Btn onClick={() => go('sim')}>Adjust in Simulation →</Btn>}
-                >
-                  <div className="grid grid-cols-3 gap-2 mb-3 text-center" data-testid="transport-summary">
-                    <div className="border border-ln rounded p-2 bg-ins/60">
-                      <span className="block font-mono text-xs text-mu uppercase">Available</span>
-                      <span className="block font-mono text-md font-semibold tabular-nums text-tx">{fx(data.transport.available_units)} u</span>
-                    </div>
-                    <div className="border border-ln rounded p-2 bg-ins/60">
-                      <span className="block font-mono text-xs text-mu uppercase">Committed</span>
-                      <span className="block font-mono text-md font-semibold tabular-nums text-ok">{fx(data.transport.committed_units)} u</span>
-                    </div>
-                    <div className="border border-ln rounded p-2 bg-ins/60">
-                      <span className="block font-mono text-xs text-mu uppercase">Short</span>
-                      <span className={`block font-mono text-md font-semibold tabular-nums ${data.transport.short_units > 0 ? 'text-cr' : 'text-ok'}`}>
-                        {fx(data.transport.short_units)} u
-                      </span>
-                    </div>
-                  </div>
-                  <div className="hidden md:block">
-                    <DataTable compact label="Vehicle fleet capacity" head={['Vehicle', 'Depot', 'Type', 'Effective cap.', 'State']}>
-                      {data.vehicles.map(v => (
-                        <tr key={v.id}>
-                          <td className="font-mono font-semibold">{v.id}</td>
-                          <td className="font-mono">{v.depot_id}</td>
-                          <td>{v.vehicle_type}</td>
-                          <td className="font-mono tabular-nums">{fx(v.effective_capacity)}</td>
-                          <td><Tag tone={v.available ? 'ok' : 'cr'}>{v.available ? 'AVAILABLE' : 'UNAVAILABLE'}</Tag></td>
-                        </tr>
-                      ))}
-                    </DataTable>
-                  </div>
-                  <div className="md:hidden space-y-1.5 text-sm">
-                    {data.vehicles.map(v => (
-                      <div key={v.id} className="flex items-center justify-between border border-ln rounded px-2.5 py-2 bg-ins/50">
-                        <div>
-                          <div className="font-mono font-semibold text-tx">{v.id} · {v.depot_id}</div>
-                          <div className="text-xs text-mu">{v.vehicle_type} · {fx(v.effective_capacity)} u</div>
-                        </div>
-                        <Tag tone={v.available ? 'ok' : 'cr'}>{v.available ? 'AVAIL' : 'DOWN'}</Tag>
-                      </div>
+              <Panel
+                title="Latest stock events"
+                meta="From the software scanner simulator, not from hardware"
+                action={<Btn onClick={() => go('inv')}>Open inventory</Btn>}
+              >
+                <div className="hidden md:block" data-testid="events-panel">
+                  <DataTable compact label="Recent inventory events" head={['Timestamp (UTC)', 'Location · Supply', 'Event', 'Qty', 'After']}>
+                    {data.recent_events.slice(0, 8).map(e => (
+                      <tr key={e.id}>
+                        <td className="font-mono text-xs text-mu whitespace-nowrap">{utcStamp(e.event_time)}</td>
+                        <td><span className="font-mono">{e.location_id}</span> · {e.supply_id}</td>
+                        <td><Tag>{e.event_type}</Tag></td>
+                        <td className="font-mono tabular-nums">{fx(e.quantity)}</td>
+                        <td className="font-mono tabular-nums">{fx(e.stock_after)}</td>
+                      </tr>
                     ))}
-                  </div>
-                </Panel>
-
-                <Panel
-                  title="E · Recent inventory events"
-                  action={<Btn onClick={() => go('inv')}>Open Inventory →</Btn>}
-                >
-                  <div className="hidden md:block" data-testid="events-panel">
-                    <DataTable compact label="Recent inventory events" head={['Timestamp (UTC)', 'Location · Supply', 'Event', 'Qty', 'After']}>
-                      {data.recent_events.slice(0, 8).map(e => (
-                        <tr key={e.id}>
-                          <td className="font-mono text-xs text-mu whitespace-nowrap">{utcStamp(e.event_time)}</td>
-                          <td><span className="font-mono">{e.location_id}</span> · {e.supply_id}</td>
-                          <td><Tag>{e.event_type}</Tag></td>
-                          <td className="font-mono tabular-nums">{fx(e.quantity)}</td>
-                          <td className="font-mono tabular-nums">{fx(e.stock_after)}</td>
-                        </tr>
-                      ))}
-                      {!data.recent_events.length && (
-                        <tr><td colSpan={5} className="text-mu">No recent events recorded.</td></tr>
-                      )}
-                    </DataTable>
-                  </div>
-                  <div className="md:hidden space-y-1.5 text-sm">
-                    {data.recent_events.slice(0, 5).map(e => (
-                      <div key={e.id} className="border border-ln rounded px-2.5 py-2 bg-ins/50">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-semibold">{e.location_id} · {e.supply_id}</span>
-                          <Tag>{e.event_type}</Tag>
-                        </div>
-                        <div className="text-xs text-mu font-mono mt-1">
-                          {utcStamp(e.event_time)} · Qty {fx(e.quantity)} → Stock {fx(e.stock_after)}
-                        </div>
+                    {!data.recent_events.length && (
+                      <tr><td colSpan={5} className="text-mu">No recent events recorded.</td></tr>
+                    )}
+                  </DataTable>
+                </div>
+                <div className="md:hidden space-y-1.5 text-sm">
+                  {data.recent_events.slice(0, 5).map(e => (
+                    <div key={e.id} className="border border-ln rounded px-2.5 py-2 bg-ins/50">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold">{e.location_id} · {e.supply_id}</span>
+                        <Tag>{e.event_type}</Tag>
                       </div>
-                    ))}
-                  </div>
-                </Panel>
-              </div>
+                      <div className="text-xs text-mu font-mono mt-1">
+                        {utcStamp(e.event_time)} · Qty {fx(e.quantity)} → Stock {fx(e.stock_after)}
+                      </div>
+                    </div>
+                  ))}
+                  {!data.recent_events.length && <p className="m-0 text-mu">No recent events recorded.</p>}
+                </div>
+              </Panel>
             </div>
           )
         }}

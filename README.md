@@ -150,6 +150,7 @@ python scripts/audit_terminology.py                      # user-facing terminolo
 cd frontend && npm run typecheck && npm run build
 # browser suites need a running stack (docker compose, or scripts/local_stack.sh) and an existing admin account:
 APP_URL=http://localhost:8080 E2E_USER=<admin> E2E_PASSWORD=<password> AXE_JS=<path to axe.min.js> python tests/e2e/e2e_v6_security_workflows.py
+# same variables for the other current suites: e2e_v7_workflows.py, e2e_v71_gis_resilience.py, e2e_v8_operations.py
 ```
 `pip install playwright && playwright install chromium` is needed once for the browser suites (`tests/e2e/`).
 
@@ -175,7 +176,7 @@ Environment variables: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) (every v
 │                               src/components: CommandBriefing, WhyRecommendation, RouteSelection, ModelRoles,
 │                               RecommendedResponse, IotFlow, LogisticsMap…; src/theme.tsx: Dark/Light)
 ├── iot-simulator/simulator.py  stdlib-only simulated ESP32/RFID client
-├── tests/e2e/                  e2e_v6_security_workflows.py (60) · e2e_v7_workflows.py (5) · e2e_v71_gis_resilience.py (14) · e2e_playwright.py (73) · e2e_ui_enhancements.py (92) · e2e_v4_polish.py (38)
+├── tests/e2e/                  e2e_v6_security_workflows.py (60) · e2e_v8_operations.py (53) · e2e_v7_workflows.py (5) · e2e_v71_gis_resilience.py (14) · retired, written for earlier screens: e2e_playwright.py, e2e_ui_enhancements.py, e2e_v4_polish.py
 ├── docs/                       ARCHITECTURE · DEPLOYMENT · SECURITY_REVIEW · ML_EVALUATION_REPORT · DATA_DICTIONARY · LIMITATIONS_AND_ASSUMPTIONS · VERIFICATION_REPORT · CHANGES_V7_1/V7/V6 · CONFIGURATION · SHORTAGE_MODEL_DECISION · TROUBLESHOOTING · DEPENDENCIES
 ```
 
@@ -225,7 +226,7 @@ Weather multiplier = `1 + sensitivity × 0.6 × weather_index`. Backtest: rollin
 
 ## 9. Inventory & risk engine
 
-* Days of supply = stock ÷ forecast daily demand (first 7 forecast days, scenario-adjusted).
+* Days of supply = stock ÷ forecast daily demand (first 7 forecast days, scenario-adjusted). Beyond 365 days it is `null`: no stock-out date, and not part of the mean.
 * Predicted shortage (14 d) = max(0, demand × 14 − stock). Stock-out date = sim-clock + days of supply.
 * **CRITICAL (red)**: cover < 3 d or < lead time + 1 d · **WARNING (yellow)**: cover < lead time + 3 d or stock < safety stock · else **NORMAL (green)**.
 * Replenishment quantity = safety + demand × (lead + 5 d) − stock, rounded to 50-unit loads.

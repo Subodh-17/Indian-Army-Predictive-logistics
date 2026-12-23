@@ -1,17 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BASELINE, type DashboardSummary, type Scenario } from './types'
+import { BASELINE, type Scenario } from './types'
 import { invalidateApiCache, qs, scenarioQs } from './api'
 import { buildPath, parseRoute, sameScenario, VIEW_TITLE, type AppRoute, type Tab } from './router'
 
 export type { AppRoute, Tab }
 export interface Sel { kind: 'loc' | 'rt'; id: string }
-export interface HeaderMeta {
-  critical?: number
-  modelId?: string
-  modelFamily?: string
-  fallbackReason?: string | null
-  freshness?: DashboardSummary['freshness']
-}
 
 interface NavigateOpts { replace?: boolean; preserveScroll?: boolean }
 
@@ -29,8 +22,6 @@ interface Ctx {
   sq: string
   refreshKey: number
   refresh: () => void
-  headerMeta: HeaderMeta
-  setHeaderMeta: (meta: HeaderMeta) => void
 }
 
 const C = createContext<Ctx>(null as unknown as Ctx)
@@ -41,7 +32,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [route, setRoute] = useState<AppRoute>(initialRoute)
   const [scenario, setScenario] = useState<Scenario>(initialRoute.scenario ?? BASELINE)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [headerMeta, setHeaderMeta] = useState<HeaderMeta>({})
 
   useEffect(() => {
     if (window.location.pathname === '/' || window.location.pathname === '') {
@@ -133,9 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     sq: scenarioActive ? qs(scenarioQs(scenario)) : '',
     refreshKey,
     refresh,
-    headerMeta,
-    setHeaderMeta,
-  }), [route, navigate, go, sel, pick, scenario, applyScenario, resetScenario, scenarioActive, refreshKey, refresh, headerMeta])
+  }), [route, navigate, go, sel, pick, scenario, applyScenario, resetScenario, scenarioActive, refreshKey, refresh])
 
   return <C.Provider value={value}>{children}</C.Provider>
 }

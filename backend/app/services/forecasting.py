@@ -33,7 +33,7 @@ def fit_and_forecast(history: list, sensitivity: float, weather: list, nf: int =
         level.append(ALPHA * base[d] + (1 - ALPHA) * level[d - 1])
     m = lambda a: sum(a) / len(a)
     slope = (m(base[-7:]) - m(base[-14:-7])) / 7 * 0.5
-    fut = [(level[n - 1] + slope * k) * weather_adj(sensitivity, weather[n + k - 1]) * weekly_season(n + k - 1)
+    fut = [max(0.0, level[n - 1] + slope * k) * weather_adj(sensitivity, weather[n + k - 1]) * weekly_season(n + k - 1)
            for k in range(1, nf + 1)]
     return fit, fut
 

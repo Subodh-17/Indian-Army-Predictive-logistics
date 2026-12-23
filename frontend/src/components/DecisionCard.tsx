@@ -1,107 +1,94 @@
 import { useState } from 'react'
-import { dd, fx } from '../format'
-import { FACTOR_LABEL } from '../recommend'
+import { fx, NO_STOCKOUT, utcDate } from '../format'
+import { barPct } from '../insights'
+import { FACTOR_LABEL, tone, UNMET_TEXT } from '../recommend'
 import type { DecisionItem } from '../types'
-import { Btn, LevelTag, StatusTag } from './ui'
+import { Btn, LevelTag, Meter, StatusTag } from './ui'
 
+/** One ranked decision: what to send where, whether it arrives in time, and how much of the need it covers. Details open in place. */
 export function DecisionCard({
   item,
+  leadDays,
+  routeFeasible = true,
+  theoreticalLeadDays,
   selected = false,
   onOpenMap,
   onOpenForecast,
 }: {
   item: DecisionItem
+  leadDays?: number | null
+  routeFeasible?: boolean
+  theoreticalLeadDays?: number | null
   selected?: boolean
   onOpenMap: (loc: string, route?: string | null) => void
   onOpenForecast: (loc: string, sup: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const corridor = item.depot && item.route_id
-    ? `${item.depot} → ${item.location} via ${item.route_id}`
-    : `${item.location} (no feasible route)`
-  const proposal = item.allocated > 0
-    ? `Proposed: dispatch ${fx(item.allocated)} units of ${item.supply} to ${item.location}`
-    : `Proposed: escalate transport allocation for ${fx(item.need)} units of ${item.supply} at ${item.location}`
-  const legsSummary = item.legs.length
-    ? item.legs.map(l => `${l.depot} via ${l.route} (${l.vehicle}: ${fx(l.quantity)} units)`).join('; ')
-    : null
-  const borderClass = item.status === 'CRITICAL'
-    ? 'border-l-cr'
-    : item.status === 'WARNING'
-      ? 'border-l-wr'
-      : 'border-l-ok'
+  const why = UNMET_TEXT[item.unmet_reason] ?? item.unmet_reason.toLowerCase()
+  const cover = item.days_cover
+  const effLead = routeFeasible && leadDays !== undefined && leadDays !== null ? leadDays : null
+  const late = cover !== null && effLead !== null && cover < effLead
+  const covered = item.need > 0 ? Math.round((item.allocated / item.need) * 100) : 100
+  const border = { cr: 'border-l-cr', wr: 'border-l-wrf', ok: 'border-l-ok' }[tone(item.status)]
 
   return (
     <article
       data-testid={`decision-card-${item.rank}`}
-      className={`border border-ln border-l-4 ${borderClass} ${selected ? 'bg-hov' : 'bg-pn2/60'} rounded p-3 transition-colors`}
+      className={`border border-ln border-l-4 ${border} ${selected ? 'bg-hov' : 'bg-pn'} rounded px-3 py-2.5`}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-sm font-semibold text-act tabular-nums">#{item.rank}</span>
-        <StatusTag s={item.status} />
-        <span className="text-xs font-mono text-mu tabular-nums">Priority {item.score}/100</span>
-        <span className="ml-auto text-xs font-mono text-soft tabular-nums">
-          Stockout in <b className="text-tx">{item.days_cover.toFixed(1)} d</b> ({dd(item.stockout_date)})
-        </span>
-      </div>
-
-      <h3 className="m-0 mt-1.5 text-base font-semibold text-tx leading-snug">{proposal}</h3>
-
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-soft">
-        <span className="font-mono text-xs text-tx">{corridor}</span>
-        {item.eta_h !== null && (
-          <span className="text-xs font-mono tabular-nums">ETA {item.eta_h.toFixed(1)} h</span>
-        )}
-        {item.route_risk_level && (
-          <span className="inline-flex items-center gap-1 text-xs">
-            Route risk: <LevelTag level={item.route_risk_level} />
-          </span>
-        )}
-        {item.unmet > 0 && (
-          <span className="text-xs font-medium text-wr">
-            Unmet shortfall: {fx(item.unmet)} units{item.unmet_reason ? ` (${item.unmet_reason.toLowerCase()})` : ''}
-          </span>
-        )}
-      </div>
-
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Btn
-          onClick={() => setOpen(v => !v)}
-          aria-expanded={open}
-          data-testid={`decision-why-${item.rank}`}
-          className="text-xs min-h-[32px] px-2.5 py-1"
-        >
-          {open ? 'Hide why ▴' : 'Why ▾'}
-        </Btn>
-        <Btn
-          onClick={() => onOpenMap(item.location, item.route_id)}
-          className="text-xs min-h-[32px] px-2.5 py-1"
-        >
-          Map →
-        </Btn>
-        <Btn
-          onClick={() => onOpenForecast(item.location, item.supply)}
-          className="text-xs min-h-[32px] px-2.5 py-1"
-        >
-          Forecast →
-        </Btn>
+      <div className="grid gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_150px] items-start">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-mono text-sm text-mu tabular-nums">{item.rank}</span>
+            <h3 className="m-0 text-base font-semibold text-tx">{item.supply} · {item.location}</h3>
+            <StatusTag s={item.status} />
+          </div>
+          <p className="m-0 mt-1 text-sm text-tx">
+            {item.allocated > 0
+              ? <>Send <b>{fx(item.allocated)}</b> of {fx(item.need)} units from {item.depot} via {item.route_id}{item.eta_h !== null && <>, {item.eta_h.toFixed(1)} h by road</>}</>
+              : <>No dispatch for {fx(item.need)} units{why && <>: {why}</>}. Escalate.</>}
+          </p>
+          <p className={`m-0 mt-0.5 text-xs ${late ? 'text-cr font-medium' : 'text-soft'}`}>
+            {cover !== null
+              ? <>Runs out in {cover.toFixed(1)} d ({utcDate(item.stockout_date)})</>
+              : <>{NO_STOCKOUT}</>}
+            {effLead !== null
+              ? <>; resupply takes {effLead.toFixed(1)} d{late && ', which is too late'}</>
+              : !routeFeasible
+                ? <>; no usable route{theoreticalLeadDays != null ? ` (theoretical ETA ${theoreticalLeadDays.toFixed(1)} d)` : ''}</>
+                : null}
+          </p>
+        </div>
+        <div className="flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-2">
+          <div className="flex-1 sm:flex-none">
+            <div className="text-xs text-soft mb-1 tabular-nums">{covered}% of need covered</div>
+            <Meter pct={barPct(item.allocated, item.need)} tone={covered >= 100 ? 'ok' : covered > 0 ? 'wr' : 'cr'} />
+          </div>
+          <Btn onClick={() => setOpen(v => !v)} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} details for ${item.supply} at ${item.location}`} data-testid={`decision-why-${item.rank}`} className="text-xs max-md:min-h-[44px]">
+            {open ? 'Hide details' : 'Details'}
+          </Btn>
+        </div>
       </div>
 
       {open && (
-        <div className="mt-2.5 pt-2.5 border-t border-ln text-xs text-soft space-y-1.5" data-testid={`decision-reason-${item.rank}`}>
-          <p className="m-0 text-sm text-tx">{item.reason}</p>
-          {legsSummary && (
-            <p className="m-0 font-mono text-xs text-soft">Dispatch breakdown: {legsSummary}</p>
+        <div className="mt-2.5 pt-2.5 border-t border-ln text-sm text-soft space-y-2" data-testid={`decision-reason-${item.rank}`}>
+          <p className="m-0 text-tx">{item.reason}</p>
+          {item.legs.length > 0 && (
+            <ul className="m-0 pl-4 list-disc text-xs space-y-0.5">
+              {item.legs.map(l => <li key={l.vehicle + l.route}>{l.vehicle} from {l.depot} via {l.route}: {fx(l.quantity)} units</li>)}
+            </ul>
           )}
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-mu">
-            {Object.entries(item.components)
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 4)
-              .map(([k, v]) => (
-                <span key={k}>
-                  {FACTOR_LABEL[k] ?? k}: <b className="font-mono text-tx">{Math.round(v * 100)}</b>
-                </span>
-              ))}
+          {item.unmet > 0 && item.allocated > 0 && <p className="m-0 text-xs text-wr">{fx(item.unmet)} units stay unmet{why && `: ${why}`}.</p>}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <span>Priority <b className="font-mono text-tx">{item.score}</b>/100, mostly from:</span>
+            {Object.entries(item.components).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => (
+              <span key={k}>{FACTOR_LABEL[k] ?? k} <b className="font-mono text-tx">{Math.round(v * 100)}</b></span>
+            ))}
+            {item.route_risk_level && <span className="inline-flex items-center gap-1.5">Route risk <LevelTag level={item.route_risk_level} /></span>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Btn onClick={() => onOpenMap(item.location, item.route_id)} className="text-xs max-md:min-h-[44px]">Open on map</Btn>
+            <Btn onClick={() => onOpenForecast(item.location, item.supply)} className="text-xs max-md:min-h-[44px]">Open forecast</Btn>
           </div>
         </div>
       )}
