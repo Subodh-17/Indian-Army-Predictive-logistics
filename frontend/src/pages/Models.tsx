@@ -79,7 +79,7 @@ function ShortageCheck() {
         <Btn primary disabled={busy || !user || SERIES.some(([k]) => !(txt[k] ?? '').trim())} onClick={() => void run()}>
           {busy ? 'SCORING…' : 'SCORE RECORD'}
         </Btn>
-        {!user && <span className="text-mu text-xs font-mono">Sign-in required to score custom records. Evaluator model reports are available below.</span>}
+        {!user && <span className="text-mu text-xs font-mono">Sign-in required to score custom records. The model reports above are open to everyone.</span>}
       </div>
       {err && <div className="mt-2"><ErrorBox error={err} /></div>}
       {res && (res.applicable ? (
