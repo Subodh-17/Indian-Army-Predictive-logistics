@@ -213,6 +213,7 @@ class Settings:
     log_level: str = "INFO"
     log_json: bool = True
     allow_db_sslmode_require: bool = False
+    defer_hardening_migrations: bool = False
 
     @property
     def is_production(self) -> bool:
@@ -260,7 +261,9 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         if not mpw or mpw.lower() in _KNOWN_WEAK_PASSWORDS or _PLACEHOLDER.search(mpw) or len(mpw) < 12:
             problems.append("MIGRATION_DATABASE_URL uses a missing, weak, default or placeholder password")
         _validate_prod_tls(mig_url, "MIGRATION_DATABASE_URL", problems, allow_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False))
-    auto_migrate = _bool(env, "AUTO_MIGRATE", True)
+    # the switch must also stop automatic migration, or a restart would apply the privilege changes it is meant to postpone
+    defer_hardening = _bool(env, "DEFER_HARDENING_MIGRATIONS", False)
+    auto_migrate = _bool(env, "AUTO_MIGRATE", True) and not defer_hardening
     if not auto_migrate and mig_url is None and prod:
         pass        # allowed: migrations are then applied by a separate release step (python -m app.cli migrate with MIGRATION_DATABASE_URL)
 
@@ -348,7 +351,8 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         ml_artifact_dir=Path(env.get("ML_ARTIFACT_DIR") or str(ml_dir / "artifacts")),
         ml_reports_dir=Path(env.get("ML_REPORTS_DIR") or str(ml_dir / "reports")),
         ml_pins=pins, forecast_model_mode=mode, ml_recompute_timeout_s=timeout, log_level=level,
-        log_json=_bool(env, "LOG_JSON", True), allow_db_sslmode_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False))
+        log_json=_bool(env, "LOG_JSON", True), allow_db_sslmode_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False),
+        defer_hardening_migrations=defer_hardening)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
