@@ -340,9 +340,11 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
                     "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' AND r.rolname = current_user"
                 ).fetchone()[0])
                 if owns_spatial:
-                    conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
+                    # Drop policy (AccessExclusiveLock) before GRANT updates pg_class.relacl
+                    # to avoid AB-BA deadlock with autovacuum on spatial_ref_sys.
                     sp_pol = psycopg.sql.Identifier(f"{policy_prefix}_spatial_select")
                     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON public.spatial_ref_sys").format(sp_pol))
+                    conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
                     conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))").format(sp_pol, ident))
                 else:
                     log.info("skipping spatial_ref_sys grant/policy: extension table is not owned by current role")
