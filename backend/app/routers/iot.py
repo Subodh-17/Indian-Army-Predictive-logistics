@@ -49,7 +49,7 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
     a = out["applied"]
     return {"event_id": out["id"], "event_time": out["event_time"], "simulated": True, "notice": NOTICE,
             "stock_before": a.before, "stock_after": a.after, "clipped_at_zero": a.clipped,
-            "item": None if item is None else {"days_left": round(item.days, 2), "status": item.status, "replenish_qty": item.qty},
+            "item": None if item is None else {"days_left": None if item.days is None else round(item.days, 2), "status": item.status, "replenish_qty": item.qty},
             "location_status": next((l.status for l in res.locs if l.id == ev["location_id"]), None),
             "dashboard": {"critical_items": res.n_critical, "warning_items": res.n_warning, "risk_index": res.risk_index}}
 

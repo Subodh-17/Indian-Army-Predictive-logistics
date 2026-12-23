@@ -11,10 +11,10 @@ import { barPct, countByStatus, sortInventory, type SortKey } from '../insights'
 import { tone } from '../recommend'
 import type { InvItem, IotEvent, Status } from '../types'
 
-interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number }
+interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number | null }
 interface IotResult {
   event_id?: number; stock_before: number; stock_after: number; clipped_at_zero: boolean
-  item: { days_left: number; status: string } | null; location_status: string | null
+  item: { days_left: number | null; status: string } | null; location_status: string | null
   dashboard: { critical_items: number; warning_items: number; risk_index: number }; notice: string
   request?: { event_type: string; location_id: string; supply_id: string; quantity: number }
 }
@@ -25,7 +25,9 @@ const COLUMNS: [SortKey, string][] = [
 const COVER_SCALE = 14      // days shown on the cover bars: the horizon of the risk rules
 
 function CoverBar({ i }: { i: InvItem }) {
-  return <Meter pct={barPct(i.days_left, COVER_SCALE)} mark={Math.min(100, (i.lead_days / COVER_SCALE) * 100)} tone={tone(i.status)} className="w-full" />
+  const pct = i.days_left === null ? (i.status === 'NORMAL' ? 100 : 0) : barPct(i.days_left, COVER_SCALE)
+  const mark = i.route_feasible !== false && i.lead_days !== null ? Math.min(100, (i.lead_days / COVER_SCALE) * 100) : undefined
+  return <Meter pct={pct} mark={mark} tone={tone(i.status)} className="w-full" />
 }
 
 export default function Inventory() {
@@ -120,7 +122,7 @@ export default function Inventory() {
                         <td>{i.supply}</td>
                         <td>
                           <span className="grid grid-cols-[38px_72px] items-center gap-2">
-                            <span className="tabular-nums text-right">{i.days_left.toFixed(1)}</span><CoverBar i={i} />
+                            <span className="tabular-nums text-right" title={i.days_left === null ? 'No forecast demand (cover is unbounded)' : undefined}>{i.days_left === null ? '∞' : i.days_left.toFixed(1)}</span><CoverBar i={i} />
                           </span>
                         </td>
                         <td className="tabular-nums text-right">{fx(i.stock)}</td>
@@ -146,7 +148,12 @@ export default function Inventory() {
                         <StatusTag s={i.status} />
                       </span>
                       <CoverBar i={i} />
-                      <span className="block text-xs text-soft mt-2 tabular-nums">{i.days_left.toFixed(1)} days left · resupply takes {i.lead_days.toFixed(1)} d · {fx(i.stock)} units in stock</span>
+                      <span className="block text-xs text-soft mt-2 tabular-nums">
+                        {i.days_left === null ? 'No forecast demand' : `${i.days_left.toFixed(1)} days left`} ·{' '}
+                        {i.route_feasible !== false && i.lead_days !== null
+                          ? `resupply takes ${i.lead_days.toFixed(1)} d`
+                          : `no open route${i.theoretical_lead_days != null ? ` (closed ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} units in stock
+                      </span>
                     </button>
                   ))}
                   {rows.length > 10 && <Btn onClick={() => setAllOnMobile(v => !v)} className="w-full min-h-[44px]">{allOnMobile ? 'Show the first 10 only' : `Show all ${rows.length} positions`}</Btn>}
@@ -157,9 +164,22 @@ export default function Inventory() {
             {cur && (
               <div id="position-detail" className="scroll-mt-14 max-lg:order-first lg:sticky lg:top-14">
                 <Panel title={`${cur.supply} at ${cur.location}`} action={<StatusTag s={cur.status} />}>
-                  <p className={`m-0 mb-3 text-base ${cur.days_left < cur.lead_days ? 'text-cr' : 'text-tx'}`} data-testid="position-summary">
-                    Stock lasts {cur.days_left.toFixed(1)} days, until {dd(cur.stockout_date)}. Resupply takes {cur.lead_days.toFixed(1)} days{cur.days_left < cur.lead_days ? ', so it would arrive too late.' : '.'}
-                  </p>
+                  {(() => {
+                    const noDemand = cur.days_left === null
+                    const feasible = cur.route_feasible !== false && cur.lead_days !== null
+                    const late = !noDemand && feasible && cur.days_left! < cur.lead_days!
+                    const coverSentence = noDemand
+                      ? 'No forecast demand for this item (cover is unbounded).'
+                      : `Stock lasts ${cur.days_left!.toFixed(1)} days, until ${dd(cur.stockout_date)}.`
+                    const leadSentence = feasible
+                      ? ` Resupply takes ${cur.lead_days!.toFixed(1)} days${late ? ', so it would arrive too late.' : '.'}`
+                      : ` No open route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days theoretical ETA).` : '.'}`
+                    return (
+                      <p className={`m-0 mb-3 text-base ${late || (!feasible && cur.status !== 'NORMAL') ? 'text-cr' : 'text-tx'}`} data-testid="position-summary">
+                        {coverSentence}{leadSentence}
+                      </p>
+                    )
+                  })()}
                   <Async state={proj} what="projection">
                     {p => (
                       <LineChartBox
@@ -270,7 +290,7 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
           before = { critical: Number(d.kpis.critical_shortages), risk: Number(d.kpis.risk_index) }
           if (opts?.item) {
             const it = await get<InvItem[]>(`/api/inventory?location=${opts.item.l}&supply=${opts.item.s}`)
-            if (it[0]) { before.itemStatus = it[0].status; before.itemDays = it[0].days_left }
+            if (it[0]) { before.itemStatus = it[0].status; before.itemDays = it[0].days_left ?? undefined }
           }
         } catch { before = undefined }
       }
@@ -335,7 +355,7 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
             <div key={i} className="mb-1.5 border-l-[3px] border-ac pl-2 bg-ins py-1">
               {o.request && <b>{o.request.event_type} {o.request.location_id}/{o.request.supply_id} ×{fx(o.request.quantity)} · </b>}
               stock {fx(o.stock_before)} → <b>{fx(o.stock_after)}</b>{o.clipped_at_zero ? ' (clipped at 0)' : ''}
-              {o.item && <> · cover {o.item.days_left.toFixed(1)} d · {o.item.status}</>} · dashboard: {o.dashboard.critical_items} critical, risk {o.dashboard.risk_index}/100
+              {o.item && <> · cover {o.item.days_left === null ? 'no demand' : `${o.item.days_left.toFixed(1)} d`} · {o.item.status}</>} · dashboard: {o.dashboard.critical_items} critical, risk {o.dashboard.risk_index}/100
             </div>
           ))}
           <div className="text-mu text-xs">{out[0].notice}</div>

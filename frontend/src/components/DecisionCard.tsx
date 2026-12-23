@@ -9,19 +9,25 @@ import { Btn, LevelTag, Meter, StatusTag } from './ui'
 export function DecisionCard({
   item,
   leadDays,
+  routeFeasible = true,
+  theoreticalLeadDays,
   selected = false,
   onOpenMap,
   onOpenForecast,
 }: {
   item: DecisionItem
-  leadDays?: number
+  leadDays?: number | null
+  routeFeasible?: boolean
+  theoreticalLeadDays?: number | null
   selected?: boolean
   onOpenMap: (loc: string, route?: string | null) => void
   onOpenForecast: (loc: string, sup: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const why = UNMET_TEXT[item.unmet_reason] ?? item.unmet_reason.toLowerCase()
-  const late = leadDays !== undefined && item.days_cover < leadDays
+  const cover = item.days_cover
+  const effLead = routeFeasible && leadDays !== undefined && leadDays !== null ? leadDays : null
+  const late = cover !== null && effLead !== null && cover < effLead
   const covered = item.need > 0 ? Math.round((item.allocated / item.need) * 100) : 100
   const border = { cr: 'border-l-cr', wr: 'border-l-wrf', ok: 'border-l-ok' }[tone(item.status)]
 
@@ -43,7 +49,14 @@ export function DecisionCard({
               : <>No dispatch for {fx(item.need)} units{why && <>: {why}</>}. Escalate.</>}
           </p>
           <p className={`m-0 mt-0.5 text-xs ${late ? 'text-cr font-medium' : 'text-soft'}`}>
-            Runs out in {item.days_cover.toFixed(1)} d ({dd(item.stockout_date)}){leadDays !== undefined && <>; resupply takes {leadDays.toFixed(1)} d{late && ', which is too late'}</>}
+            {cover !== null
+              ? <>Runs out in {cover.toFixed(1)} d ({dd(item.stockout_date)})</>
+              : <>No forecast demand (cover unbounded)</>}
+            {effLead !== null
+              ? <>; resupply takes {effLead.toFixed(1)} d{late && ', which is too late'}</>
+              : !routeFeasible
+                ? <>; no open route{theoreticalLeadDays != null ? ` (closed corridor ETA ${theoreticalLeadDays.toFixed(1)} d)` : ''}</>
+                : null}
           </p>
         </div>
         <div className="flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-2">

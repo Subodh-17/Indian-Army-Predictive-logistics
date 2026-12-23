@@ -10,8 +10,24 @@ export interface ServiceStatus {
   message: string | null      // banner text; null when nothing needs saying
 }
 
-/** Error codes for answers that did not come from our API (its errors are always JSON), so the status describes the host or proxy in front of it. */
-export function hostErrorCode(status: number, isApiAnswer: boolean): string | null {
+/** True only when a parsed JSON error body matches this API's own error contract (not an edge/host JSON payload). */
+export function isBackendErrorBody(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  const b = body as Record<string, unknown>
+  return (
+    (typeof b.code === 'string' && b.code.length > 0) ||
+    b.status === 'degraded' ||
+    typeof b.detail === 'string' ||
+    Array.isArray(b.detail)
+  )
+}
+
+/** Error codes for answers that originated from the host/proxy rather than our API (including JSON host errors and Render routing headers). */
+export function hostErrorCode(status: number, isApiAnswer: boolean, routingHeader?: string | null): string | null {
+  const routing = (routingHeader ?? '').toLowerCase()
+  if ((status === 429 || status === 503) && (routing.includes('hibernate') || routing.includes('rate-limit'))) {
+    return 'SERVICE_ASLEEP'
+  }
   if (isApiAnswer) return null
   if (status === 429) return 'SERVICE_ASLEEP'
   if (status === 502 || status === 503 || status === 504) return 'BACKEND_UNREACHABLE'

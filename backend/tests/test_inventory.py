@@ -6,7 +6,7 @@ from app.services import inventory as inv
 def test_days_of_supply():
     assert inv.days_of_supply(1000, 250) == 4.0
     assert inv.days_of_supply(0, 100) == 0
-    assert inv.days_of_supply(100, 0) == float("inf")
+    assert inv.days_of_supply(100, 0) is None
 
 
 @pytest.mark.parametrize("days,lead,stock,safety,expected", [

@@ -65,7 +65,7 @@ with sync_playwright() as p:
     tr = d['transport']; fwd = [x for x in get('/api/locations') if x['kind'] == 'FORWARD']; crit = sorted(x['id'] for x in fwd if x['status'] == 'CRITICAL')
     kp = pg.inner_text('[data-testid=dashboard-kpis]'); ts = pg.inner_text('[data-testid=transport-summary]')
     check('Figures', 'critical locations equal the API', f'{len(crit)} of {len(fwd)}' in kp and all(c in kp for c in crit), crit)
-    check('Figures', 'soonest stockout is the lowest cover of all positions', f"{min(i['days_left'] for i in inv):.1f}" in kp)
+    check('Figures', 'soonest stockout is the lowest cover of all positions', f"{min(i['days_left'] for i in inv if i['days_left'] is not None):.1f}" in kp)
     check('Figures', 'planned plus unmet equals the need', nums(ts)[0] + nums(ts)[1] == round(tr['total_need_units']), nums(ts)[:2])
     pg.goto(URL + '/inventory'); pg.wait_for_selector('[data-testid=item-count]')
     for st in ('Critical', 'Warning', 'Normal'):
@@ -77,7 +77,8 @@ with sync_playwright() as p:
 
     # ---- outages: the right cause is named, the database is not blamed, the page recovers
     host429 = dict(status=429, content_type='text/html', headers={'x-render-routing': 'hibernate-rate-limited'}, body='<html>Too Many Requests</html>')
-    for name, kw, label in (('host 429 page', host429, 'SERVER ASLEEP'), ('host 502 page', dict(status=502, content_type='text/html', body='<html>Bad Gateway</html>'), 'UNREACHABLE')):
+    host429_json = dict(status=429, content_type='application/json', headers={'x-render-routing': 'hibernate-rate-limited'}, body='{"error":"rate_limit","message":"Too many requests"}')
+    for name, kw, label in (('host 429 page', host429, 'SERVER ASLEEP'), ('host 429 json', host429_json, 'SERVER ASLEEP'), ('host 502 page', dict(status=502, content_type='text/html', body='<html>Bad Gateway</html>'), 'UNREACHABLE')):
         q = ctx.new_page(); q.route('**/api/**', lambda r, _, kw=kw: r.fulfill(**kw)); q.goto(URL + '/dashboard'); q.wait_for_selector('[data-testid=service-banner]', timeout=15000)
         check('Outage', f'{name}: status reads {label} and the database is not blamed', q.inner_text('[data-testid=service-status]').strip() == label and q.inner_text('[data-testid=db-status]').strip() == 'not checked', q.inner_text('[data-testid=service-status]'))
         q.unroute('**/api/**'); q.click('[data-testid=check-now]'); q.wait_for_selector('[data-testid=decisions-list]', timeout=15000)

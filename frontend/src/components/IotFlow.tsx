@@ -1,7 +1,7 @@
 import { fx } from '../format'
 import { Card, StatusTag, Tag } from './ui'
 
-export interface FlowEvent { event_id?: number; stock_before: number; stock_after: number; clipped_at_zero: boolean; item: { days_left: number; status: string } | null; location_status: string | null
+export interface FlowEvent { event_id?: number; stock_before: number; stock_after: number; clipped_at_zero: boolean; item: { days_left: number | null; status: string } | null; location_status: string | null
   dashboard: { critical_items: number; warning_items: number; risk_index: number }; request?: { event_type: string; location_id: string; supply_id: string; quantity: number; device_id?: string; tag_id?: string } }
 export interface FlowState { events: FlowEvent[]; before?: { critical: number; risk: number; itemStatus?: string; itemDays?: number } }
 
@@ -54,7 +54,7 @@ export default function IotFlow({ state }: { state: FlowState | null }) {
         <Arrow />
         <Stage n={3} title="INVENTORY / RISK IMPACT" sub="recalculated by the backend">
           {last ? (<>
-            {last.item && <div>{r?.location_id} {r?.supply_id}: cover <b>{last.item.days_left.toFixed(1)} d</b>{state?.before?.itemDays !== undefined ? <> (was {state.before.itemDays.toFixed(1)} d)</> : null} · {state?.before?.itemStatus ? <><StatusTag s={state.before.itemStatus} /> → </> : null}<StatusTag s={last.item.status} /></div>}
+            {last.item && <div>{r?.location_id} {r?.supply_id}: cover <b>{last.item.days_left === null ? 'no demand' : `${last.item.days_left.toFixed(1)} d`}</b>{state?.before?.itemDays !== undefined ? <> (was {state.before.itemDays.toFixed(1)} d)</> : null} · {state?.before?.itemStatus ? <><StatusTag s={state.before.itemStatus} /> → </> : null}<StatusTag s={last.item.status} /></div>}
             {last.location_status && <div>location status: <StatusTag s={last.location_status} /></div>}
             <div>dashboard: critical items {state?.before ? <>{state.before.critical} → </> : null}<b>{last.dashboard.critical_items}</b> · risk index {state?.before ? <>{state.before.risk} → </> : null}<b>{last.dashboard.risk_index}</b> / 100</div>
           </>) : <div className="text-mu">Days of supply, GREEN/YELLOW/RED status, location status and the overall risk index update immediately.</div>}

@@ -32,13 +32,15 @@ Role = Literal["viewer", "operator", "admin"]
 
 _login_failures = sec.SlidingWindowLimiter(config.settings.login_max_failures, config.settings.login_window_seconds)
 _login_ip_failures = sec.SlidingWindowLimiter(config.settings.login_max_failures * 4, config.settings.login_window_seconds)
+_change_pw_failures = sec.SlidingWindowLimiter(config.settings.login_max_failures, config.settings.login_window_seconds)
 
 
 def configure_limiters(max_failures: int, window_seconds: float) -> None:
     """Used by tests to tighten/relax the lockout without touching module state elsewhere."""
-    global _login_failures, _login_ip_failures
+    global _login_failures, _login_ip_failures, _change_pw_failures
     _login_failures = sec.SlidingWindowLimiter(max_failures, window_seconds)
     _login_ip_failures = sec.SlidingWindowLimiter(max_failures * 4, window_seconds)
+    _change_pw_failures = sec.SlidingWindowLimiter(max_failures, window_seconds)
 
 
 @dataclass(frozen=True)
@@ -433,9 +435,9 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
     verified_hash, verified_version = user.password_hash, user.token_version
     # Release any read transaction/snapshot before waiting on the bounded scrypt semaphore.
     db.rollback()
-    # Same failure budget as sign-in, on its own key so that a lock here never blocks signing in.
+    # Same failure budget as sign-in, in its own limiter so login-key flooding cannot evict locks here.
     key = f"change-password|{p.id}"
-    state, wait = _login_failures.acquire(key)
+    state, wait = _change_pw_failures.acquire(key)
     if state != "ok":
         locked_out = state == "locked"
         audit(p.username, "change_password", "denied", ip=ip, detail={"reason": "rate_limited" if locked_out else "concurrent_limit"}, db=db)
@@ -445,9 +447,9 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
     try:
         correct = sec.verify_password(body.current_password, verified_hash)
     except Exception:
-        _login_failures.release_inflight(key)
+        _change_pw_failures.release_inflight(key)
         raise
-    (_login_failures.release_inflight if correct else _login_failures.commit_failure)(key)
+    (_change_pw_failures.release_inflight if correct else _change_pw_failures.commit_failure)(key)
     if not correct:
         audit(p.username, "change_password", "failure", ip=ip, db=db)
         raise HTTPException(403, detail={"code": "INVALID_CREDENTIALS", "detail": "Current password is incorrect."})

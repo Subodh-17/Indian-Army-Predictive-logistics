@@ -3,10 +3,15 @@ export const fx = (v: number | null | undefined, d = 0) =>
     ? '—'
     : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
 
-export const dd = (iso: string) => {
+export const dd = (iso: string | null | undefined) => {
+  if (!iso) return '—'
   const d = new Date(iso + (iso.length === 10 ? 'T00:00:00Z' : ''))
+  if (Number.isNaN(d.getTime())) return '—'
   return `${d.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]}`
 }
+
+export const formatCover = (days: number | null | undefined, d = 1): string =>
+  days === null || days === undefined || !Number.isFinite(days) ? 'No demand' : days.toFixed(d)
 
 export const utcStamp = (iso: string | null | undefined) => {
   if (!iso) return 'unknown'
@@ -25,6 +30,18 @@ export const forecastAgeDays = (iso: string | null | undefined, nowMs = Date.now
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return null
   return Math.max(0, Math.floor((nowMs - ms) / 86_400_000))
+}
+
+export const evaluateFreshness = (
+  forecastsGeneratedAt: string | null | undefined,
+  referenceNow: string | null | undefined,
+  staleThresholdDays = 7,
+  wallNowMs = Date.now(),
+): { age: number | null; stale: boolean; isFixedScenario: boolean } => {
+  const refMs = referenceNow ? Date.parse(referenceNow) : Number.NaN
+  const isFixedScenario = Number.isFinite(refMs)
+  const age = forecastAgeDays(forecastsGeneratedAt, isFixedScenario ? refMs : wallNowMs)
+  return { age, stale: age !== null && age > staleThresholdDays, isFixedScenario }
 }
 
 /** Semantic CSS token references for status and risk (never hardcoded hex, spec §3.3 / F-23). */

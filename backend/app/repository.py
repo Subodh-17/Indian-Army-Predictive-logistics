@@ -248,10 +248,14 @@ def persist_baseline(db: Session, snap: Snapshot | None = None, commit: bool = T
     res = engine.compute(snap, Params())
     for t in (m.AlertRow, m.PriorityScoreRow, m.AllocationRow):
         db.execute(delete(t).where(t.scenario_key == "baseline"))
-    for i in sorted((i for i in res.items if i.status != "NORMAL"), key=lambda i: i.days):
-        db.add(m.AlertRow(location_id=i.location_id, supply_id=i.supply_id, severity=i.status, days_cover=i.days,
-                          stockout_date=i.stockout_date.date(), lead_days=i.lead,
-                          message=f"{i.location_id} \u00b7 {i.supply_id}: {i.days:.1f} d cover \u00b7 stock-out {i.stockout_date:%d %b} \u00b7 lead {i.lead:.1f} d"))
+    for i in sorted((i for i in res.items if i.status != "NORMAL"), key=lambda i: i.days if i.days is not None else float("inf")):
+        cover_txt = "no forecast demand" if i.days is None else f"{i.days:.1f} d cover \u00b7 stock-out {i.stockout_date:%d %b}"
+        lead_txt = f"lead {i.lead:.1f} d" if i.route_feasible else f"no open route (theoretical {i.lead:.1f} d)"
+        db.add(m.AlertRow(location_id=i.location_id, supply_id=i.supply_id, severity=i.status,
+                          days_cover=float("inf") if i.days is None else i.days,
+                          stockout_date=i.stockout_date.date() if i.stockout_date is not None else None,
+                          lead_days=i.lead,
+                          message=f"{i.location_id} \u00b7 {i.supply_id}: {cover_txt} \u00b7 {lead_txt}"))
     for k, p in enumerate(prioritise(res), 1):
         db.add(m.PriorityScoreRow(rank=k, location_id=p.item.location_id, supply_id=p.item.supply_id, score=p.score, components=p.components))
     for r in alloc_svc.allocate(res, snap).rows:
@@ -268,7 +272,9 @@ def persist_baseline(db: Session, snap: Snapshot | None = None, commit: bool = T
 
 
 def stored_alerts(db: Session) -> list:
-    return [{"location": a.location_id, "supply": a.supply_id, "severity": a.severity, "days_cover": round(a.days_cover, 1),
+    import math
+    return [{"location": a.location_id, "supply": a.supply_id, "severity": a.severity,
+             "days_cover": round(a.days_cover, 1) if math.isfinite(a.days_cover) else None,
              "stockout_date": a.stockout_date.isoformat() if a.stockout_date else None, "lead_days": round(a.lead_days, 1),
              "message": a.message, "created_at": a.created_at.isoformat()}
             for a in db.scalars(select(m.AlertRow).where(m.AlertRow.scenario_key == "baseline").order_by(m.AlertRow.days_cover))]

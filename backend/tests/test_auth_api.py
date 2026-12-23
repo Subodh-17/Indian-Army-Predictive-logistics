@@ -1061,3 +1061,70 @@ def test_change_password_cannot_be_used_to_guess_the_current_password(app, clien
     locked = change("Initial-pass-1234")                                  # even the right password is refused while locked
     assert locked.status_code == 429 and locked.json()["code"] == "TOO_MANY_ATTEMPTS" and int(locked.headers["Retry-After"]) > 0
     assert login(app, "t_pwguess", "Initial-pass-1234")[1].status_code == 200
+
+
+def test_change_password_limiter_isolated_from_login_flood(app, client, monkeypatch):
+    """R-03: flooding /api/auth/login with unique usernames cannot evict an active change-password lock."""
+    from app import security as sec
+    monkeypatch.setattr(auth, "_login_failures", sec.SlidingWindowLimiter(5, 900, max_keys=20))
+    monkeypatch.setattr(auth, "_change_pw_failures", sec.SlidingWindowLimiter(5, 900, max_keys=20))
+    assert client.post("/api/users", json={"username": "t_pwisol", "password": "Initial-pass-1234", "role": "viewer"}).status_code == 201
+    c, r = login(app, "t_pwisol", "Initial-pass-1234")
+    h = {"X-CSRF-Token": r.json()["csrf_token"]}
+    for i in range(5):
+        assert c.post("/api/auth/change-password", json={"current_password": f"wrong-{i}", "new_password": "New-pass-98765"}, headers=h).status_code == 403
+    # Flood the login limiter past max_keys
+    for i in range(40):
+        auth._login_failures.acquire(f"10.0.0.{i}|ghost{i}")
+        auth._login_failures.commit_failure(f"10.0.0.{i}|ghost{i}")
+    locked = c.post("/api/auth/change-password", json={"current_password": "Initial-pass-1234", "new_password": "New-pass-98765"}, headers=h)
+    assert locked.status_code == 429 and locked.json()["code"] == "TOO_MANY_ATTEMPTS"
+
+
+def test_change_password_releases_inflight_on_exceptions_and_policy_errors(app, client, monkeypatch):
+    """R-03: HashCapacityError and weak new-password rejections release the in-flight slot without burning attempts."""
+    from app import security as sec
+    assert client.post("/api/users", json={"username": "t_pwrel", "password": "Initial-pass-1234", "role": "viewer"}).status_code == 201
+    c, r = login(app, "t_pwrel", "Initial-pass-1234")
+    h = {"X-CSRF-Token": r.json()["csrf_token"]}
+    key = f"change-password|{r.json()['user']['id']}"
+    real_verify = sec.verify_password
+    monkeypatch.setattr(sec, "verify_password", lambda *_a, **_kw: (_ for _ in ()).throw(sec.HashCapacityError("busy")))
+    resp = c.post("/api/auth/change-password", json={"current_password": "Initial-pass-1234", "new_password": "New-pass-98765"}, headers=h)
+    assert resp.status_code == 503 and resp.json()["code"] == "AUTH_BUSY"
+    assert auth._change_pw_failures.inflight(key) == 0
+    assert auth._change_pw_failures.count(key) == 0
+    monkeypatch.setattr(sec, "verify_password", real_verify)
+    # Six consecutive valid current passwords with weak new passwords must all return 422 (never 429 or 503)
+    codes = [c.post("/api/auth/change-password", json={"current_password": "Initial-pass-1234", "new_password": "short"}, headers=h).status_code for _ in range(6)]
+    assert codes == [422] * 6
+    assert auth._change_pw_failures.inflight(key) == 0
+
+
+def test_change_password_concurrent_burst_is_bounded(app, client, monkeypatch):
+    """R-03: simultaneous change-password calls cannot bypass the 5-attempt budget."""
+    import concurrent.futures
+    import threading
+    from app import security as sec
+    assert client.post("/api/users", json={"username": "t_pwconc", "password": "Initial-pass-1234", "role": "viewer"}).status_code == 201
+    c, r = login(app, "t_pwconc", "Initial-pass-1234")
+    h = {"X-CSRF-Token": r.json()["csrf_token"]}
+    entered = 0
+    lock = threading.Lock()
+    gate = threading.Barrier(5, timeout=5)
+    def slow_verify(_pw, _stored):
+        nonlocal entered
+        with lock:
+            entered += 1
+        try:
+            gate.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return False
+    monkeypatch.setattr(sec, "verify_password", slow_verify)
+    def call(i):
+        return c.post("/api/auth/change-password", json={"current_password": f"bad-{i}", "new_password": "New-pass-98765"}, headers=h).status_code
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        statuses = list(ex.map(call, range(10)))
+    assert entered == 5
+    assert statuses.count(403) == 5 and all(s in (429, 503) for s in statuses if s != 403)

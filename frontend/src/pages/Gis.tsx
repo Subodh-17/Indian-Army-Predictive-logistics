@@ -106,7 +106,7 @@ export default function Gis() {
                     <KV
                       rows={[
                         ['Positions', `${l.n_critical} critical · ${l.n_warning} warning · ${l.n_normal} normal`],
-                        ['Runs out first', `${l.min_supply}, in ${l.min_days?.toFixed(1)} days`],
+                        ['Runs out first', l.min_supply && l.min_days !== null ? `${l.min_supply}, in ${l.min_days.toFixed(1)} days` : 'No forecast demand'],
                         ['Short in 14 days', `${fx(l.short_units)} units`],
                         ['Use per day', `${fx(l.demand_per_day)} units`],
                       ]}
@@ -115,7 +115,7 @@ export default function Gis() {
                       {d.items.slice(0, 5).map(i => (
                         <tr key={i.supply} className="row" {...act(() => go('fc', { loc: l.id, sup: i.supply }))}>
                           <td>{i.supply}</td>
-                          <td className="font-mono tabular-nums">{i.days_left.toFixed(1)}</td>
+                          <td className="font-mono tabular-nums">{i.days_left === null ? '∞' : i.days_left.toFixed(1)}</td>
                           <td><StatusTag s={i.status} /></td>
                         </tr>
                       ))}

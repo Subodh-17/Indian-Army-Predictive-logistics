@@ -213,14 +213,61 @@ def test_best_route_on_the_map_is_the_route_the_selection_picks(snap):
 
 
 def test_zero_forecast_demand_does_not_break_the_engine(snap):
-    """One item nobody consumes must not take every endpoint down (days of cover is unbounded)."""
+    """R-02: zero-demand items have unbounded (None) cover, never 999, and never distort mean_days_cover."""
     import dataclasses
     import json as _json
-    from app.serializers import item_dict
+    from app.serializers import alert_dict, insight_dict, item_dict, location_dict
+    from app.services.explain import why_at_risk
     ps = snap.positions[0]
     idle = dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=0.0, fut=tuple([0.0] * 30)), *snap.positions[1:]])
-    r = engine.compute(idle, Params(weather=0.5))
+    base_r = engine.compute(snap, Params())
+    r = engine.compute(idle, Params())
     i = next(x for x in r.items if (x.location_id, x.supply_id) == (ps.location_id, ps.supply_id))
-    assert i.days == engine.MAX_COVER_DAYS and i.short == 0
+    assert i.days is None and i.stockout_date is None and i.short == 0
+    # Mean cover excludes the unbounded item instead of jumping +20 days
+    expected_finite = [x.days for x in base_r.items if (x.location_id, x.supply_id) != (ps.location_id, ps.supply_id)]
+    assert r.avg_days == pytest.approx(sum(expected_finite) / len(expected_finite), abs=1e-9)
+    assert r.unbounded_items == 1
     _json.dumps(item_dict(i), allow_nan=False)
-    assert simulation.run(idle, Params(demand=0.2))["after"]["mean_days_cover"] > 0
+    _json.dumps(alert_dict(i), allow_nan=False)
+    _json.dumps(insight_dict(i, r), allow_nan=False)
+    sim = simulation.run(idle, Params(demand=0.2))
+    assert sim["before"]["unbounded_cover_items"] == 1
+    assert sim["before"]["mean_days_cover"] == pytest.approx(r.avg_days, abs=0.02)
+    # Zero-demand + zero-stock is still WARNING (below safety) with unbounded cover
+    zs = dataclasses.replace(snap, positions=[dataclasses.replace(ps, stock=0.0, f7=0.0, fut=tuple([0.0] * 30)), *snap.positions[1:]])
+    rz = engine.compute(zs, Params())
+    iz = next(x for x in rz.items if (x.location_id, x.supply_id) == (ps.location_id, ps.supply_id))
+    assert iz.days is None and iz.stockout_date is None and iz.status == "WARNING"
+    _json.dumps(why_at_risk(rz, ps.location_id), allow_nan=False)
+    # All-zero-demand location has min_days=None, min_supply=None
+    loc_id = snap.forward[0].id
+    all_zero = dataclasses.replace(
+        snap,
+        positions=[dataclasses.replace(p, f7=0.0, fut=tuple([0.0] * 30)) if p.location_id == loc_id else p for p in snap.positions],
+    )
+    raz = engine.compute(all_zero, Params())
+    loc_d = location_dict(snap.forward[0], raz, all_zero)
+    assert loc_d["min_days"] is None and loc_d["min_supply"] is None
+
+
+def test_priority_and_lead_time_exclude_closed_corridors(snap):
+    """R-01 & R-05: closed corridors are never exposed as best_route on priority or as achievable lead_days."""
+    import dataclasses
+    from app.serializers import item_dict
+    from app.services.explain import why_at_risk
+    from app.services.priority import prioritise
+    rw = engine.compute(snap, Params(weather=1.0))
+    b5_prio = [p for p in prioritise(rw) if p.item.location_id == "Base_05"]
+    assert b5_prio and all(p.best_route is None and not p.route_feasible for p in b5_prio)
+    b5_item = next(i for i in rw.items if i.location_id == "Base_05" and i.status != "NORMAL")
+    d = item_dict(b5_item)
+    assert d["route_feasible"] is False and d["lead_days"] is None and d["theoretical_lead_days"] > 1.0
+    why = why_at_risk(rw, "Base_05")
+    assert "no achievable replenishment lead time" in why["summary"]
+    assert all(x["route_feasible"] is False and x["lead_days"] is None and x["theoretical_lead_days"] > 1.0 for x in why["items"])
+    # No available vehicles at all also returns best_route=None
+    nv = dataclasses.replace(snap, vehicles=[dataclasses.replace(v, available=False) for v in snap.vehicles])
+    rnv = engine.compute(nv, Params())
+    assert all(p.best_route is None and not p.route_feasible for p in prioritise(rnv))
+

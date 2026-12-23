@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApi } from '../api'
 import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
-import { fx, statusGlyph, utcDate, utcStamp } from '../format'
+import { formatCover, fx, statusGlyph, utcDate, utcStamp } from '../format'
 import { barPct, positionsText, situationText, soonestStockouts } from '../insights'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
@@ -88,7 +88,7 @@ export default function Dashboard() {
             <div className="space-y-4">
               <section aria-label="Situation" data-testid="situation">
                 <p className="m-0 text-md leading-relaxed text-tx max-w-[90ch]">{situationText(data).join(' ')}</p>
-                <div className="mt-1.5"><FreshnessStamp historyThrough={data.freshness.history_through} forecastsGeneratedAt={data.freshness.forecasts_generated_at} /></div>
+                <div className="mt-1.5"><FreshnessStamp historyThrough={data.freshness.history_through} forecastsGeneratedAt={data.freshness.forecasts_generated_at} referenceNow={data.freshness.scenario_now} /></div>
               </section>
 
               {/* Headline figures */}
@@ -105,9 +105,9 @@ export default function Dashboard() {
                 />
                 <Metric
                   label="Soonest stockout"
-                  value={first ? first.days_left.toFixed(1) : '—'}
-                  unit={first ? 'days' : undefined}
-                  sub={first ? `${positionsText(soonest)}, ${utcDate(first.stockout_date)}` : 'No stock positions'}
+                  value={first && first.days_left !== null ? first.days_left.toFixed(1) : '—'}
+                  unit={first && first.days_left !== null ? 'days' : undefined}
+                  sub={first && first.stockout_date ? `${positionsText(soonest)}, ${utcDate(first.stockout_date)}` : 'No finite stockouts (no forecast demand)'}
                   tone={!first || first.status === 'NORMAL' ? 'ok' : first.status === 'WARNING' ? 'wr' : 'cr'}
                 />
                 <Metric
@@ -150,7 +150,9 @@ export default function Dashboard() {
                       <DecisionCard
                         key={`${item.location}|${item.supply}`}
                         item={item}
-                        leadDays={item.unmet_reason === 'NO FEASIBLE ROUTE' && !item.allocated ? undefined : matrixData.lookup.get(`${item.location}|${item.supply}`)?.lead_days}
+                        leadDays={matrixData.lookup.get(`${item.location}|${item.supply}`)?.lead_days ?? null}
+                        routeFeasible={matrixData.lookup.get(`${item.location}|${item.supply}`)?.route_feasible ?? !(item.unmet_reason === 'NO FEASIBLE ROUTE' && !item.allocated)}
+                        theoreticalLeadDays={matrixData.lookup.get(`${item.location}|${item.supply}`)?.theoretical_lead_days ?? null}
                         selected={selectedLoc === item.location}
                         onOpenMap={(loc: string, routeId?: string | null) => go('gis', { loc, route: routeId ?? undefined })}
                         onOpenForecast={(loc: string, sup: string) => go('fc', { loc, sup })}
@@ -292,10 +294,10 @@ export default function Dashboard() {
                                   <button
                                     type="button"
                                     onClick={() => go('fc', { loc, sup })}
-                                    title={`${loc} · ${sup}: ${cell.days_left.toFixed(1)} d cover (${cell.status})`}
+                                    title={`${loc} · ${sup}: ${cell.days_left !== null ? `${cell.days_left.toFixed(1)} d cover` : 'no forecast demand'} (${cell.status})`}
                                     className={`w-full px-1.5 py-1 rounded border text-xs font-mono tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
                                   >
-                                    {cell.days_left.toFixed(1)}d {statusGlyph(cell.status)}
+                                    {cell.days_left !== null ? `${cell.days_left.toFixed(1)}d` : '∞'} {statusGlyph(cell.status)}
                                   </button>
                                 </td>
                               )
@@ -313,7 +315,7 @@ export default function Dashboard() {
                     const rowItems = matrixData.sups
                       .map(sup => matrixData.lookup.get(`${loc}|${sup}`))
                       .filter((x): x is InvItem => Boolean(x))
-                      .sort((a, b) => a.days_left - b.days_left)
+                      .sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity))
                     const flagged = rowItems.filter(x => x.status !== 'NORMAL').slice(0, 4)
                     return (
                       <div key={loc} className="border border-ln rounded p-2.5 bg-ins/60 space-y-2">
@@ -329,7 +331,7 @@ export default function Dashboard() {
                               onClick={() => go('fc', { loc, sup: cell.supply })}
                               className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer ${heatCellClass(cell.status)}`}
                             >
-                              {cell.supply}: {cell.days_left.toFixed(1)}d ({statusGlyph(cell.status)})
+                              {cell.supply}: {cell.days_left !== null ? `${formatCover(cell.days_left)}d` : 'No demand'} ({statusGlyph(cell.status)})
                             </button>
                           ))}
                         </div>
