@@ -352,6 +352,28 @@ def test_verify_schema_refuses_an_outdated_database_and_grants_validate_the_role
         migrate.grant_app_privileges("no_such_role_xyz", scratch)
 
 
+def test_deferred_hardening_accepts_0004_only_when_enabled_and_never_a_missing_table_migration(scratch, tmp_path, monkeypatch, caplog):
+    pre_hardening, next_release = tmp_path / "old", tmp_path / "next"
+    shutil.copytree(MIGRATIONS, pre_hardening)
+    shutil.copytree(MIGRATIONS, next_release)
+    for f in (*pre_hardening.glob("0005_*.sql"), *pre_hardening.glob("0006_*.sql")):
+        f.unlink()
+    (next_release / "0007_next.sql").write_text("CREATE TABLE next_one (id int);\n")
+    settings = replace(config.settings, defer_hardening_migrations=True)
+    with monkeypatch.context() as m:
+        m.setattr(config, "settings", settings)
+        with pytest.raises(migrate.MigrationError, match="version none"):
+            migrate.verify_schema(scratch)                                       # an empty database is never "only missing the hardening"
+    migrate.migrate(scratch, pre_hardening)
+    with pytest.raises(migrate.MigrationError, match="needs 0006"):
+        migrate.verify_schema(scratch)                                           # off by default
+    monkeypatch.setattr(config, "settings", settings)
+    assert migrate.verify_schema(scratch) == "0004" and "without the database hardening" in caplog.text
+    with pytest.raises(migrate.MigrationError, match="needs 0007"):
+        migrate.verify_schema(scratch, next_release)
+    assert migrate.current_version(scratch) == "0004"
+
+
 def test_verify_schema_accepts_a_database_newer_than_the_release(scratch, tmp_path):
     """Code rolled back (or not yet deployed) against a migrated database: the older release must still report ready."""
     migrate.migrate(scratch, MIGRATIONS)
