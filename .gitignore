@@ -18,3 +18,18 @@ secrets/
 *.pkcs12
 *.dump
 *credentials*.json
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage/
+htmlcov/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.bak
+*.orig
+# local git worktrees, and local operations reports: these can describe open production issues, so they stay out of this public repository
+/.worktrees/
+/reports/
+/docs/production/
