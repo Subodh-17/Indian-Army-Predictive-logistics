@@ -184,3 +184,43 @@ def test_iot_generator_is_deterministic_and_valid(snap):
     assert e1 == e2 and len(e1) == 10
     assert all(e["event_type"] in iot.EVENT_TYPES and e["quantity"] > 0 and e["device_id"].startswith("ESP32-SIM") for e in e1)
     assert all(c["simulated"] for c in iot.feed_from_allocation(a))
+
+
+# ---------------- closed corridors and zero demand
+def test_closed_corridor_is_never_offered_as_the_best_route(snap):
+    """Severe weather closes the only corridor to Base_05: no screen may still name it as the best route."""
+    from app.serializers import insight_dict, location_dict
+    from app.services.explain import why_at_risk
+    r = engine.compute(snap, Params(weather=1.0))
+    loc = next(l for l in snap.forward if l.id == "Base_05")
+    d = location_dict(loc, r, snap)
+    assert d["best_route"] is None and d["best_route_risk"] is None
+    why = why_at_risk(r, "Base_05")
+    assert why["best_route"] is None and "no open route" in why["summary"]
+    item = next(i for i in r.items if i.location_id == "Base_05" and i.status != "NORMAL")
+    assert "route closed" in insight_dict(item, r)["reason"].lower()
+
+
+def test_best_route_on_the_map_is_the_route_the_selection_picks(snap):
+    from app.serializers import location_dict
+    from app.services import routing as rt
+    for p in (Params(), Params(demand=.5), Params(vehicles=.5), Params(weather=1.0), Params(road=1.0), Params(.5, 1, 1, .5)):
+        r = engine.compute(snap, p)
+        for loc in snap.forward:
+            rows = rt.rank_routes(r.routes, r.vehicles_eff, loc.id, sum(i.qty for i in r.items if i.location_id == loc.id))
+            picked = next((x["ev"].id for x in rows if x["feasible"]), None)
+            assert location_dict(loc, r, snap)["best_route"] == picked
+
+
+def test_zero_forecast_demand_does_not_break_the_engine(snap):
+    """One item nobody consumes must not take every endpoint down (days of cover is unbounded)."""
+    import dataclasses
+    import json as _json
+    from app.serializers import item_dict
+    ps = snap.positions[0]
+    idle = dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=0.0, fut=tuple([0.0] * 30)), *snap.positions[1:]])
+    r = engine.compute(idle, Params(weather=0.5))
+    i = next(x for x in r.items if (x.location_id, x.supply_id) == (ps.location_id, ps.supply_id))
+    assert i.days == engine.MAX_COVER_DAYS and i.short == 0
+    _json.dumps(item_dict(i), allow_nan=False)
+    assert simulation.run(idle, Params(demand=0.2))["after"]["mean_days_cover"] > 0

@@ -102,10 +102,9 @@ def dashboard(c: Ctx = Depends()):
     """KPIs, aggregate forecast chart, system status, data coverage and data-pipeline summary."""
     res, snap, db = c.res, c.snap, c.db
     s = repo.forecast_series(db, None, None)
-    sc = 1 + res.params.demand if res.params.demand else 1
     chart = [{"date": day_date(d).date().isoformat(), "actual": s["actual"][d], "forecast": None} for d in range(ND - 30, ND)]
     chart[-1]["forecast"] = s["actual"][-1]
-    chart += [{"date": day_date(ND + k).date().isoformat(), "actual": None, "forecast": s["fut"][k] * sc} for k in range(14)]
+    chart += [{"date": day_date(ND + k).date().isoformat(), "actual": None, "forecast": sum(i.fut[k] * i.scale for i in res.items)} for k in range(14)]
     h = repo.health(db)
     bt = F.backtest(s["actual"], s["fit"])
     n_rec = h["counts"]["consumption"]
@@ -140,7 +139,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
     for k, p in enumerate(prioritise(res)[:limit], 1):
         arow = alloc_by_key.get((p.item.location_id, p.item.supply_id))
         legs = [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in (arow.legs if arow else [])]
-        route_id = legs[0]["route"] if legs else p.best_route
+        route_id = legs[0]["route"] if legs else p.best_route if p.route_feasible else None     # never propose a closed corridor
         rinfo = routes_by_id.get(route_id) if route_id else None
         ins = insight_dict(p.item, res)
         decisions.append({

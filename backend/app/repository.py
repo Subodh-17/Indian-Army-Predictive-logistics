@@ -311,6 +311,10 @@ def list_iot_events(db: Session, limit: int = 50) -> list:
             for e in db.scalars(select(m.IotEventRow).order_by(m.IotEventRow.id.desc()).limit(limit))]
 
 
+def count_iot_events(db: Session) -> int:
+    return db.scalar(select(func.count()).select_from(m.IotEventRow))
+
+
 def reset_inventory(db: Session, commit: bool = True) -> int:
     n = db.execute(update(m.InventoryRow).values(stock=m.InventoryRow.initial_stock, updated_at=func.now())).rowcount
     db.execute(delete(m.IotEventRow))

@@ -8,6 +8,9 @@ from . import inventory as inv
 from . import routing as rt
 
 
+MAX_COVER_DAYS = 999.0   # an item nobody consumes has unbounded cover; keep it finite so dates and JSON stay valid
+
+
 @dataclass
 class Item:
     location_id: str
@@ -92,14 +95,15 @@ def compute(snap: Snapshot, p: Params) -> Result:
     items = []
     for ps in snap.positions:
         s = snap.supply(ps.supply_id)
-        dem = ps.f7 * dm(s.sensitivity)
-        days = inv.days_of_supply(ps.stock, dem)
+        scale = dm(s.sensitivity)
+        dem = ps.f7 * scale
+        days = min(inv.days_of_supply(ps.stock, dem), MAX_COVER_DAYS)
         ld = lead[ps.location_id]
         st = inv.classify(days, ld, ps.stock, ps.safety_stock)
         items.append(Item(ps.location_id, ps.supply_id, s.sensitivity, s.criticality, ps.stock, ps.safety_stock,
                           ps.f7, ps.fut, ps.hist7, dem, days, ld, st,
                           inv.replenishment_qty(st, ps.safety_stock, dem, ld, ps.stock),
-                          inv.predicted_shortage(dem, ps.stock, 14), day_date(snap.nd + days), dem / ps.f7))
+                          inv.predicted_shortage(dem, ps.stock, 14), day_date(snap.nd + days), scale))
 
     locs = []
     for loc in snap.forward:

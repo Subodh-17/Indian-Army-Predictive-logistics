@@ -79,7 +79,7 @@ def update(body: IotUpdateIn, request: Request, p: auth.Principal = Depends(auth
 def simulate(body: IotSimulateIn, request: Request, p: auth.Principal = Depends(auth.operator), db: Session = Depends(get_db)):
     """Run the built-in ESP32/RFID simulator: generates `count` deterministic events and applies them all-or-nothing."""
     snap, res = snapshot_cache.get_or_load(db, Params())
-    seed = 1000 + len(repo.list_iot_events(db, 200))
+    seed = 1000 + repo.count_iot_events(db)
     evs = iot_svc.generate_events(res, allocate(res, snap), body.count, seed)
     results = [r | {"request": ev} for r, ev in zip(_ingest(db, evs), evs, strict=True)]
     auth.audit(p.username, "iot_simulate", "success", ip=auth.get_client_ip(request), detail={"events": len(results)})

@@ -93,3 +93,33 @@ def test_iot_simulator_endpoint(client):
     out = client.post("/api/iot/simulate", json={"count": 3}).json()
     assert out["generated"] == 3 and all(e["simulated"] for e in out["events"])
     client.post("/api/iot/reset")
+
+
+def test_scenario_forecast_chart_uses_the_same_demand_as_the_inventory_engine(client):
+    """The chart used to scale by the demand setting only and ignored the weather effect the inventory figures include."""
+    def next7(q):
+        pts = [p["forecast"] for p in client.get("/api/dashboard" + q).json()["forecast_chart"] if p["actual"] is None]
+        return sum(pts[:7]) / 7
+
+    def daily_use(q):
+        return sum(i["daily_use"] for i in client.get("/api/inventory" + q).json())
+    for q in ("", "?weather=1", "?demand=0.3&weather=0.6"):
+        assert abs(next7(q) - daily_use(q)) < 1.0, q
+
+
+def test_simulator_seed_keeps_changing_after_200_events(client, monkeypatch):
+    from app.routers import iot
+    seeds = []
+    monkeypatch.setattr(iot.iot_svc, "generate_events", lambda res, alloc, n, seed: seeds.append(seed) or [])
+    for count in (200, 201):
+        monkeypatch.setattr(iot.repo, "count_iot_events", lambda db, c=count: c)
+        assert client.post("/api/iot/simulate", json={"count": 1}).status_code == 200
+    assert seeds == [1200, 1201]
+
+
+def test_dashboard_never_proposes_a_closed_corridor(client):
+    """Severe weather closes the only corridor to Base_05; its decisions must carry no route."""
+    s = client.get("/api/dashboard/summary?weather=1&limit=20").json()
+    base5 = [d for d in s["decisions"] if d["location"] == "Base_05"]
+    assert base5 and all(d["route_id"] is None and d["eta_h"] is None and d["depot"] is None and d["unmet_reason"] == "NO FEASIBLE ROUTE" for d in base5)
+    assert s["transport"]["unmet_units"] > s["transport"]["short_units"]       # the closure strands need the pooled fleet figure hides

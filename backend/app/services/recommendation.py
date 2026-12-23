@@ -11,10 +11,11 @@ def fx(v, d=0):
 
 def recommend(result, item) -> dict:
     """Best available depot / vehicle / route for one at-risk item (stand-alone, assumes full fleet availability)."""
-    rows = [r for r in rt.rank_routes(result.routes, result.vehicles_eff, item.location_id, item.qty) if r["feasible"]]
+    ranked = rt.rank_routes(result.routes, result.vehicles_eff, item.location_id, item.qty)
+    rows = [r for r in ranked if r["feasible"]]
     if not rows:
         return {"source": None, "vehicle": None, "route": None,
-                "reason": "No available vehicle can serve this location; escalate transport allocation."}
+                "reason": f"No route can serve this location ({rt.blocked_text(ranked)}); escalate transport allocation."}
     best = rows[0]["ev"]
     vs = [(vid, c) for vid, (d, c) in result.vehicles_eff.items() if d == best.depot_id and c > 0]
     suff = sorted([v for v in vs if v[1] >= item.qty], key=lambda v: v[1])

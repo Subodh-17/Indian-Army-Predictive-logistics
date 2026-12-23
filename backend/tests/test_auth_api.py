@@ -1047,3 +1047,17 @@ def test_cli_warns_when_allow_db_sslmode_require_enabled_in_production(monkeypat
     assert cli.main(["check-config"]) == 0
     err = capsys.readouterr().err
     assert "WARNING: ALLOW_DB_SSLMODE_REQUIRE=1" in err
+
+
+def test_change_password_cannot_be_used_to_guess_the_current_password(app, client):
+    """A stolen session must not get unlimited guesses at the current password, and the lock must not block signing in elsewhere."""
+    assert client.post("/api/users", json={"username": "t_pwguess", "password": "Initial-pass-1234", "role": "viewer"}).status_code == 201
+    c, r = login(app, "t_pwguess", "Initial-pass-1234")
+    h = {"X-CSRF-Token": r.json()["csrf_token"]}
+
+    def change(current):
+        return c.post("/api/auth/change-password", json={"current_password": current, "new_password": "New-pass-98765"}, headers=h)
+    assert [change(f"guess-{i}").status_code for i in range(5)] == [403] * 5
+    locked = change("Initial-pass-1234")                                  # even the right password is refused while locked
+    assert locked.status_code == 429 and locked.json()["code"] == "TOO_MANY_ATTEMPTS" and int(locked.headers["Retry-After"]) > 0
+    assert login(app, "t_pwguess", "Initial-pass-1234")[1].status_code == 200

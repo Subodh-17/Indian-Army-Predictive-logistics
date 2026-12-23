@@ -4,6 +4,7 @@ export const BASELINE: Scenario = { demand: 0, weather: 0, road: 0, vehicles: 1 
 
 export interface Health {
   status: 'ok' | 'degraded'; api: string; data_notice: string; simulated_iot: boolean
+  scenario_now?: string      // the scenario's fixed clock; absent on older API releases
   database: { connected: boolean; postgis?: string; counts?: Record<string, number>; error?: string }
   components?: Record<string, { status: string; family?: string }>
   build?: { git_sha: string; api_version: string }
@@ -30,7 +31,7 @@ export interface Insight {
   route: string | null; reason: string
 }
 export interface Why {
-  location: string; status: Status; weather_index: number; best_route: string; best_route_risk_level: string; best_route_risk: number; summary: string
+  location: string; status: Status; weather_index: number; best_route: string | null; best_route_risk_level: string | null; best_route_risk: number | null; summary: string
   items: { supply: string; demand_change_pct: number; stock: number; days_cover: number; safety: number; below_safety: boolean; lead_days: number }[]
 }
 export interface Vehicle { id: string; depot_id: string; vehicle_type: string; capacity: number; effective_capacity: number; available: boolean }

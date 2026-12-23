@@ -62,6 +62,14 @@ function CompareRuns({ tick }: { tick: number }) {
   )
 }
 
+const PRESETS: { label: string; s: Scenario }[] = [
+  { label: 'Severe weather', s: { ...BASELINE, weather: 1 } },
+  { label: 'Damaged roads', s: { ...BASELINE, road: 1 } },
+  { label: 'Demand surge', s: { ...BASELINE, demand: 0.3 } },
+  { label: 'Half the fleet', s: { ...BASELINE, vehicles: 0.5 } },
+  { label: 'Combined stress', s: { demand: 0.2, weather: 0.6, road: 0.5, vehicles: 0.75 } },
+]
+
 export default function Simulation() {
   const { route, scenario, applyScenario, resetScenario, navigate } = useApp()
   const { can } = useAuth()
@@ -112,12 +120,10 @@ export default function Simulation() {
   }
 
   const slider = (label: string, id: string, min: number, max: number, val: number, set: (n: number) => void, text: string) => (
-    <div className="grid gap-2.5 items-center mb-3.5 sm:grid-cols-[160px_1fr_90px]">
+    <div className="grid gap-x-3 gap-y-1 items-center mb-4 grid-cols-[1fr_auto] sm:grid-cols-[150px_1fr_76px]">
       <label htmlFor={id} className="text-sm font-medium text-tx">{label}</label>
-      <input id={id} type="range" min={min} max={max} step={1} value={val} disabled={busy} onChange={e => set(Number(e.target.value))} />
-      <div className="bg-ins border border-ln px-2 py-0.5 rounded text-center">
-        <b className="font-mono text-sm text-act" data-testid={id + '-label'}>{text}</b>
-      </div>
+      <input id={id} type="range" min={min} max={max} step={1} value={val} disabled={busy} aria-valuetext={text} onChange={e => set(Number(e.target.value))} className="max-sm:order-last max-sm:col-span-2 max-md:min-h-[32px]" />
+      <b className="text-sm text-tx text-right tabular-nums" data-testid={id + '-label'}>{text}</b>
     </div>
   )
 
@@ -141,22 +147,25 @@ export default function Simulation() {
 
   return (
     <div>
-      <PageHeader title="Simulation" subtitle="Test what-if demand, weather, road degradation, and fleet availability scenarios against current inventory." />
-      <Grid2 className="lg:grid-cols-[1fr_1fr]">
+      <PageHeader title="Simulation" subtitle="Try a disruption against the current stock and fleet, and see what breaks first." />
+      <Grid2 className="lg:grid-cols-[1fr_1fr] items-start">
         <Card title="Scenario controls">
+          <div className="flex flex-wrap gap-2 mb-4 pb-4 border-b border-ln" role="group" aria-label="Ready-made scenarios" data-testid="sim-presets">
+            {PRESETS.map(x => <Btn key={x.label} active={sameScenario(p, x.s)} aria-pressed={sameScenario(p, x.s)} disabled={busy} onClick={() => setP(x.s)} className="max-md:min-h-[44px]">{x.label}</Btn>)}
+          </div>
           {slider('Demand increase', 'sd', 0, 50, Math.round(p.demand * 100), n => setP({ ...p, demand: n / 100 }), '+' + Math.round(p.demand * 100) + '%')}
           {slider('Weather severity', 'sw', 0, 100, Math.round(p.weather * 100), n => setP({ ...p, weather: n / 100 }), weatherLabel(p.weather))}
           {slider('Road condition', 'sr', 0, 100, Math.round(p.road * 100), n => setP({ ...p, road: n / 100 }), roadLabel(p.road))}
           {slider('Vehicle availability', 'sv', VEHICLE_SLIDER.min, VEHICLE_SLIDER.max, vehiclesToSlider(p.vehicles), n => setP({ ...p, vehicles: sliderToVehicles(n) }), vehiclesToSlider(p.vehicles) + '%')}
           <div className="flex flex-wrap gap-2">
-            <Btn primary disabled={busy || !canRun} onClick={() => { void run(p) }}>{busy ? 'RUNNING…' : 'RUN SIMULATION'}</Btn>
-            <Btn disabled={busy} onClick={async () => {
+            <Btn primary disabled={busy || !canRun} onClick={() => { void run(p) }}>{busy ? 'Running…' : 'Run simulation'}</Btn>
+            <Btn primary={!canRun} disabled={busy} onClick={async () => {
               if (!canRun) { applyScenario(p); push('Scenario applied across views', 'info'); return }
               const hasMatch = res !== null && resScenario !== null && sameScenario(resScenario, p)
               const r = hasMatch ? res : await run(p)
               if (r) applyScenario(p)
-            }}>APPLY TO ALL SCREENS</Btn>
-            <Btn disabled={busy} onClick={() => { setP(BASELINE); setRes(null); setResScenario(null); resetScenario(); push('Scenario reset to baseline', 'info') }}>RESET</Btn>
+            }}>Apply to all screens</Btn>
+            <Btn disabled={busy} onClick={() => { setP(BASELINE); setRes(null); setResScenario(null); resetScenario(); push('Scenario reset to baseline', 'info') }}>Reset</Btn>
           </div>
           {err && <div className="mt-3"><ErrorBox error={err} /></div>}
           {!canRun && <p role="note" data-testid="sim-readonly" className="mt-3 text-wr text-sm">Running and saving a before/after simulation requires the operator role. You can still apply these settings to every screen to see recalculated figures.</p>}
@@ -164,12 +173,24 @@ export default function Simulation() {
         </Card>
 
         {!res ? (
-          <Card title="Before vs After">
-            <p className="text-soft m-0">Set the controls and press RUN SIMULATION. The engine recalculates shortage locations, inventory risk, ETA, route risk, transport capacity, allocation, and recommendations against the baseline.</p>
+          <Card title="Before and after">
+            <p className="text-soft m-0 text-base">Pick a ready-made scenario or set the controls, then run the simulation. You will see how stock risk, travel times, route risk and the dispatch plan change against the baseline.</p>
           </Card>
         ) : (
-          <Card title="Before vs After">
-            <DataTable head={['Metric', 'Before', 'After', 'Δ']}>
+          <Card title="Before and after">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 mb-4" data-testid="sim-headline">
+              {([['Critical items', 'critical_items'], ['Unmet by the plan', 'unmet_after_allocation'], ['Expected shortage, 14 d', 'expected_shortage_units'], ['Overall risk (0-100)', 'overall_risk_index']] as const).map(([l, k]) => {
+                const b = res.before[k], a = res.after[k]
+                return (
+                  <div key={k}>
+                    <div className="text-xs text-mu">{l}</div>
+                    <div className="text-lg font-semibold tabular-nums">{fx(b)} <span aria-hidden className="text-mu font-normal">→</span><span className="sr-only"> to </span> {fx(a)}</div>
+                    <div className={`text-xs ${a > b ? 'text-cr' : a < b ? 'text-ok' : 'text-mu'}`}>{a > b ? `worse by ${fx(a - b)}` : a < b ? `better by ${fx(b - a)}` : 'no change'}</div>
+                  </div>
+                )
+              })}
+            </div>
+            <DataTable compact label="All figures before and after" head={['Metric', 'Before', 'After', 'Change']}>
               {row('Critical items', 'critical_items')}{row('Warning items', 'warning_items')}{row('Shortage-risk locations', 'shortage_locations')}
               {row('Expected shortage (units, 14 d)', 'expected_shortage_units')}{row('Transport capacity (units)', 'transport_capacity', undefined, -1)}
               {row('Replenishment need (units)', 'transport_need')}{row('Capacity deficit (units)', 'capacity_deficit')}
@@ -184,10 +205,10 @@ export default function Simulation() {
       {res && (
         <>
           <RecommendedResponse res={res} />
-          <Card title="Why the risk changed · Decision support" className="mb-3">
+          <Card title="Why the risk changed" className="mb-3">
             <ul className="list-disc pl-5 mt-1.5 space-y-1.5" data-testid="sim-why">{res.explanation.map((x, i) => <li key={i}>{x}</li>)}</ul>
           </Card>
-          <Card title="Route ETA and risk · Before vs After" className="mb-3">
+          <Card title="Travel time and route risk, before and after" className="mb-3">
             <DataTable head={['Route', 'ETA before (h)', 'ETA after (h)', 'Δ ETA', 'Risk before', 'Risk after']}>
               {res.routes.map(r => (
                 <tr key={r.id}>

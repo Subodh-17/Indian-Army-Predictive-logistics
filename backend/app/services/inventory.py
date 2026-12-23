@@ -62,7 +62,7 @@ def risk_basis() -> dict:
     """Plain-language source, horizon, rules and limitations of every inventory risk estimate shown by the application."""
     return {
         "method": "deterministic business rules over a demand forecast",
-        "source": "Days of supply = current stock / mean daily forecast demand over the next %d days; lead time comes from the best feasible route's ETA." % DEMAND_WINDOW_DAYS,
+        "source": "Days of supply = current stock / mean daily forecast demand over the next %d days; lead time = 1 day + the fastest corridor's ETA (closed corridors included)." % DEMAND_WINDOW_DAYS,
         "horizon_days": SHORTAGE_HORIZON_DAYS,
         "status_rules": {
             "CRITICAL": f"days of supply < {CRITICAL_MIN_DAYS:g} OR days of supply < lead time + {CRITICAL_LEAD_MARGIN_DAYS:g} day",

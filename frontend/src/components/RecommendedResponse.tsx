@@ -1,6 +1,6 @@
 import { qs, scenarioQs, useApi } from '../api'
 import { fx } from '../format'
-import { legsText } from '../recommend'
+import { legsText, UNMET_TEXT } from '../recommend'
 import type { Allocation, Priority, Scenario, SimResult } from '../types'
 import { Card, Tag } from './ui'
 
@@ -31,20 +31,20 @@ export default function RecommendedResponse({ res }: { res: SimResult }) {
   if (res.params.vehicles < 1 && a.capacity_deficit <= 0) lines.push({ sev: 'PLAN', text: `Fleet availability is ${Math.round(res.params.vehicles * 100)}%: capacity is ${fx(a.transport_capacity)} units (was ${fx(b.transport_capacity)}), still covering the ${fx(a.transport_need)}-unit need; the allocation only assigns vehicles that are available.` })
   const top = (prio.data ?? []).map(p => {
     const r = alloc.data?.rows.find(x => x.location === p.location && x.supply === p.supply)
-    const how = r && r.legs.length ? `${fx(r.allocated)} of ${fx(r.need)} units — ${legsText(r.legs)}` : 'no vehicle can serve it'
-    return `${p.location} ${p.supply} — ${how} (priority ${p.score})`
+    const how = r && r.legs.length ? `${fx(r.allocated)} of ${fx(r.need)} units, ${legsText(r.legs)}` : r ? `not served, because ${UNMET_TEXT[r.unmet_reason] ?? r.unmet_reason.toLowerCase()}` : 'not in the plan'
+    return `${p.location} ${p.supply}: ${how} (priority ${p.score})`
   })
   if (top.length) lines.push({ sev: 'ACT NOW', text: `Dispatch first under this scenario: ${top.map((t, i) => `${i + 1}. ${t}`).join(' · ')}.` })
   if (a.unmet_after_allocation > 0) lines.push({ sev: a.unmet_after_allocation > b.unmet_after_allocation ? 'ACT NOW' : 'PLAN', text: `${fx(a.unmet_after_allocation)} units remain unserved after allocation (was ${fx(b.unmet_after_allocation)}): defer low-criticality supplies and pre-position stock for the next cycle.` })
   if (!lines.length) lines.push({ sev: 'OK', text: 'No change from baseline: no additional action is needed beyond routine monitoring.' })
   const verdict = a.overall_risk_index - b.overall_risk_index
   return (
-    <Card title="RECOMMENDED RESPONSE · DERIVED FROM THE SIMULATION RESULT" className="mb-3" accent>
+    <Card title="Recommended response" meta="Derived from the simulation result" className="mb-3" accent>
       <div className="mb-2 text-base" data-testid="response-verdict">Overall risk <b>{b.overall_risk_index} → {a.overall_risk_index}</b> ({verdict > 0 ? '+' : ''}{verdict}); critical items {b.critical_items} → {a.critical_items}; unserved after allocation {fx(b.unmet_after_allocation)} → {fx(a.unmet_after_allocation)} units.</div>
       <ul className="list-none p-0 m-0 space-y-1.5" data-testid="response-list">
         {lines.map((l, i) => <li key={i} className="flex gap-2 items-start"><span className="shrink-0 mt-px"><Tag tone={SEV_TONE[l.sev]}>{l.sev}</Tag></span><span>{l.text}</span></li>)}
       </ul>
-      <div className="text-xs text-mu mt-2">After changing the scenario, use APPLY TO ALL SCREENS to rerun priority, allocation and route selection on every screen.</div>
+      <div className="text-xs text-mu mt-2">After changing the scenario, use Apply to all screens to rerun priority, allocation and route selection on every screen.</div>
       {(prio.error || alloc.error) && <div className="text-wr text-sm mt-2">Dispatch detail for this scenario could not be loaded ({(prio.error ?? alloc.error)?.message}); the points above use the simulation result only.</div>}
       <div className="text-xs text-mu mt-2"><Tag>RULE-BASED</Tag> Plain rules over the backend's simulation output and the scenario's priority/allocation (GET /api/priority, /api/allocation). Not machine learning, not an LLM. Decision support only.</div>
     </Card>

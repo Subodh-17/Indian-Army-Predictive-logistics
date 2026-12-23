@@ -77,3 +77,14 @@ def test_capacity_can_flip_route_choice():
     veh = {"V1": ("D1", 100), "V2": ("D2", 9000)}
     assert rt.rank_routes([a, b], veh, "B", 0)[0]["ev"].id == "A"
     assert rt.rank_routes([a, b], veh, "B", 5000)[0]["ev"].id == "B"
+
+
+def test_reason_names_the_real_blocker_of_the_other_routes():
+    """A corridor closed by weather must not be explained as a missing vehicle."""
+    ok = rt.evaluate_route(_route("OPEN", "D1", "B", 60, 0.1, 55, 0.1, 0), 0.9, Params())
+    shut = rt.evaluate_route(_route("SHUT", "D1", "B", 60, 0.1, 55, 0.95, 3), 0.9, Params())
+    veh = {"V1": ("D1", 5000)}
+    reason = rt.explain_selection(rt.rank_routes([ok, shut], veh, "B"), "B")
+    assert reason == "OPEN is the only feasible corridor to B (other routes: route closed)."
+    no_truck = rt.evaluate_route(_route("SLOW", "D2", "B", 150, 0.6, 34, 0.7, 2), 0.3, Params())
+    assert "(other routes: no available vehicle)" in rt.explain_selection(rt.rank_routes([ok, no_truck], veh, "B"), "B")
