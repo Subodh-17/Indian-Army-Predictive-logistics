@@ -93,6 +93,12 @@ def test_migration_connection_is_validated_separately_and_auto_migrate_is_config
     s = config.load(prod(MIGRATION_DATABASE_URL="postgresql+psycopg://owner:Zk7!pQ2vL9xTn4Rw@db.internal:5432/logistics?sslmode=verify-full&sslrootcert=system", AUTO_MIGRATE="0"))
     assert s.auto_migrate is False and s.migration_database_url.startswith("postgresql+psycopg://owner:")
     assert config.load(GOOD_PROD).auto_migrate is True and config.load(GOOD_PROD).migration_database_url is None
+
+
+def test_deferring_the_hardening_migrations_also_stops_automatic_migration():
+    assert config.load(GOOD_PROD).defer_hardening_migrations is False
+    s = config.load({**GOOD_PROD, "DEFER_HARDENING_MIGRATIONS": "1", "AUTO_MIGRATE": "1"})
+    assert s.defer_hardening_migrations is True and s.auto_migrate is False
     assert "MIGRATION_DATABASE_URL" in problems(prod(MIGRATION_DATABASE_URL="postgresql+psycopg://owner:postgres@db/x"))
     assert "MIGRATION_DATABASE_URL" in problems(prod(MIGRATION_DATABASE_URL="mysql://x"))
 

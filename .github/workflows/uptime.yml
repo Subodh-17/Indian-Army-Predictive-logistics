@@ -1,0 +1,39 @@
+name: Production uptime
+
+# Green only when the site, API and database were verified healthy. A failed scheduled run is e-mailed by GitHub to the person who last
+# edited this schedule; the second job's name carries the verdict (HEALTHY, DOWN or INCONCLUSIVE). GitHub pauses schedules after 60 days without a commit.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/uptime.yml"
+      - "scripts/uptime_probe.py"
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Production uptime probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      headline: ${{ steps.probe.outputs.headline }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: probe
+        name: Site, API and database answer
+        run: python3 scripts/uptime_probe.py https://predictive-logistics-sih-26251.vercel.app
+
+  verdict:
+    name: ${{ needs.probe.outputs.headline || 'INCONCLUSIVE - the probe did not finish' }}
+    needs: probe
+    if: always()      # GitHub shows the name of a skipped job unevaluated, so this one always runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the verdict
+        run: test "${{ needs.probe.result }}" = success

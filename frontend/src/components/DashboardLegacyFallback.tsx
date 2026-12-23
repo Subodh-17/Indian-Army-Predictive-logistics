@@ -46,9 +46,9 @@ export function DashboardLegacyFallback() {
         className="panel border-info/40 bg-info/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2"
       >
         <div className="flex flex-wrap items-center gap-2 text-sm text-tx min-w-0">
-          <Tag tone="info">Live API bridge</Tag>
+          <Tag tone="info">Compatibility mode</Tag>
           <span>
-            Compatibility mode — showing live data from the currently deployed API. The consolidated dashboard will return after the backend release.
+            The server runs an older version than this page, so you see the earlier dashboard layout. The figures come from the same database.
           </span>
         </div>
         <Btn
@@ -128,7 +128,7 @@ export function DashboardLegacyFallback() {
               <div className="grid gap-4 grid-cols-1 lg:grid-cols-12 items-start">
                 <Panel
                   title="Situation map"
-                  meta="Live locations and corridor telemetry"
+                  meta="Locations and corridors in the illustrative scenario"
                   className="lg:col-span-7"
                   action={
                     <Btn onClick={() => go('gis', { loc: activeLoc ?? undefined, route: activeRoute ?? undefined })}>

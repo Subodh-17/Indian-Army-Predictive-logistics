@@ -204,6 +204,10 @@ def expected_version(directory: Path | None = None) -> str:
     return discover(directory or config.MIGRATIONS_DIR)[-1].version
 
 
+# these change only roles, grants and row policies: the code runs without them, but without the protection they add
+HARDENING_ONLY_VERSIONS = frozenset({"0005", "0006"})
+
+
 def check_schema_version(have: str | None, want: str) -> str:
     """Decide whether a database at migration `have` can run a release that ships migrations up to `want`.
 
@@ -223,7 +227,13 @@ def check_schema_version(have: str | None, want: str) -> str:
 
 def verify_schema(url: str | None = None, directory: Path | None = None) -> str:
     """Read-only check used when AUTO_MIGRATE=0: the database must be at this release's newest migration or later (needs only SELECT)."""
-    return check_schema_version(current_version(url), expected_version(directory))
+    have, want = current_version(url), expected_version(directory)
+    missing = {f.version for f in discover(directory or config.MIGRATIONS_DIR) if have and int(f.version) > int(have)}
+    if config.settings.defer_hardening_migrations and missing and missing <= HARDENING_ONLY_VERSIONS:
+        log.warning("DEFER_HARDENING_MIGRATIONS=1: running on schema %s without the database hardening of %s (roles, grants, row-level "
+                    "security). Temporary: apply the migrations and remove this setting", have, want)
+        return have
+    return check_schema_version(have, want)
 
 
 _SCOPED_CLAUSES: dict[tuple[str, str], str] = {

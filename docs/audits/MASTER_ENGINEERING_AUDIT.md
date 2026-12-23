@@ -7,7 +7,7 @@
 - [`PRODUCT_DESIGN_SPEC.md`](../design/PRODUCT_DESIGN_SPEC.md)
 - [`TARGET_ARCHITECTURE.md`](../architecture/TARGET_ARCHITECTURE.md)
 - [`ACCEPTANCE_CRITERIA.md`](../quality/ACCEPTANCE_CRITERIA.md)
-- [`/PROJECT_CONTEXT.md`](../../PROJECT_CONTEXT.md)
+- [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md)
 
 ## 0. How to read this
 

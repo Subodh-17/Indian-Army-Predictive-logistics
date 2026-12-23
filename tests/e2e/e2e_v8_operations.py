@@ -87,6 +87,8 @@ with sync_playwright() as p:
         q = ctx.new_page(); q.route('**/api/dashboard/summary*', lambda r, _, code=code: r.fulfill(status=code, content_type='application/json', body='{"code":"X","detail":"refused"}')); q.goto(URL + '/dashboard')
         q.wait_for_selector('[data-testid=compatibility-notice]' if code == 404 else 'main [role=alert]', timeout=15000)
         check('Outage', f'summary {code}: ' + ('older-API view is used' if code == 404 else 'error is shown, older-API view is not used'), (q.locator('[data-testid=compatibility-notice]').count() == 1) == (code == 404)); q.close()
+    q = ctx.new_page(); q.route('**/api/inventory*', lambda r: r.fulfill(status=503, content_type='application/json', body='{"code":"DB_UNAVAILABLE","detail":"Database unavailable."}')); q.goto(URL + '/inventory'); q.wait_for_selector('main [role=alert]', timeout=15000)
+    shown = q.inner_text('[aria-label="Inventory filters"] [aria-label=Risk]') + q.inner_text('[data-testid=item-count]'); check('Outage', 'inventory 503: no counts are shown, so an outage never reads as "0 critical"', not re.search(r'\d', shown), shown); q.close()
 
     # ---- every page, both themes, three sizes
     for theme in ('dark', 'light'):
