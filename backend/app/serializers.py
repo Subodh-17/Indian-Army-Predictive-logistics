@@ -4,6 +4,7 @@ from __future__ import annotations
 from .services import routing as rt, terrain as T
 from .services.domain import T0
 from .services.explain import best_route
+from .services.inventory import MAX_COVER_DAYS
 from .services.recommendation import recommend
 
 
@@ -26,8 +27,8 @@ def item_dict(i) -> dict:
 
 
 def alert_dict(i) -> dict:
-    cover_txt = "no forecast demand" if i.days is None else f"{i.days:.1f} d cover \u00b7 stock-out {i.stockout_date:%d %b}"
-    lead_txt = f"lead {i.lead:.1f} d" if i.route_feasible else f"no open route (theoretical {i.lead:.1f} d)"
+    cover_txt = f"no stock-out within {MAX_COVER_DAYS} d" if i.days is None else f"{i.days:.1f} d cover \u00b7 stock-out {i.stockout_date:%d %b %Y}"
+    lead_txt = f"lead {i.lead:.1f} d" if i.route_feasible else f"no usable route (theoretical {i.lead:.1f} d)"
     return {"location": i.location_id, "supply": i.supply_id, "severity": i.status, "days_cover": _cover(i.days, 1),
             "stockout_date": iso_date(i.stockout_date),
             "lead_days": round(i.lead, 1) if i.route_feasible else None,
@@ -53,7 +54,7 @@ def route_dict(ev, res, geo_len=None) -> dict:
 def insight_dict(i, res) -> dict:
     rec = recommend(res, i)
     headline = (
-        f"{i.location_id} has no forecast demand for {i.supply_id} (cover is unbounded)."
+        f"{i.location_id} is not projected to run out of {i.supply_id} within {MAX_COVER_DAYS} days."
         if i.days is None
         else f"{i.location_id} is projected to run out of {i.supply_id} in {i.days:.1f} days."
     )

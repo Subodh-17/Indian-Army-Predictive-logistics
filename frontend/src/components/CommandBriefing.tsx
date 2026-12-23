@@ -1,4 +1,4 @@
-import { dd, fx } from '../format'
+import { fx, NO_STOCKOUT, utcDate } from '../format'
 import { useApp } from '../state'
 import { tone, type ActionView } from '../recommend'
 import type { Dashboard, InvItem, Loc } from '../types'
@@ -56,7 +56,7 @@ export default function CommandBriefing({ dash, locs, inv, alerts, actions }: { 
               {k && need > 0 && <div className="h-1.5 bg-bar mt-1.5" role="img" aria-label={`Capacity covers ${Math.round(Math.min(1, cap / need) * 100)} percent of need`}><i className={`block h-full ${deficit ? 'bg-wrf' : 'bg-ok'}`} style={{ width: Math.min(100, cap / need * 100) + '%' }} /></div>}
             </Tile>
             <Tile label="ACTIVE ALERTS" t={alerts?.critical ? 'cr' : alerts?.warning ? 'wr' : 'ok'} value={alerts ? `${alerts.critical} critical · ${alerts.warning} warning` : '—'}
-              sub={topAlert ? `latest: ${topAlert.location} ${topAlert.supply} · ${topAlert.days_cover === null ? 'no demand' : `${topAlert.days_cover.toFixed(1)} d · stock-out ${dd(topAlert.stockout_date)}`}` : alerts ? 'no active alerts' : undefined} />
+              sub={topAlert ? `latest: ${topAlert.location} ${topAlert.supply} · ${topAlert.days_cover === null ? '>365 d' : `${topAlert.days_cover.toFixed(1)} d · stock-out ${utcDate(topAlert.stockout_date)}`}` : alerts ? 'no active alerts' : undefined} />
           </div>
         </Card>
 
@@ -70,7 +70,7 @@ export default function CommandBriefing({ dash, locs, inv, alerts, actions }: { 
                 </div>
                 <div className="text-base font-medium mt-1 text-tx">{a.headline}.</div>
                 <div className="text-xs text-soft mt-1 leading-snug">
-                  {a.p.days_cover === null ? `${a.p.supply} has no forecast demand` : <>{a.p.supply} runs out in <b className="text-tx">{a.p.days_cover.toFixed(1)} d</b> ({dd(a.p.stockout_date)})</>}
+                  {a.p.days_cover === null ? `${a.p.supply}: ${NO_STOCKOUT.toLowerCase()}` : <>{a.p.supply} runs out in <b className="text-tx">{a.p.days_cover.toFixed(1)} d</b> ({utcDate(a.p.stockout_date)})</>}
                   {a.route && <> · main route <span className="font-mono">{a.route.id}</span> {a.route.depot} → {a.route.destination}: ETA {a.route.eta_h.toFixed(1)} h, risk <b className="text-tx">{a.route.risk_level}</b></>}
                   {a.unmet > 0 && <> · <span className="text-wr font-medium">unmet {fx(a.unmet)} units{a.unmetReason ? ` (${a.unmetReason.toLowerCase()})` : ''}</span></>}
                 </div>

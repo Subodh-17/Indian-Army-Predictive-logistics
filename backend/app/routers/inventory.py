@@ -21,7 +21,7 @@ def inventory(location: OptIdQuery = None, supply: OptIdQuery = None,
         raise HTTPException(404, f"unknown supply {supply}")
     rows = [i for i in c.res.items if (not location or i.location_id == location) and (not supply or i.supply_id == supply)
             and (not risk or i.status == risk)]
-    return [item_dict(i) for i in sorted(rows, key=lambda i: i.days if i.days is not None else float("inf"))]
+    return [item_dict(i) for i in sorted(rows, key=inv_svc.by_cover)]
 
 
 @router.get("/inventory/projection")
@@ -40,9 +40,9 @@ def alerts(c: Ctx = Depends()):
     """Baseline alerts are read from the `alerts` table (refreshed on startup, IoT updates and recompute);
     scenario alerts are derived live from the scenario-aware engine."""
     if c.p.is_baseline:
-        rows, source = repo.stored_alerts(c.db), "database"
+        rows, source = repo.stored_alerts(c.db, {l.id: l.route_feasible for l in c.res.locs}), "database"
     else:
-        rows, source = [alert_dict(i) for i in sorted((i for i in c.res.items if i.status != "NORMAL"), key=lambda i: i.days if i.days is not None else float("inf"))], "scenario"
+        rows, source = [alert_dict(i) for i in sorted((i for i in c.res.items if i.status != "NORMAL"), key=inv_svc.by_cover)], "scenario"
     return {"source": source, "critical": sum(1 for r in rows if r["severity"] == "CRITICAL"),
             "warning": sum(1 for r in rows if r["severity"] == "WARNING"), "alerts": rows}
 

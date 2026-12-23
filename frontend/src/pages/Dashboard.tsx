@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApi } from '../api'
 import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
-import { formatCover, fx, statusGlyph, utcDate, utcStamp } from '../format'
+import { formatCover, fx, NO_STOCKOUT, statusGlyph, utcDate, utcStamp } from '../format'
 import { barPct, positionsText, situationText, soonestStockouts } from '../insights'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
@@ -88,7 +88,7 @@ export default function Dashboard() {
             <div className="space-y-4">
               <section aria-label="Situation" data-testid="situation">
                 <p className="m-0 text-md leading-relaxed text-tx max-w-[90ch]">{situationText(data).join(' ')}</p>
-                <div className="mt-1.5"><FreshnessStamp historyThrough={data.freshness.history_through} forecastsGeneratedAt={data.freshness.forecasts_generated_at} referenceNow={data.freshness.scenario_now} /></div>
+                <div className="mt-1.5"><FreshnessStamp historyThrough={data.freshness.history_through} forecastsGeneratedAt={data.freshness.forecasts_generated_at} scenarioNow={data.freshness.scenario_now} /></div>
               </section>
 
               {/* Headline figures */}
@@ -107,7 +107,7 @@ export default function Dashboard() {
                   label="Soonest stockout"
                   value={first && first.days_left !== null ? first.days_left.toFixed(1) : '—'}
                   unit={first && first.days_left !== null ? 'days' : undefined}
-                  sub={first && first.stockout_date ? `${positionsText(soonest)}, ${utcDate(first.stockout_date)}` : 'No finite stockouts (no forecast demand)'}
+                  sub={first && first.stockout_date ? `${positionsText(soonest)}, ${utcDate(first.stockout_date)}` : NO_STOCKOUT}
                   tone={!first || first.status === 'NORMAL' ? 'ok' : first.status === 'WARNING' ? 'wr' : 'cr'}
                 />
                 <Metric
@@ -294,10 +294,10 @@ export default function Dashboard() {
                                   <button
                                     type="button"
                                     onClick={() => go('fc', { loc, sup })}
-                                    title={`${loc} · ${sup}: ${cell.days_left !== null ? `${cell.days_left.toFixed(1)} d cover` : 'no forecast demand'} (${cell.status})`}
+                                    title={`${loc} · ${sup}: ${formatCover(cell.days_left)} d cover (${cell.status})`}
                                     className={`w-full px-1.5 py-1 rounded border text-xs font-mono tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
                                   >
-                                    {cell.days_left !== null ? `${cell.days_left.toFixed(1)}d` : '∞'} {statusGlyph(cell.status)}
+                                    {formatCover(cell.days_left)}d {statusGlyph(cell.status)}
                                   </button>
                                 </td>
                               )
@@ -331,7 +331,7 @@ export default function Dashboard() {
                               onClick={() => go('fc', { loc, sup: cell.supply })}
                               className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer ${heatCellClass(cell.status)}`}
                             >
-                              {cell.supply}: {cell.days_left !== null ? `${formatCover(cell.days_left)}d` : 'No demand'} ({statusGlyph(cell.status)})
+                              {cell.supply}: {formatCover(cell.days_left)}d ({statusGlyph(cell.status)})
                             </button>
                           ))}
                         </div>

@@ -28,7 +28,6 @@ class Item:
     stockout_date: object | None
     scale: float
     route_feasible: bool = True
-    theoretical_lead: float | None = None
 
 
 @dataclass
@@ -115,7 +114,7 @@ def compute(snap: Snapshot, p: Params) -> Result:
                           inv.replenishment_qty(st, ps.safety_stock, dem, ld, ps.stock),
                           inv.predicted_shortage(dem, ps.stock, 14),
                           day_date(snap.nd + days) if days is not None else None, scale,
-                          route_feasible=feas, theoretical_lead=ld))
+                          route_feasible=feas))
 
     locs = []
     for loc in snap.forward:

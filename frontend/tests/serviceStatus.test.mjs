@@ -29,8 +29,11 @@ test('only answers that did not come from our API (or carry host routing headers
   assert.equal(isBackendErrorBody([]), false)
   assert.equal(isBackendErrorBody({ code: 'RATE_LIMITED', detail: 'Too many requests' }), true)
   assert.equal(isBackendErrorBody({ status: 'degraded', components: {} }), true)
-  assert.equal(isBackendErrorBody({ detail: 'Not found' }), true)
-  assert.equal(isBackendErrorBody({ detail: [{ loc: ['body'], msg: 'bad' }] }), true)
+  assert.equal(isBackendErrorBody({ code: 'VALIDATION_ERROR', detail: [{ loc: ['body'], msg: 'bad' }] }), true)
+  // problem+json (RFC 9457) and host JSON with only one of the two keys
+  assert.equal(isBackendErrorBody({ type: 'about:blank', title: 'Bad gateway', status: 502, detail: 'Origin down' }), false)
+  assert.equal(isBackendErrorBody({ code: 'UPSTREAM_TIMEOUT', message: 'x' }), false)
+  assert.equal(isBackendErrorBody({ code: 502, detail: 'x' }), false)
 })
 
 test('the database is reported down only when the API says so', () => {

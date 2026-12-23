@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 import { usePalette } from '../theme'
 import { Async, Btn, act, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, GridHalf, KV, Meter, PageHeader, Panel, SearchInput, StatusTag, Tag, useToast } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
-import { dd, fx } from '../format'
+import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
 import { barPct, countByStatus, sortInventory, type SortKey } from '../insights'
 import { tone } from '../recommend'
 import type { InvItem, IotEvent, Status } from '../types'
@@ -122,7 +122,7 @@ export default function Inventory() {
                         <td>{i.supply}</td>
                         <td>
                           <span className="grid grid-cols-[38px_72px] items-center gap-2">
-                            <span className="tabular-nums text-right" title={i.days_left === null ? 'No forecast demand (cover is unbounded)' : undefined}>{i.days_left === null ? '∞' : i.days_left.toFixed(1)}</span><CoverBar i={i} />
+                            <span className="tabular-nums text-right" title={i.days_left === null ? NO_STOCKOUT : undefined}>{formatCover(i.days_left)}</span><CoverBar i={i} />
                           </span>
                         </td>
                         <td className="tabular-nums text-right">{fx(i.stock)}</td>
@@ -149,10 +149,10 @@ export default function Inventory() {
                       </span>
                       <CoverBar i={i} />
                       <span className="block text-xs text-soft mt-2 tabular-nums">
-                        {i.days_left === null ? 'No forecast demand' : `${i.days_left.toFixed(1)} days left`} ·{' '}
+                        {formatCover(i.days_left)} days left ·{' '}
                         {i.route_feasible !== false && i.lead_days !== null
                           ? `resupply takes ${i.lead_days.toFixed(1)} d`
-                          : `no open route${i.theoretical_lead_days != null ? ` (closed ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} units in stock
+                          : `no usable route${i.theoretical_lead_days != null ? ` (theoretical ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} units in stock
                       </span>
                     </button>
                   ))}
@@ -165,15 +165,15 @@ export default function Inventory() {
               <div id="position-detail" className="scroll-mt-14 max-lg:order-first lg:sticky lg:top-14">
                 <Panel title={`${cur.supply} at ${cur.location}`} action={<StatusTag s={cur.status} />}>
                   {(() => {
-                    const noDemand = cur.days_left === null
+                    const unbounded = cur.days_left === null
                     const feasible = cur.route_feasible !== false && cur.lead_days !== null
-                    const late = !noDemand && feasible && cur.days_left! < cur.lead_days!
-                    const coverSentence = noDemand
-                      ? 'No forecast demand for this item (cover is unbounded).'
-                      : `Stock lasts ${cur.days_left!.toFixed(1)} days, until ${dd(cur.stockout_date)}.`
+                    const late = !unbounded && feasible && cur.days_left! < cur.lead_days!
+                    const coverSentence = unbounded
+                      ? `${NO_STOCKOUT} at the forecast demand.`
+                      : `Stock lasts ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
                     const leadSentence = feasible
                       ? ` Resupply takes ${cur.lead_days!.toFixed(1)} days${late ? ', so it would arrive too late.' : '.'}`
-                      : ` No open route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days theoretical ETA).` : '.'}`
+                      : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
                     return (
                       <p className={`m-0 mb-3 text-base ${late || (!feasible && cur.status !== 'NORMAL') ? 'text-cr' : 'text-tx'}`} data-testid="position-summary">
                         {coverSentence}{leadSentence}
@@ -355,7 +355,7 @@ function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: { onDone: () =>
             <div key={i} className="mb-1.5 border-l-[3px] border-ac pl-2 bg-ins py-1">
               {o.request && <b>{o.request.event_type} {o.request.location_id}/{o.request.supply_id} ×{fx(o.request.quantity)} · </b>}
               stock {fx(o.stock_before)} → <b>{fx(o.stock_after)}</b>{o.clipped_at_zero ? ' (clipped at 0)' : ''}
-              {o.item && <> · cover {o.item.days_left === null ? 'no demand' : `${o.item.days_left.toFixed(1)} d`} · {o.item.status}</>} · dashboard: {o.dashboard.critical_items} critical, risk {o.dashboard.risk_index}/100
+              {o.item && <> · cover {formatCover(o.item.days_left)} d · {o.item.status}</>} · dashboard: {o.dashboard.critical_items} critical, risk {o.dashboard.risk_index}/100
             </div>
           ))}
           <div className="text-mu text-xs">{out[0].notice}</div>

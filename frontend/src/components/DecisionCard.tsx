@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { dd, fx } from '../format'
+import { fx, NO_STOCKOUT, utcDate } from '../format'
 import { barPct } from '../insights'
 import { FACTOR_LABEL, tone, UNMET_TEXT } from '../recommend'
 import type { DecisionItem } from '../types'
@@ -50,12 +50,12 @@ export function DecisionCard({
           </p>
           <p className={`m-0 mt-0.5 text-xs ${late ? 'text-cr font-medium' : 'text-soft'}`}>
             {cover !== null
-              ? <>Runs out in {cover.toFixed(1)} d ({dd(item.stockout_date)})</>
-              : <>No forecast demand (cover unbounded)</>}
+              ? <>Runs out in {cover.toFixed(1)} d ({utcDate(item.stockout_date)})</>
+              : <>{NO_STOCKOUT}</>}
             {effLead !== null
               ? <>; resupply takes {effLead.toFixed(1)} d{late && ', which is too late'}</>
               : !routeFeasible
-                ? <>; no open route{theoreticalLeadDays != null ? ` (closed corridor ETA ${theoreticalLeadDays.toFixed(1)} d)` : ''}</>
+                ? <>; no usable route{theoreticalLeadDays != null ? ` (theoretical ETA ${theoreticalLeadDays.toFixed(1)} d)` : ''}</>
                 : null}
           </p>
         </div>

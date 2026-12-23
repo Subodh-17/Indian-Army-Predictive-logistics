@@ -6,7 +6,7 @@ import LogisticsMap from '../components/LogisticsMap'
 import { InsightPanel, WhyAtRisk } from '../components/Panels'
 import RouteSelection, { type Compare } from '../components/RouteSelection'
 import type { MapFocus } from '../components/LogisticsMap'
-import { fx, riskColor, statusGlyph } from '../format'
+import { formatCover, fx, NO_STOCKOUT, riskColor, statusGlyph } from '../format'
 import type { InvItem, Insight, Loc, Route, Why } from '../types'
 
 interface LocDetail { location: Loc; items: InvItem[]; why_at_risk: Why | null; insight: Insight | null; routes_to: Route[] }
@@ -106,7 +106,7 @@ export default function Gis() {
                     <KV
                       rows={[
                         ['Positions', `${l.n_critical} critical · ${l.n_warning} warning · ${l.n_normal} normal`],
-                        ['Runs out first', l.min_supply && l.min_days !== null ? `${l.min_supply}, in ${l.min_days.toFixed(1)} days` : 'No forecast demand'],
+                        ['Runs out first', l.min_supply && l.min_days !== null ? `${l.min_supply}, in ${l.min_days.toFixed(1)} days` : NO_STOCKOUT],
                         ['Short in 14 days', `${fx(l.short_units)} units`],
                         ['Use per day', `${fx(l.demand_per_day)} units`],
                       ]}
@@ -115,7 +115,7 @@ export default function Gis() {
                       {d.items.slice(0, 5).map(i => (
                         <tr key={i.supply} className="row" {...act(() => go('fc', { loc: l.id, sup: i.supply }))}>
                           <td>{i.supply}</td>
-                          <td className="font-mono tabular-nums">{i.days_left === null ? '∞' : i.days_left.toFixed(1)}</td>
+                          <td className="font-mono tabular-nums">{formatCover(i.days_left)}</td>
                           <td><StatusTag s={i.status} /></td>
                         </tr>
                       ))}

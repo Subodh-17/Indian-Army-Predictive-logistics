@@ -308,4 +308,4 @@ Constraints: `weather_kind_check`: CHECK ((kind = ANY (ARRAY['OBSERVED'::text, '
 | Public geographic/terrain data | **none used** | - | Terrain classes in the scenario are fictional labels. No elevation or road dataset is bundled; the schema (PostGIS geometry columns) allows one to be added later. |
 | Validated real-world operational observations | **none** | - | The project contains no such data. |
 
-Units: stock and demand in abstract units/day; `days_left` in days; ETA in hours; risk indices 0-100; weather index 0-1.
+Units: stock and demand in abstract units/day; `days_left` in days (`alerts.days_cover` = 365 with an empty `stockout_date`: no stock-out within 365 days); ETA in hours; risk indices 0-100; weather index 0-1.

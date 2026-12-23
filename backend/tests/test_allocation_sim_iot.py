@@ -196,7 +196,7 @@ def test_closed_corridor_is_never_offered_as_the_best_route(snap):
     d = location_dict(loc, r, snap)
     assert d["best_route"] is None and d["best_route_risk"] is None
     why = why_at_risk(r, "Base_05")
-    assert why["best_route"] is None and "no open route" in why["summary"]
+    assert why["best_route"] is None and "no usable route" in why["summary"]
     item = next(i for i in r.items if i.location_id == "Base_05" and i.status != "NORMAL")
     assert "route closed" in insight_dict(item, r)["reason"].lower()
 
@@ -271,3 +271,34 @@ def test_priority_and_lead_time_exclude_closed_corridors(snap):
     rnv = engine.compute(nv, Params())
     assert all(p.best_route is None and not p.route_feasible for p in prioritise(rnv))
 
+
+def test_cover_beyond_the_planning_limit_is_unbounded(snap):
+    """An item that is no longer used decays to a tiny forecast, not to zero: it must not crash the dates or distort the mean."""
+    import dataclasses
+    base = engine.compute(snap, Params())
+    ps = snap.positions[0]
+    others = [i.days for i in base.items if (i.location_id, i.supply_id) != (ps.location_id, ps.supply_id)]
+    for f7 in (1e-12, 0.0005, ps.stock / 400):
+        r = engine.compute(dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=f7), *snap.positions[1:]]), Params())
+        i = r.items[0]
+        assert i.days is None and i.stockout_date is None and r.unbounded_items == 1
+        assert r.avg_days == pytest.approx(sum(others) / len(others))
+    near = engine.compute(dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=ps.stock / 300), *snap.positions[1:]]), Params()).items[0]
+    assert near.days == pytest.approx(300) and near.stockout_date is not None
+
+
+def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
+    import dataclasses
+    from app.services.recommendation import recommend
+    ps = dataclasses.replace(snap.positions[0], f7=0.0, stock=snap.positions[0].safety_stock * 0.5)
+    r = engine.compute(dataclasses.replace(snap, positions=[ps, *snap.positions[1:]]), Params())
+    assert r.items[0].status == "WARNING" and "exceeds" not in recommend(r, r.items[0])["reason"]
+    short = next(i for i in r.items if i.short > 0)
+    assert "exceeds available inventory" in recommend(r, short)["reason"]
+
+
+def test_statistical_forecast_is_never_negative():
+    """Demand that stops abruptly gives a falling trend; the database rejects negative forecasts and the refresh would fail."""
+    from app.services import forecasting as F
+    _, fut = F.fit_and_forecast([100.0] * 104 + [0.0] * 8, 0.0, [0.0] * 142)
+    assert min(fut) == 0.0

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApi } from '../api'
-import { dd, fx } from '../format'
+import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
 import { corridorText, criticalityLabel, FACTOR_LABEL, legsText, mainRoute, tone } from '../recommend'
 import type { Allocation, InvItem, Priority, Route, Vehicle } from '../types'
 import { Card, LevelTag, StatusTag, Tag } from './ui'
@@ -54,9 +54,9 @@ export default function WhyRecommendation({ prio, inv, alloc, routes, vehicles }
         <div className="text-xs text-mu mt-0.5">Advisory only: a suggestion for authorized personnel to review and approve. It is not an autonomous command and nothing is dispatched automatically.</div>
       </div>
       <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" data-testid="why-facts">
-        <Fact label="STOCK-OUT HORIZON" t={tone(p.status)} value={p.days_cover === null ? 'No demand' : `${p.days_cover.toFixed(1)} days`} sub={p.days_cover === null ? 'cover is unbounded (zero forecast demand)' : `stock-out ${dd(p.stockout_date)}${margin !== null ? ` · ${margin >= 0 ? margin.toFixed(1) + ' d after' : Math.abs(margin).toFixed(1) + ' d before'} the replenishment lead time` : ' · no open route'}`} />
+        <Fact label="STOCK-OUT HORIZON" t={tone(p.status)} value={`${formatCover(p.days_cover)} days`} sub={p.days_cover === null ? NO_STOCKOUT.toLowerCase() : `stock-out ${utcDate(p.stockout_date)}${margin !== null ? ` · ${margin >= 0 ? margin.toFixed(1) + ' d after' : Math.abs(margin).toFixed(1) + ' d before'} the replenishment lead time` : ' · no usable route'}`} />
         <Fact label="PREDICTED SHORTAGE" t={item && item.shortage_14d > 0 ? 'cr' : 'ok'} value={item ? `${fx(item.shortage_14d)} units / 14 d` : '—'} sub={item ? `stock ${fx(item.stock)} vs safety ${fx(item.safety_stock)}${item.below_safety ? ' — below safety stock' : ''}` : undefined} />
-        <Fact label="LEAD TIME" value={lead !== null ? `${lead.toFixed(1)} days` : 'Unavailable'} sub={lead !== null ? '1 d handling + ETA of the fastest open route' : `no open route${theoreticalLead !== null ? ` (closed corridor ETA ${theoreticalLead.toFixed(1)} d)` : ''}`} />
+        <Fact label="LEAD TIME" value={lead !== null ? `${lead.toFixed(1)} days` : 'Unavailable'} sub={lead !== null ? '1 d handling + ETA of the fastest usable route' : `no usable route${theoreticalLead !== null ? ` (theoretical ETA ${theoreticalLead.toFixed(1)} d)` : ''}`} />
         <Fact label="SUPPLY CRITICALITY" value={`${Math.round(crit * 100)} / 100`} sub={`${criticalityLabel(crit)} · fixed configured weight for ${p.supply}`} />
         <Fact label="ROUTE RISK" t={route ? (route.risk < 0.3 ? 'ok' : route.risk < 0.5 ? 'wr' : 'cr') : 'cr'} value={route ? <>{route.id}{otherRoutes.length ? ` (+${otherRoutes.join(', ')})` : ''} · <LevelTag level={route.risk_level} /></> : 'No feasible route'}
           sub={route ? `main route ${route.depot} → ${route.destination} · ETA ${route.eta_h.toFixed(1)} h · ${route.terrain.type} (terrain risk ${Math.round(route.terrain.risk * 100)}) · risk ${Math.round(route.risk * 100)}/100` : 'no available vehicle serves this location'} />

@@ -50,6 +50,11 @@ nginx overwrites `X-Forwarded-For` with the client address it sees and the API t
 ## 4. Upgrading from V6/V7
 Back up the database, then run the release step (`python -m app.cli migrate`; applies `0004_event_idempotency` if missing) and `grant-app-role` again. V7 -> V7.1 adds no migration. Existing users and data are kept. A V7 Compose volume has the single `logistics` superuser role and no `plsd_*` roles: create the two roles by running `db/init/10-roles.sh` with the superuser (it is idempotent), run the release step as `plsd_owner`, and switch `DATABASE_URL` to `plsd_app`; or dump/restore into a new V7.1 stack.
 
+**Release order.** `lead_days` and `days_cover` can be `null` since this release. The web client before it cannot read that: its map page goes blank for a location without a usable route. Therefore:
+* release the web client first, then the API;
+* roll back the API first, then the web client. Do not roll back the web client alone;
+* reload browser tabs that were opened before the release.
+
 ## 5. Render (audit only; nothing was deployed)
 `render.yaml` defines a PostgreSQL database, a private service `api` (Docker, `backend/Dockerfile`) and a public Docker web service `web` (nginx + frontend). Audited against the real configuration:
 | Item | Finding |
