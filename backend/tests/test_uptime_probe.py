@@ -152,7 +152,8 @@ def test_the_workflow_cannot_turn_a_failed_probe_green():
     assert wf[True]["schedule"] == [{"cron": "17 */6 * * *"}] and wf["permissions"] == {}       # YAML 1.1 reads the key `on` as True
     assert "continue-on-error" not in text and "exit 0" not in text and "|| true" not in text
     assert wf["jobs"]["probe"]["steps"][-1]["run"].startswith("python3 scripts/uptime_probe.py https://")
-    assert "needs.probe.outputs.headline" in wf["jobs"]["verdict"]["name"] and wf["jobs"]["verdict"]["if"] == "always() && needs.probe.result != 'success'"
+    assert "needs.probe.outputs.headline" in wf["jobs"]["verdict"]["name"] and wf["jobs"]["verdict"]["if"] == "always()"
+    assert wf["jobs"]["verdict"]["steps"][0]["run"] == 'test "${{ needs.probe.result }}" = success'
     attempts = len(up.BACKOFF) + 1
     worst = 2 * (min(up.BUDGET, sum(up.BACKOFF) + attempts * up.TIMEOUT) + up.TIMEOUT)
     assert worst < wf["jobs"]["probe"]["timeout-minutes"] * 60          # the probe always reaches its own verdict

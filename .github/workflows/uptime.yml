@@ -1,7 +1,7 @@
 name: Production uptime
 
 # Green only when the site, API and database were verified healthy. A failed scheduled run is e-mailed by GitHub to the person who last
-# edited this schedule; the second job's name carries the reason (DOWN or INCONCLUSIVE). GitHub pauses schedules after 60 days without a commit.
+# edited this schedule; the second job's name carries the verdict (HEALTHY, DOWN or INCONCLUSIVE). GitHub pauses schedules after 60 days without a commit.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -31,9 +31,9 @@ jobs:
   verdict:
     name: ${{ needs.probe.outputs.headline || 'INCONCLUSIVE - the probe did not finish' }}
     needs: probe
-    if: always() && needs.probe.result != 'success'      # also after a timeout
+    if: always()      # GitHub shows the name of a skipped job unevaluated, so this one always runs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Report the verdict
-        run: exit 1
+        run: test "${{ needs.probe.result }}" = success
