@@ -1,6 +1,7 @@
 name: Production uptime
 
-# A failed scheduled run is e-mailed by GitHub to the person who last edited this schedule. GitHub pauses schedules after 60 days without a commit.
+# Green only when the site, API and database were verified healthy. A failed scheduled run is e-mailed by GitHub to the person who last
+# edited this schedule; the second job's name carries the reason (DOWN or INCONCLUSIVE). GitHub pauses schedules after 60 days without a commit.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -8,6 +9,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/uptime.yml"
+      - "scripts/uptime_probe.py"
 
 permissions: {}
 
@@ -15,25 +17,23 @@ jobs:
   probe:
     name: Production uptime probe
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      SITE: https://predictive-logistics-sih-26251.vercel.app
+    timeout-minutes: 30
+    outputs:
+      headline: ${{ steps.probe.outputs.headline }}
     steps:
-      - name: Web client answers
-        run: curl -fsS --retry 3 --retry-all-errors --max-time 30 -o /dev/null "$SITE/"
-      - name: API and database answer
-        run: |
-          # the free API host sleeps when idle, so the first request can take about a minute
-          code=none
-          for attempt in 1 2 3 4 5; do
-            code=$(curl -sS --max-time 90 -o body.txt -w '%{http_code}' "$SITE/api/health") || code=none
-            echo "attempt $attempt: HTTP $code"
-            if [ "$code" = 200 ] && jq -e '.status == "ok" and .database.connected == true' body.txt > /dev/null; then exit 0; fi
-            sleep 20
-          done
-          if [ "$code" = 429 ]; then
-            echo "::warning::The API host refused automated requests (HTTP 429), so this run says nothing about its health."
-            exit 0
-          fi
-          echo "::error::The API is not healthy (last answer: HTTP $code)."
-          exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: probe
+        name: Site, API and database answer
+        run: python3 scripts/uptime_probe.py https://predictive-logistics-sih-26251.vercel.app
+
+  verdict:
+    name: ${{ needs.probe.outputs.headline || 'INCONCLUSIVE - the probe did not finish' }}
+    needs: probe
+    if: always() && needs.probe.result != 'success'      # also after a timeout
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the verdict
+        run: exit 1

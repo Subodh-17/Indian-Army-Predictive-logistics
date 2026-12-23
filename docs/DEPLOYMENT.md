@@ -121,7 +121,7 @@ python scripts/smoke_test.py --url https://predictive-logistics-sih-26251.vercel
 * **Database hardening:** `db/rollback/rollback_0005_0006_safe.sql`; read its header first. It is tested in CI (`backend/tests/test_rollback_artifact.py`) and has never been run on the live database.
 
 ### 8.5 Monitoring and what to expect
-* `.github/workflows/uptime.yml` checks the site, the API and the database every six hours; GitHub e-mails a failed run.
+* `.github/workflows/uptime.yml` checks the site, the API and the database every six hours; GitHub e-mails a failed run. A run is green only when all three were verified. A failed run says `DOWN` (a real failure) or `INCONCLUSIVE` (only HTTP 429 answers, so the health is unknown; run it again or open the site in a browser).
 * `/api/health` reports the database, start-up and both models. Signed-in users see error counters and the schema version on the System page. Render keeps the structured request log.
 * If the database is briefly unreachable, the API answers 503 and recovers by itself. The web client says what is unavailable and offers a retry.
 * Render's free plan stops the API after about 15 minutes without traffic. The next visitor waits up to a minute. There is one instance and no failover, so expect short outages at each deploy.
