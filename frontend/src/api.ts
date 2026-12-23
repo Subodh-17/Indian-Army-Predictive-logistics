@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ASLEEP_MESSAGE, hostErrorCode } from './serviceStatus'
 import type { Scenario } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
@@ -54,17 +55,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     extSignal?.removeEventListener('abort', onExtAbort)
   }
   if (!res.ok) {
-    let code = 'HTTP_' + res.status, msg = res.statusText
+    let code = 'HTTP_' + res.status, msg = `The service answered with HTTP ${res.status}.`, isApiAnswer = false
     try {
       const j = await res.json()
+      isApiAnswer = true
       const startingUp = j.status === 'degraded' && j.components?.database?.status === 'up'
       code = j.code ?? (startingUp ? 'NOT_READY' : j.status === 'degraded' ? 'DB_UNAVAILABLE' : code)
       msg = typeof j.detail === 'string' ? j.detail
         : Array.isArray(j.detail) ? j.detail.map((d: { loc?: string[]; msg?: string }) => `${(d.loc ?? []).filter(x => x !== 'body').join('.')}: ${d.msg ?? 'invalid'}`).join('; ')
         : startingUp ? 'The service is still starting up (database migrations and forecasts). Try again in a moment.'
         : j.status === 'degraded' ? 'The database is unavailable.' : JSON.stringify(j.detail ?? j)
-    } catch { /* non-JSON error body (e.g. proxy 502) */ }
-    if (res.status === 502 || res.status === 504) { code = 'BACKEND_UNREACHABLE'; msg = 'The service is unreachable. Check your connection or contact the administrator.' }
+    } catch { /* non-JSON error body: written by the host or proxy, not by our API */ }
+    const hostCode = hostErrorCode(res.status, isApiAnswer)
+    if (hostCode) { code = hostCode; msg = hostCode === 'SERVICE_ASLEEP' ? ASLEEP_MESSAGE : 'The service is unreachable. Check your connection or contact the administrator.' }
     if (res.status === 401 && !PUBLIC.includes(path.split('?')[0])) onUnauthorized?.()
     throw new ApiError(res.status, code, msg)
   }
@@ -98,6 +101,13 @@ export interface ApiState<T> {
   reload: () => void
 }
 
+// Requests in flight from useApi, so the shell can show one progress bar for every page.
+let inFlight = 0
+const flightListeners = new Set<() => void>()
+const track = (d: 1 | -1) => { inFlight += d; flightListeners.forEach(f => f()) }
+const subscribeFlight = (f: () => void) => { flightListeners.add(f); return () => { flightListeners.delete(f) } }
+export const useIsFetching = () => useSyncExternalStore(subscribeFlight, () => inFlight > 0)
+
 /** Fetch `path` with bounded in-memory SWR caching + >3s waking indicator (spec §6). */
 export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   const cached = path ? (responseCache.get(path) as { data: T; storedAt: number } | undefined) : undefined
@@ -107,6 +117,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   const [waking, setWaking] = useState(false)
   const [lastOkAt, setLastOkAt] = useState<number | null>(cached?.storedAt ?? null)
   const [tick, setTick] = useState(0)
+  const dataPath = useRef(cached ? path : null)     // which path `data` belongs to
 
   useEffect(() => {
     if (path === null) {
@@ -114,8 +125,9 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
       setWaking(false)
       return
     }
-    const existing = refreshKey === 0 && tick === 0 ? responseCache.get(path) : undefined
+    const existing = tick === 0 ? responseCache.get(path) : undefined      // a refresh clears the cache, so a hit is never older than the last change
     if (existing) {
+      dataPath.current = path
       setData(existing.data as T)
       setLastOkAt(existing.storedAt)
     }
@@ -123,6 +135,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
     let alive = true
     setLoading(true)
     setWaking(false)
+    track(1)
     const wakeTimer = window.setTimeout(() => { if (alive) setWaking(true) }, SLOW_HINT_MS)
     get<T>(path, controller.signal)
       .then(d => {
@@ -135,16 +148,19 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
           if (oldest !== undefined) responseCache.delete(oldest)
           else break
         }
+        dataPath.current = path
         setData(d)
         setError(null)
         setLastOkAt(now)
       })
       .catch(e => {
         if (!alive || (e instanceof ApiError && e.code === 'ABORTED')) return
+        if (dataPath.current !== path) setData(null)      // never show another selection's figures next to this error
         setError(e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)))
       })
       .finally(() => {
         window.clearTimeout(wakeTimer)
+        track(-1)
         if (alive) { setLoading(false); setWaking(false) }
       })
     return () => { alive = false; window.clearTimeout(wakeTimer); controller.abort() }

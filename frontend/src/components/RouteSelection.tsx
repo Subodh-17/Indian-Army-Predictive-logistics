@@ -1,6 +1,6 @@
 import { fx } from '../format'
 import type { Route } from '../types'
-import { Card, LevelTag, Table, Tag } from './ui'
+import { Card, DataTable, LevelTag, Tag } from './ui'
 
 export interface Compare { destination: string; required_units: number; routes: Route[]; selected: string | null; reason: string; formula: string }
 
@@ -22,44 +22,66 @@ export function whyNot(r: Route, sel: Route | undefined): string {
   return bits.join(' · ')
 }
 
-export default function RouteSelection({ data }: { data: Compare }) {
+interface Criterion { label: string; text: (r: Route) => string; value?: (r: Route) => number; high?: boolean }
+const CRITERIA: Criterion[] = [
+  { label: 'Combined score', text: r => r.combined_score?.toFixed(2) ?? '—', value: r => r.combined_score ?? Infinity },
+  { label: 'Travel time', text: r => `${r.eta_h.toFixed(1)} h`, value: r => r.eta_h },
+  { label: 'Route risk', text: r => `${r.risk_level.toLowerCase()}, ${Math.round(r.risk * 100)}/100`, value: r => Math.round(r.risk * 100) },
+  { label: 'Vehicle capacity', text: r => `${fx(r.vehicle_capacity)} units`, value: r => r.vehicle_capacity, high: true },
+  { label: 'Distance', text: r => `${fx(r.distance_km)} km`, value: r => r.distance_km },
+  { label: 'Road', text: r => r.road_label.toLowerCase() },
+  { label: 'Weather risk', text: r => r.weather_level.toLowerCase() },
+  { label: 'Terrain', text: r => `${r.terrain.type}, risk ${Math.round(r.terrain.risk * 100)}/100` },
+  { label: 'Convoy speed', text: r => `${r.effective_speed_kmh.toFixed(0)} of ${r.nominal_speed_kmh} km/h` },
+]
+const blocked = (r: Route) => r.decision === 'NO VEHICLE' || r.decision === 'ROUTE CLOSED'
+
+/** The route the optimiser picked, its reason, and one table with every candidate side by side. */
+export default function RouteSelection({ data, onPick }: { data: Compare; onPick: (r: Route) => void }) {
   const sel = data.routes.find(r => r.id === data.selected)
-  const alts = data.routes.filter(r => r.id !== data.selected)
+  const open = data.routes.filter(r => !blocked(r))
+  // Mark the best value only where at least two open routes differ on it.
+  const best = (c: Criterion) => {
+    if (!c.value || open.length < 2) return null
+    const vs = open.map(c.value), b = c.high ? Math.max(...vs) : Math.min(...vs)
+    return vs.every(v => v === b) ? null : b
+  }
   return (
-    <Card title="ROUTE SELECTION EXPLAINED · SOURCE → DESTINATION" className="mb-3" accent>
+    <Card title={`Route to ${data.destination}`} meta={`${fx(data.required_units)} units to move`}>
       {sel ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2 text-md" data-testid="route-selected">
-          <span className="font-mono"><b>{sel.depot}</b> <span className="text-act">→</span> <b>{sel.destination}</b></span>
-          <Tag tone="ok">SELECTED {sel.id}</Tag><LevelTag level={sel.risk_level} />
-          <span className="text-mu text-sm">{sel.distance_km} km · ETA {sel.eta_h.toFixed(1)} h · {fx(data.required_units)} units to move</span>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mb-1.5 text-md" data-testid="route-selected">
+          <b>{sel.id}</b><span>{sel.depot} <span aria-hidden className="text-mu">→</span><span className="sr-only"> to </span> {sel.destination}</span>
+          <Tag tone="ok">Selected</Tag><LevelTag level={sel.risk_level} />
         </div>
-      ) : <div className="text-cr mb-2" data-testid="no-feasible-route">{data.reason}</div>}
-      <div className="font-mono text-xs tracking-[.12em] text-act mb-1" data-testid="why-this-route">WHY THIS ROUTE?</div>
-      <div className="mb-3 text-base text-soft" data-testid="route-reason"><b>Decision:</b> {data.reason}</div>
-      {sel && (
-        <div className="grid gap-2.5 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-3">
-          {[['DISTANCE & TIME', `${sel.distance_km} km · ETA ${sel.eta_h.toFixed(1)} h`, `effective ${sel.effective_speed_kmh.toFixed(0)} km/h vs nominal ${sel.nominal_speed_kmh} (delay +${sel.delay_h.toFixed(1)} h)`],
-            ['VEHICLE CAPACITY', `${fx(sel.vehicle_capacity)} units`, `available at ${sel.depot}`], ['ROAD CONDITION', sel.road_label, 'slows the convoy'],
-            ['WEATHER RISK', sel.weather_level, 'amplified by terrain exposure'], ['TERRAIN RISK', `${sel.terrain.type} · ${Math.round(sel.terrain.risk * 100)}/100`, `${sel.terrain.elevation_label} — lowers speed, raises ETA`],
-            ['TOTAL ROUTE RISK', `${sel.risk_level} · ${Math.round(sel.risk * 100)}/100`, 'road + weather + terrain + distance, weighted'],
-            ['ALTERNATIVES', alts.length ? alts.map(a => a.id).join(', ') : 'None (single corridor)', alts.length ? alts.map(a => `${a.id}: ${whyNot(a, sel)}`).join(' | ') : 'no other route serves this destination']].map(([l, v, s]) => (
-            <div key={l} className="bg-ins/90 border border-ln/70 px-3 py-2.5 rounded">
-              <span className="block font-mono text-xs tracking-[.12em] text-mu uppercase font-semibold">{l}</span>
-              <span className="block font-semibold text-base text-tx mt-0.5">{v}</span>
-              <span className="block text-xs text-soft mt-0.5 leading-snug">{s}</span>
-            </div>))}
-        </div>)}
-      <Table head={['ROUTE', 'FROM → TO', 'COMBINED SCORE', 'ETA H', 'ROUTE RISK', 'CAPACITY', 'VERDICT', 'WHY / WHY NOT']}>
-        {data.routes.map(r => (
-          <tr key={r.id} className={r.id === data.selected ? 'sel' : ''}>
-            <td><b>{r.id}</b></td><td>{r.depot} → {r.destination}</td><td>{r.combined_score?.toFixed(2)}</td><td>{r.eta_h.toFixed(1)}</td>
-            <td><LevelTag level={r.risk_level} /> {Math.round(r.risk * 100)}</td><td>{fx(r.vehicle_capacity)}</td>
-            <td>{r.decision === 'SELECTED' ? <b className="text-ok">SELECTED</b> : r.decision === 'NO VEHICLE' || r.decision === 'ROUTE CLOSED' ? <span className="text-cr">{r.decision}</span> : 'Alternative'}</td>
-            <td className="whitespace-normal min-w-[220px]">{r.id === data.selected ? 'Lowest combined score' : whyNot(r, sel)}</td>
-          </tr>))}
-      </Table>
-      {alts.length === 0 && <div className="text-sm text-mu mt-2">Only one corridor serves this location, so there is no alternative to compare.</div>}
-      <div className="text-xs text-mu mt-2">{data.formula}. “score +x” is how much higher an alternative's combined score is than the selected route (lower is better).</div>
+      ) : <div role="alert" className="text-cr mb-2 font-semibold" data-testid="no-feasible-route">{data.reason}</div>}
+      {sel && <p className="m-0 mb-3 text-sm text-soft" data-testid="route-reason">{data.reason}</p>}
+      <div className="max-md:[&_td]:whitespace-normal max-md:[&_th]:whitespace-normal max-md:[&_td]:px-2 max-md:[&_th]:px-2">
+      <DataTable compact label={`Routes to ${data.destination} compared`} head={['', ...data.routes.map(r => (
+        <button key={r.id} type="button" onClick={() => onPick(r)} className="bg-transparent border-0 p-0 min-h-[24px] text-sm font-semibold text-tx underline decoration-ln hover:text-act cursor-pointer max-md:min-h-[44px]">{r.id} from {r.depot}</button>
+      ))]}>
+        <tr>
+          <td className="text-mu">Verdict</td>
+          {data.routes.map(r => <td key={r.id}>{r.id === data.selected ? <b className="text-ok">Selected</b> : r.decision === 'ROUTE CLOSED' ? <b className="text-cr">Closed</b> : r.decision === 'NO VEHICLE' ? <b className="text-cr">No vehicle</b> : 'Alternative'}</td>)}
+        </tr>
+        {CRITERIA.map(c => {
+          const b = best(c)
+          return (
+            <tr key={c.label}>
+              <td className="text-mu">{c.label}</td>
+              {data.routes.map(r => {
+                const wins = b !== null && !blocked(r) && c.value?.(r) === b
+                return <td key={r.id} className={`tabular-nums ${wins ? 'font-semibold text-tx' : 'text-soft'}`}>{c.text(r)}{wins && <span className="text-ok text-xs font-medium"> best</span>}</td>
+              })}
+            </tr>
+          )
+        })}
+      </DataTable>
+      </div>
+      {data.routes.filter(r => r.id !== data.selected).map(r => (
+        <p key={r.id} className="m-0 mt-2 text-sm text-soft"><b className="text-tx">Why not {r.id}:</b> {sel || blocked(r) ? whyNot(r, sel ?? r) : 'not selected'}</p>
+      ))}
+      {data.routes.length === 1 && <p className="m-0 mt-2 text-sm text-mu">Only one corridor serves this base, so there is no alternative to compare.</p>}
+      <p className="m-0 mt-2 text-xs text-mu">{data.formula}. The lowest score wins.</p>
     </Card>
   )
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePalette } from '../theme'
 import { useApi, useCatalog, qs } from '../api'
 import { useApp } from '../state'
-import { Async, Btn, CONFIDENCE_NOTE, Card, ConfidenceIndex, InfoTip, KV, Kpi, KpiGrid, PageHeader, Tag } from '../components/ui'
+import { Async, Btn, CONFIDENCE_NOTE, Card, ConfidenceIndex, InfoTip, KV, Kpi, PageHeader, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
 import { fx, utcStamp } from '../format'
 import ModelRoles, { type ModelsStatus, type ScenarioEval } from '../components/ModelRoles'
@@ -24,8 +24,8 @@ interface Fc {
 
 export default function Forecast() {
   const pal = usePalette()
-  const { route, navigate } = useApp()
-  const { locs: LOCS, sups: SUPS } = useCatalog()
+  const { route, navigate, scenarioActive, refreshKey } = useApp()
+  const { locs: LOCS, sups: SUPS } = useCatalog(refreshKey)
   const [loc, setLoc] = useState(route.loc ?? '')
   const [sup, setSup] = useState(route.sup ?? '')
   const [hz, setHz] = useState<7 | 14 | 30>(route.h ?? 14)
@@ -46,15 +46,15 @@ export default function Forecast() {
     )
   }
 
-  const fc = useApi<Fc>('/api/forecast' + qs({ location: loc, supply: sup, horizon: hz }))
-  const models = useApi<ModelsStatus>('/api/ml/models')
-  const ev = useApi<{ reports: { scenario_forecast: ScenarioEval | null } }>('/api/ml/evaluation')
+  const fc = useApi<Fc>('/api/forecast' + qs({ location: loc, supply: sup, horizon: hz }), refreshKey)
+  const models = useApi<ModelsStatus>('/api/ml/models', refreshKey)
+  const ev = useApi<{ reports: { scenario_forecast: ScenarioEval | null } }>('/api/ml/evaluation', refreshKey)
 
   return (
     <div>
       <PageHeader
         title="Forecast"
-        subtitle="Expected daily consumption for the selected location and supply type, with generating model, horizon, and interval."
+        subtitle="How much each base is expected to use, and how far to trust that figure."
         meta={
           fc.data ? (
             <>
@@ -69,62 +69,57 @@ export default function Forecast() {
 
       <div className="panel px-3.5 py-2.5 mb-3 flex flex-wrap gap-3 items-center" role="group" aria-label="Forecast filters">
         <div className="flex items-center gap-1.5">
-          <label className="text-mu font-mono text-xs uppercase tracking-wide" htmlFor="fl">Location</label>
+          <label className="text-mu text-sm" htmlFor="fl">Base</label>
           <select id="fl" value={loc} onChange={e => updateFilters(e.target.value, sup, hz)}>
-            <option value="">All locations</option>
+            <option value="">All bases</option>
             {LOCS.map(l => <option key={l}>{l}</option>)}
           </select>
         </div>
         <div className="flex items-center gap-1.5">
-          <label className="text-mu font-mono text-xs uppercase tracking-wide" htmlFor="ft">Supply</label>
+          <label className="text-mu text-sm" htmlFor="ft">Supply</label>
           <select id="ft" value={sup} onChange={e => updateFilters(loc, e.target.value, hz)}>
             <option value="">All supply types</option>
             {SUPS.map(l => <option key={l}>{l}</option>)}
           </select>
         </div>
         <div className="flex items-center gap-1.5 ml-auto">
-          <span className="text-mu font-mono text-xs uppercase tracking-wider mr-1">Horizon</span>
+          <span className="text-mu text-sm mr-1">Horizon</span>
           {([7, 14, 30] as const).map(k => (
-            <Btn key={k} active={hz === k} onClick={() => updateFilters(loc, sup, k)}>{k}-day</Btn>
+            <Btn key={k} active={hz === k} aria-pressed={hz === k} className="max-md:min-h-[44px]" onClick={() => updateFilters(loc, sup, k)}>{k}-day</Btn>
           ))}
         </div>
       </div>
+
+      {scenarioActive && (
+        <div role="note" className="border border-info/50 bg-info/10 text-tx px-3.5 py-2 mb-4 text-sm rounded" data-testid="forecast-baseline-note">
+          This page shows the baseline forecast. The scenario you applied changes the Dashboard, Map and Inventory figures, not this one.
+        </div>
+      )}
 
       <Async state={fc} what="forecast">
         {f => {
           const m = f.methodology
           const ml = f.model.family === 'machine_learning'
+          const horizonTotal = f.forecast.reduce((t, x) => t + x.value, 0)
+          const perDay = horizonTotal / f.forecast.length
+          const change = f.hist_mean_per_day > 0 ? (perDay / f.hist_mean_per_day - 1) * 100 : 0
           return (
             <>
-              <div role="note" data-testid="model-attribution" className={`border p-3 mb-3 text-sm rounded ${ml ? 'border-ok/80 bg-ok/5' : 'border-ln bg-ins'}`}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Tag tone={ml ? 'ok' : ''}>{f.model.label.toUpperCase()}</Tag>
-                  <b className="font-mono text-tx">{f.model.id}</b>
-                  {f.model.series_on_statistical_fallback > 0 && (
-                    <span className="text-wr text-xs font-mono">({f.model.series_on_statistical_fallback} series on statistical fallback)</span>
-                  )}
-                </div>
-                {f.model.fallback_reason && <div className="mt-1.5 text-soft text-sm">Why not the trained model: {f.model.fallback_reason}</div>}
-                <div className="mt-1 text-mu text-xs">Interval ({Math.round(f.model.interval.level * 100)}%): {f.model.interval.source}.</div>
-              </div>
-
-              <KpiGrid>
-                <Kpi label="7-day forecast" value={fx(f.totals.d7)} sub="units" />
-                <Kpi label="14-day forecast" value={fx(f.totals.d14)} sub="units" />
-                <Kpi label="30-day forecast" value={fx(f.totals.d30)} sub="units" />
-                <Kpi label="Hist. mean / day" value={fx(f.hist_mean_per_day)} sub="last 30 d" />
-                <Kpi label="Backtest MAPE" value={f.backtest.mape.toFixed(1) + '%'} sub={`last ${f.backtest.window_days} d · one-step`} />
+              <div className="grid gap-3 mb-4 grid-cols-2 lg:grid-cols-4">
+                <Kpi label={`Expected use, next ${f.horizon} days`} value={fx(horizonTotal)} sub="units" />
+                <Kpi label="Per day" value={fx(perDay)} sub={`${change > 0 ? '+' : ''}${fx(change, 1)}% against the last 30 days (${fx(f.hist_mean_per_day)})`} tone={change >= 10 ? 'wr' : ''} />
+                <Kpi label="Typical error (backtest)" value={f.backtest.mape.toFixed(1) + '%'} sub={`one day ahead, last ${f.backtest.window_days} days`} />
                 <Kpi
                   label="Confidence index"
                   value={`${f.confidence.value}/100`}
-                  sub={<>{f.confidence.label} · {f.horizon}-day<InfoTip text={CONFIDENCE_NOTE} label="About the confidence index" /></>}
+                  sub={<>{f.confidence.label}<InfoTip text={CONFIDENCE_NOTE} label="About the confidence index" /></>}
                   tone={f.confidence.level}
                 />
-              </KpiGrid>
+              </div>
 
-              <Card title={`Actual vs predicted consumption · ${f.location || 'All locations'} · ${f.supply || 'All supply'} · ${f.horizon}-day outlook`} className="mb-3">
+              <Card title={`Daily use at ${f.location || 'all bases'}, ${f.supply || 'all supplies'}`} meta={`${f.horizon}-day outlook`} className="mb-4">
                 <LineChartBox
-                  height={300}
+                  height={340}
                   zoom
                   label={`Actual and forecast daily consumption, ${f.horizon}-day outlook, with ${Math.round(f.model.interval.level * 100)}% interval`}
                   data={[
@@ -143,9 +138,23 @@ export default function Forecast() {
                 </div>
               </Card>
 
-              <ModelRoles m={models.data} sc={ev.data?.reports.scenario_forecast ?? null} />
+              <div role="note" data-testid="model-attribution" className={`border p-3 mb-3 text-sm rounded ${ml ? 'border-ok/80 bg-ok/5' : 'border-ln bg-ins'}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Tag tone={ml ? 'ok' : ''}>{f.model.label.toUpperCase()}</Tag>
+                  <b className="font-mono text-tx">{f.model.id}</b>
+                  {f.model.series_on_statistical_fallback > 0 && (
+                    <span className="text-wr text-xs font-mono">({f.model.series_on_statistical_fallback} series on statistical fallback)</span>
+                  )}
+                </div>
+                {f.model.fallback_reason && <div className="mt-1.5 text-soft text-sm">Why not the trained model: {f.model.fallback_reason}</div>}
+                <div className="mt-1 text-mu text-xs">Interval ({Math.round(f.model.interval.level * 100)}%): {f.model.interval.source}.</div>
+              </div>
 
-              <Card title="Forecast methodology">
+
+              <details className="panel p-4" data-testid="forecast-methodology">
+                <summary className="cursor-pointer text-md font-semibold text-tx">How this forecast is made</summary>
+                <div className="mt-3">
+                  <ModelRoles m={models.data} sc={ev.data?.reports.scenario_forecast ?? null} />
                 <KV
                   rows={[
                     ['Method in use', <span className="font-normal">{m.method}</span>],
@@ -159,7 +168,8 @@ export default function Forecast() {
                     ['Forecast confidence', <span className="font-normal"><span data-testid="confidence-value"><ConfidenceIndex value={f.confidence.value} label={f.confidence.label} level={f.confidence.level} className="font-semibold" /></span> = {m.confidence_formula} <span data-testid="confidence-note">{CONFIDENCE_NOTE}</span></span>],
                   ]}
                 />
-              </Card>
+                </div>
+              </details>
             </>
           )
         }}

@@ -32,7 +32,7 @@ export default function DecisionFlow({ dash, prio, alloc, actions }: { dash: Das
                 <span className="block text-xs text-soft leading-snug mt-0.5">{s.does}</span>
                 <span className="block font-mono text-xs font-medium text-tx mt-1 break-words">{s.live}</span>
               </div>
-              {!last && <span aria-hidden className="hidden lg:flex items-center px-1 text-act/70 font-mono text-sm">→</span>}
+              {!last && <span aria-hidden className="hidden lg:flex items-center px-1 text-act font-mono text-sm">→</span>}
             </li>
           )
         })}

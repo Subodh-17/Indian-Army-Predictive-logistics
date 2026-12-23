@@ -25,7 +25,7 @@ setter = "(v) => { const e = document.getElementById('%s'); const s = Object.get
 with sync_playwright() as p:
     b = p.chromium.launch(); ctx = b.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     login(pg, op, PW)
-    pg.locator('nav').get_by_role('button', name='What-If Simulation', exact=True).click(); pg.wait_for_timeout(900)
+    pg.locator('nav').get_by_role('button', name='Simulation', exact=True).click(); pg.wait_for_timeout(900)
     pg.wait_for_selector('[data-testid=cmp-empty], [data-testid=cmp-a]')
     # two runs with different settings
     pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('text=Critical items', timeout=20000)
@@ -44,7 +44,7 @@ with sync_playwright() as p:
     shown = pg.inner_text('[data-testid=cmp-result]')
     check('Compare', 'every metric label returned by the API is rendered', all(m['label'] in shown for m in api['metrics']))
     pg.reload(); pg.wait_for_selector('[data-testid=user-name]')
-    pg.locator('nav').get_by_role('button', name='What-If Simulation', exact=True).click(); pg.wait_for_selector('[data-testid=cmp-a]', timeout=15000)
+    pg.locator('nav').get_by_role('button', name='Simulation', exact=True).click(); pg.wait_for_selector('[data-testid=cmp-a]', timeout=15000)
     check('Persistence', 'saved runs survive a page reload (stored in the database)', pg.locator('[data-testid=cmp-a] option').count() >= 3)
     b.close()
 for u in http('/api/users'):

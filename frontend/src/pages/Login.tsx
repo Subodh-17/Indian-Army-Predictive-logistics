@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../api'
 import { useAuth } from '../auth'
-import { Btn } from '../components/ui'
+import { Btn, useModal } from '../components/ui'
 
 export default function Login({ onClose, onSuccess }: { onClose?: () => void; onSuccess?: () => void }) {
   const { login, notice } = useAuth()
@@ -10,14 +10,8 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!onClose) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  const box = useRef<HTMLDivElement>(null)
+  useModal(box, () => onClose?.(), onClose !== undefined)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -29,6 +23,7 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
       const a = x instanceof ApiError ? x : null
       setErr(
         a?.code === 'INVALID_CREDENTIALS' ? 'Invalid user name or password.'
+          : a?.code === 'AUTH_BUSY' ? 'The sign-in service is busy. Try again in a few seconds.'
           : a?.code === 'TOO_MANY_ATTEMPTS' ? 'Too many failed attempts. Wait a few minutes before trying again.'
             : a?.code === 'BACKEND_UNREACHABLE' || a?.code === 'NOT_READY' || a?.code === 'DB_UNAVAILABLE' ? a.message : a?.message ?? 'Sign-in failed.',
       )
@@ -102,7 +97,7 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
 
   if (onClose) {
     return (
-      <div role="dialog" aria-modal="true" aria-labelledby="login-title" className="fixed inset-0 z-[3000] bg-black/60 grid place-items-center p-4">
+      <div ref={box} role="dialog" aria-modal="true" aria-labelledby="login-title" className="fixed inset-0 z-[3000] bg-black/60 grid place-items-center p-4">
         {formContent}
       </div>
     )

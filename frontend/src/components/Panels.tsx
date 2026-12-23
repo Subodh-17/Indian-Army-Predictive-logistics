@@ -1,7 +1,7 @@
 import { dd, fx, riskColor } from '../format'
 import { useApp } from '../state'
-import type { Allocation, Container, Insight, Priority, Route, Why } from '../types'
-import { Btn, Card, KV, Kpi, KpiGrid, LevelTag, Note, StatusTag, Table, Tag, Why as WhyBox, act } from './ui'
+import type { Allocation, Container, Insight, Priority, Why } from '../types'
+import { Btn, Card, KV, Kpi, KpiGrid, Note, StatusTag, Table, Tag, Why as WhyBox, act } from './ui'
 
 export function InsightPanel({ i, showCompare = false }: { i: Insight | null; showCompare?: boolean }) {
   const { pick } = useApp()
@@ -11,7 +11,7 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
       <div className="mb-1.5"><Tag>RULE-BASED ENGINE</Tag> <span className="text-xs text-mu">not machine learning · not an LLM</span></div>
       <div className="text-md mb-2">{i.headline}</div>
       <KV rows={[['Location', i.location], ['Supply', i.supply], ['Predicted demand (14 d)', `${fx(i.predicted_demand_14d)} units`], ['Current stock', `${fx(i.stock)} units`],
-        ['Safety stock', `${fx(i.safety_stock)} units`], ['Expected shortage', <span className="text-cr">{i.days_cover.toFixed(1)} days · {dd(i.stockout_date)}</span>],
+        ['Safety stock', `${fx(i.safety_stock)} units`], ['Runs out in', <span className="text-cr">{i.days_cover.toFixed(1)} days · {dd(i.stockout_date)}</span>],
         ['Recommended replenishment', `${fx(i.replenish_qty)} units`], ['Source / Vehicle / Route', i.source ? `${i.source} · ${i.vehicle} · ${i.route}` : '—']]} />
       <WhyBox><b>Reason:</b> {i.reason}</WhyBox>
       {showCompare && <div className="mt-2"><Btn onClick={() => pick('loc', i.location)}>VIEW ROUTE COMPARISON →</Btn></div>}
@@ -22,7 +22,7 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
 export function WhyAtRisk({ why }: { why: Why }) {
   return (
     <div className="mb-3">
-      <div className="mb-2"><b>{why.location}</b> <StatusTag s={why.status} /> <span className="font-mono text-mu text-sm ml-1">weather index {why.weather_index.toFixed(2)} · best route {why.best_route}: {why.best_route_risk_level} ({why.best_route_risk}/100)</span></div>
+      <div className="mb-2"><b>{why.location}</b> <StatusTag s={why.status} /> <span className="font-mono text-mu text-sm ml-1">weather index {why.weather_index.toFixed(2)} · {why.best_route ? `best route ${why.best_route}: ${why.best_route_risk_level} (${why.best_route_risk}/100)` : 'no open route'}</span></div>
       <Table head={['SUPPLY', 'DEMAND Δ', 'STOCK', 'COVER', 'SAFETY', 'LEAD TIME']}>
         {why.items.map(x => (
           <tr key={x.supply}><td>{x.supply}</td><td className={x.demand_change_pct > 0 ? 'text-cr' : 'text-ok'}>{x.demand_change_pct > 0 ? '+' : ''}{x.demand_change_pct.toFixed(0)}%</td>
@@ -127,24 +127,6 @@ export function IotFeed({ containers, notice }: { containers: Container[]; notic
         {!containers.length && <tr><td colSpan={7}>No containers in the feed.</td></tr>}
       </Table>
       <Note>Simulated sensor data only. Container IDs, statuses and timestamps are generated from the allocation plan and the simulation clock.</Note>
-    </Card>
-  )
-}
-
-export function RouteComparison({ data }: { data: { destination: string; routes: Route[]; selected: string | null; reason: string; formula: string } }) {
-  return (
-    <Card title={`ROUTE OPTIMIZATION COMPARISON · FEASIBLE ROUTES TO ${data.destination}`}>
-      <Table head={['ROUTE', 'FROM', 'KM', 'ETA H', 'SPEED', 'VEHICLE CAP.', 'ROAD', 'TERRAIN', 'ELEVATION', 'TERRAIN RISK', 'WEATHER RISK', 'ROUTE RISK', 'COMBINED SCORE', 'DECISION']}>
-        {data.routes.map(r => (
-          <tr key={r.id} className={r.id === data.selected ? 'sel' : ''}>
-            <td>{r.id}</td><td>{r.depot}</td><td>{r.distance_km}</td><td>{r.eta_h.toFixed(1)}</td><td>{r.effective_speed_kmh.toFixed(0)} km/h</td><td>{fx(r.vehicle_capacity)}</td>
-            <td>{r.road_label}</td><td>{r.terrain.type}</td><td>{r.terrain.elevation_label.split(' ')[0]}</td><td>{Math.round(r.terrain.risk * 100)}</td><td>{r.weather_level}</td>
-            <td><LevelTag level={r.risk_level} /></td><td>{r.combined_score?.toFixed(2)}</td>
-            <td>{r.decision === 'NO VEHICLE' || r.decision === 'ROUTE CLOSED' ? <span className="text-cr">{r.decision}</span> : r.decision === 'SELECTED' ? <b className="text-ok">SELECTED</b> : 'Alternative'}</td>
-          </tr>
-        ))}
-      </Table>
-      <div className="mt-2"><WhyBox><b>Why selected:</b> {data.reason} {data.formula}. Only routes whose depot has an available vehicle are feasible; the same rule drives the recommendation engine.</WhyBox></div>
     </Card>
   )
 }

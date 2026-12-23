@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { useApi } from '../api'
 import { useApp } from '../state'
-import { Async, Btn, Card, DataTable, ErrorBox, Grid2, KV, LevelTag, Note, PageHeader, StatusTag, act } from '../components/ui'
+import { Async, Btn, Card, DataTable, ErrorBox, KV, LevelTag, Note, PageHeader, StatusTag, act } from '../components/ui'
 import LogisticsMap from '../components/LogisticsMap'
-import { InsightPanel, RouteComparison, WhyAtRisk } from '../components/Panels'
+import { InsightPanel, WhyAtRisk } from '../components/Panels'
 import RouteSelection, { type Compare } from '../components/RouteSelection'
 import type { MapFocus } from '../components/LogisticsMap'
-import { fx, riskColor } from '../format'
+import { fx, riskColor, statusGlyph } from '../format'
 import type { InvItem, Insight, Loc, Route, Why } from '../types'
 
 interface LocDetail { location: Loc; items: InvItem[]; why_at_risk: Why | null; insight: Insight | null; routes_to: Route[] }
@@ -37,7 +37,7 @@ export default function Gis() {
   if (locs.error && !locs.data) {
     return (
       <div>
-        <PageHeader title="Map" subtitle="Route selection, corridor risk comparison, and forward base status." />
+        <PageHeader title="Map" subtitle="Which route reaches each base, how risky it is, and what the alternatives cost." />
         <ErrorBox error={locs.error} onRetry={() => { locs.reload(); routes.reload() }} />
       </div>
     )
@@ -47,25 +47,24 @@ export default function Gis() {
     <div>
       <PageHeader
         title="Map"
-        subtitle="Fictional corridor coordinates, weather/terrain exposure, and route feasibility comparison."
+        subtitle="Which route reaches each base, how risky it is, and what the alternatives cost."
         action={sel.kind === 'rt' ? <Btn onClick={() => pick('loc', activeRoute?.destination ?? 'Base_04')}>Back to destination</Btn> : undefined}
       />
 
-      <Grid2>
-        <Card title="Scenario network map · routes and locations">
+      <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Destination base" data-testid="destination-picker">
+        {(locs.data ?? []).filter(l => l.kind === 'FORWARD').map(l => (
+          <Btn key={l.id} active={dest === l.id} aria-pressed={dest === l.id} onClick={() => pick('loc', l.id)} className="max-md:min-h-[44px]" title={l.status ?? undefined}>
+            <span aria-hidden className={`w-2 h-2 rounded-full ${l.status === 'CRITICAL' ? 'bg-cr' : l.status === 'WARNING' ? 'bg-wrf' : 'bg-ok'}`} />
+            {l.id} <span className="text-xs">{statusGlyph(l.status)}</span><span className="sr-only">{l.status?.toLowerCase()}</span>
+          </Btn>
+        ))}
+      </div>
+
+      <div className="grid gap-4 mb-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start">
+        <Card title="Network map" meta="All places, roads and terrain are fictional">
           {selRoute && cmp.data && (
-            <div data-testid="route-banner" className="mb-2.5 border border-ac/70 bg-ins px-3.5 py-2 text-sm rounded flex flex-wrap items-center gap-2">
-              <span className="text-act font-mono font-semibold tracking-wide">SELECTED {selRoute.id}</span>
-              <span className="font-mono text-tx">{selRoute.depot} <span className="text-act">→</span> {selRoute.destination}</span>
-              <span className="text-mu">·</span>
-              <span className="tabular-nums">{fx(selRoute.distance_km)} km</span>
-              <span className="text-mu">·</span>
-              <span className="tabular-nums">ETA {selRoute.eta_h.toFixed(1)} h</span>
-              <span className="text-mu">·</span>
-              <span>risk <b className="text-tx">{selRoute.risk_level}</b> ({Math.round(selRoute.risk * 100)})</span>
-              <span className="text-soft text-xs">
-                {focus && focus.alternatives.length > 0 ? <>· alternatives (dashed): {focus.alternatives.join(', ')}</> : <>· single corridor</>}
-              </span>
+            <div data-testid="route-banner" className="mb-2.5 text-sm text-soft tabular-nums">
+              <b className="text-tx">{selRoute.id}</b> {selRoute.depot} to {selRoute.destination}: {fx(selRoute.distance_km)} km, {selRoute.eta_h.toFixed(1)} h, {selRoute.risk_level.toLowerCase()} risk{focus && focus.alternatives.length > 0 ? ` · dashed: ${focus.alternatives.join(', ')}` : ' · only corridor'}
             </div>
           )}
           <Async state={locs} what="locations">
@@ -75,7 +74,7 @@ export default function Gis() {
                   <LogisticsMap
                     locs={l}
                     routes={r}
-                    height={500}
+                    height={window.innerWidth < 768 ? 340 : 500}
                     focus={focus}
                     selectedLocId={dest}
                     onSelectLoc={id => pick('loc', id)}
@@ -85,79 +84,80 @@ export default function Gis() {
               </Async>
             )}
           </Async>
-          <Note>All depots, forward locations, coordinates, roads and terrain are fictional and simulated for this scenario.</Note>
         </Card>
 
-        <div className="grid gap-3 content-start min-w-0">
-          {sel.kind === 'loc' && (
-            <Async state={detail} what="location detail">
-              {d => {
-                const l = d.location
-                return (
-                  <>
-                    <Card
-                      title={`${l.id} · Location status`}
-                      action={<Btn onClick={() => go('fc', { loc: l.id })}>Forecast →</Btn>}
-                    >
-                      <div className="mb-2"><StatusTag s={l.status} /></div>
-                      <KV
-                        rows={[
-                          ['Inventory status', `${l.n_critical} critical · ${l.n_warning} warning · ${l.n_normal} normal`],
-                          ['Days remaining (min)', `${l.min_days?.toFixed(1)} d (${l.min_supply})`],
-                          ['Predicted shortage', `${fx(l.short_units)} units / 14 d`],
-                          ['Demand', `${fx(l.demand_per_day)} units / day`],
-                          ['Risk level', l.status ?? '—'],
-                        ]}
-                      />
-                      <DataTable compact label="Location supply status" head={['Supply', 'Days left', 'Status']}>
-                        {d.items.slice(0, 5).map(i => (
-                          <tr key={i.supply} className="row" {...act(() => go('fc', { loc: l.id, sup: i.supply }))}>
-                            <td>{i.supply}</td>
-                            <td className="font-mono tabular-nums">{i.days_left.toFixed(1)}</td>
-                            <td><StatusTag s={i.status} /></td>
-                          </tr>
-                        ))}
-                      </DataTable>
-                    </Card>
-                    {d.why_at_risk && <Card title="Why at risk"><WhyAtRisk why={d.why_at_risk} /></Card>}
-                    <Card title="Location assessment (rule-based)" accent><InsightPanel i={d.insight} /></Card>
-                  </>
-                )
-              }}
-            </Async>
-          )}
-
-          {sel.kind === 'rt' && activeRoute && (
-            <Card title={`${activeRoute.id} · Route risk`}>
-              <div className="mb-2"><LevelTag level={activeRoute.risk_level} /></div>
-              <KV
-                rows={[
-                  ['Corridor', `${activeRoute.depot} → ${activeRoute.destination}`],
-                  ['Distance', `${fx(activeRoute.distance_km)} km`],
-                  ['Est. travel time', `${activeRoute.eta_h.toFixed(1)} h (+${activeRoute.delay_h.toFixed(1)} h delay)`],
-                  ['Terrain type', activeRoute.terrain.type],
-                  ['Terrain difficulty', `${Math.round(activeRoute.terrain.difficulty * 100)} / 100`],
-                  ['Elevation category', activeRoute.terrain.elevation_label],
-                  ['Terrain risk score', `${Math.round(activeRoute.terrain.risk * 100)} / 100`],
-                  ['Effective speed', `${activeRoute.effective_speed_kmh.toFixed(0)} km/h (nominal ${activeRoute.nominal_speed_kmh})`],
-                  ['Road condition', activeRoute.road_label],
-                  ['Weather risk', activeRoute.weather_level],
-                  ['Vehicle capacity', `${fx(activeRoute.vehicle_capacity)} units at ${activeRoute.depot}`],
-                  ['Route risk', <span style={{ color: riskColor(activeRoute.risk) }}>{Math.round(activeRoute.risk * 100)} / 100</span>],
-                  ['PostGIS polyline length', activeRoute.geo_length_km ? `${activeRoute.geo_length_km} km (straight-line, on the spheroid)` : '—'],
-                ]}
-              />
-              <Note>Route risk = 0.25 × road + 0.25 × weather + 0.30 × terrain + 0.20 × distance factor. Terrain also lowers speed, raising ETA.</Note>
-            </Card>
-          )}
-          {sel.kind === 'rt' && !activeRoute && <Async state={routes}>{() => <Card>Unknown route.</Card>}</Async>}
+        <div className="grid gap-4 content-start min-w-0">
+          <Async state={cmp} what="route selection">{c => <RouteSelection data={c} onPick={r => pick('rt', r.id, r.destination)} />}</Async>
         </div>
-      </Grid2>
+      </div>
 
-      <Async state={cmp} what="route selection">{c => <RouteSelection data={c} />}</Async>
-      <div className="mb-3"><Async state={cmp} what="route comparison">{c => <RouteComparison data={c} />}</Async></div>
+        <div className="grid gap-4 mb-4 lg:grid-cols-2 items-start min-w-0">
+        {sel.kind === 'loc' && (
+          <Async state={detail} what="location detail">
+            {d => {
+              const l = d.location
+              return (
+                <>
+                  <Card
+                    title={`${l.id} status`}
+                    action={<Btn onClick={() => go('fc', { loc: l.id })}>Open forecast</Btn>}
+                  >
+                    <div className="mb-2"><StatusTag s={l.status} /></div>
+                    <KV
+                      rows={[
+                        ['Positions', `${l.n_critical} critical · ${l.n_warning} warning · ${l.n_normal} normal`],
+                        ['Runs out first', `${l.min_supply}, in ${l.min_days?.toFixed(1)} days`],
+                        ['Short in 14 days', `${fx(l.short_units)} units`],
+                        ['Use per day', `${fx(l.demand_per_day)} units`],
+                      ]}
+                    />
+                    <DataTable compact label="Location supply status" head={['Supply', 'Days left', 'Status']}>
+                      {d.items.slice(0, 5).map(i => (
+                        <tr key={i.supply} className="row" {...act(() => go('fc', { loc: l.id, sup: i.supply }))}>
+                          <td>{i.supply}</td>
+                          <td className="font-mono tabular-nums">{i.days_left.toFixed(1)}</td>
+                          <td><StatusTag s={i.status} /></td>
+                        </tr>
+                      ))}
+                    </DataTable>
+                  </Card>
+                  <div className="grid gap-4 min-w-0">
+{d.why_at_risk && <Card title="Why it is at risk"><WhyAtRisk why={d.why_at_risk} /></Card>}
+                  <Card title="Suggested resupply (rule-based)" accent><InsightPanel i={d.insight} /></Card>
+</div>
+                </>
+              )
+            }}
+          </Async>
+        )}
 
-      <Card title="All corridors · Transport">
+        {sel.kind === 'rt' && activeRoute && (
+          <Card title={`${activeRoute.id} in detail`}>
+            <div className="mb-2"><LevelTag level={activeRoute.risk_level} /></div>
+            <KV
+              rows={[
+                ['Corridor', `${activeRoute.depot} → ${activeRoute.destination}`],
+                ['Distance', `${fx(activeRoute.distance_km)} km`],
+                ['Est. travel time', `${activeRoute.eta_h.toFixed(1)} h (+${activeRoute.delay_h.toFixed(1)} h delay)`],
+                ['Terrain type', activeRoute.terrain.type],
+                ['Terrain difficulty', `${Math.round(activeRoute.terrain.difficulty * 100)} / 100`],
+                ['Elevation category', activeRoute.terrain.elevation_label],
+                ['Terrain risk score', `${Math.round(activeRoute.terrain.risk * 100)} / 100`],
+                ['Effective speed', `${activeRoute.effective_speed_kmh.toFixed(0)} km/h (nominal ${activeRoute.nominal_speed_kmh})`],
+                ['Road condition', activeRoute.road_label],
+                ['Weather risk', activeRoute.weather_level],
+                ['Vehicle capacity', `${fx(activeRoute.vehicle_capacity)} units at ${activeRoute.depot}`],
+                ['Route risk', <span style={{ color: riskColor(activeRoute.risk) }}>{Math.round(activeRoute.risk * 100)} / 100</span>],
+                ['PostGIS polyline length', activeRoute.geo_length_km ? `${activeRoute.geo_length_km} km (straight-line, on the spheroid)` : '—'],
+              ]}
+            />
+            <Note>Route risk = 0.25 × road + 0.25 × weather + 0.30 × terrain + 0.20 × distance factor. Terrain also lowers speed, raising ETA.</Note>
+          </Card>
+        )}
+        {sel.kind === 'rt' && !activeRoute && <Async state={routes}>{() => <Card>Unknown route.</Card>}</Async>}
+      </div>
+
+      <Card title="All corridors">
         <Async state={routes} what="routes">
           {rs => (
             <DataTable stickyFirstCol label="Corridor routes" head={['ID', 'From', 'To', 'km', 'ETA (h)', 'Road', 'Terrain · Risk', 'Weather', 'Capacity', 'Risk']}>

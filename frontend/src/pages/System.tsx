@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError, post, useApi } from '../api'
 import { useAuth } from '../auth'
+import { useApp } from '../state'
 import { describeBuild } from '../apiBase'
 import { utcStamp } from '../format'
 import { Async, Btn, Card, ErrorBox, GridHalf, KV, Note, PageHeader, Tag, useToast } from '../components/ui'
@@ -71,7 +72,8 @@ function ChangePassword() {
 
 export default function System() {
   const { user } = useAuth()
-  const d = useApi<Detail>('/api/health/detail')
+  const { refreshKey } = useApp()
+  const d = useApi<Detail>('/api/health/detail', refreshKey)
   return (
     <div>
       <PageHeader title="System" subtitle="Operational state of the service, forecasting models, and stored data coverage (all timestamps UTC)." />
