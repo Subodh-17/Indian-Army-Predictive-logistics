@@ -301,9 +301,14 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
             if has_internal:
                 conn.execute(psycopg.sql.SQL("GRANT USAGE ON SCHEMA app_internal TO {}").format(ident))
                 conn.execute(psycopg.sql.SQL("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app_internal TO {}").format(ident))
-            for t in _ALL_APP_TABLES:
-                if _table_exists(conn, t):
-                    conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {} FROM {}").format(psycopg.sql.Identifier(t), ident))
+            # Acquire AccessExclusiveLock in deterministic order BEFORE any REVOKE/GRANT updates
+            # pg_class.relacl to prevent AB-BA deadlocks with autovacuum (DROP POLICY IF EXISTS does
+            # not acquire AccessExclusiveLock when a policy is absent) and concurrent grant runs.
+            existing_app_tables = [t for t in sorted(_ALL_APP_TABLES) if _table_exists(conn, t)]
+            for t in existing_app_tables:
+                conn.execute(psycopg.sql.SQL("LOCK TABLE public.{} IN ACCESS EXCLUSIVE MODE").format(psycopg.sql.Identifier(t)))
+            for t in existing_app_tables:
+                conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {} FROM {}").format(psycopg.sql.Identifier(t), ident))
             if _table_exists(conn, "v_consumption_enriched"):
                 conn.execute(psycopg.sql.SQL("REVOKE ALL PRIVILEGES ON TABLE v_consumption_enriched FROM {}").format(ident))
                 conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE v_consumption_enriched TO {}").format(ident))

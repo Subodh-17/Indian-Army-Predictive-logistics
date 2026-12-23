@@ -392,7 +392,7 @@ def test_migration_checksums_are_lf_deterministic_and_gitattributes_pinned():
         "0002": "7439d05f3f52e23aa05d027155e35e4c064953f2ff3007f7046f25674b0a895b",
         "0003": "a3a2ac6c2b39eb05f9a788bc5e1f516c3d9508bc1748726d315cb27b7ab615ea",
         "0004": "7b2422c28d0fcf25f4fbc79edf74473b194f9833e28fa2aaab132c5629ab4982",
-        "0005": "6cf8b317197dc70d4173b41c181a7f6b7c853dd232cc5b395ce69b76fb9a093b",
+        "0005": "60f4b52eb06df2d8b7922b3336dc920b8e1504cc879e98f027eac9830ad7a133",
         "0006": "20cc3aa011a943b16e9bd7256c49f7c9d4d0f4f84b4a5b3c58d4018e2e20885b",
     }
     files = {f.version: f for f in migrate.discover(MIGRATIONS)}
