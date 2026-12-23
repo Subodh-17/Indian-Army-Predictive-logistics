@@ -35,6 +35,13 @@ def _admin_dsn() -> str:
     return re.sub(r"/[^/?]+(\?.*)?$", "/postgres", u)
 
 
+@migrate._retry_deadlock
+def _apply_0006(url: str) -> None:
+    """Run 0006 again with the migration runner's retry: autovacuum can deadlock with its DDL on the freshly loaded tables."""
+    with psycopg.connect(migrate.dsn_of(url), autocommit=True) as c:
+        c.execute((MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8"))
+
+
 @contextmanager
 def _role_snapshot():
     """Save and restore cluster-global plsd_app / plsd_worker state around scratch tests."""
@@ -85,8 +92,8 @@ def test_migration_0005_and_0006_enable_rls_and_ban_always_true_policies(hardene
         for rname in ("plsd_app", "plsd_worker"):
             if not ac.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (rname,)).fetchone():
                 ac.execute(f"CREATE ROLE {rname} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+    _apply_0006(hardened_scratch)
     with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
-        c.execute((MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8"))
         rows = c.execute(
             "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
             "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
@@ -236,9 +243,8 @@ def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
                 c.execute(f"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {rname}")
                 c.execute(f"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {rname}")
 
-        sql_0006 = (MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8")
+        _apply_0006(hardened_scratch)
         with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=False) as c:
-            c.execute(sql_0006)
             ver_num = int(c.execute("SHOW server_version_num").fetchone()[0])
             priv_list = "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER" + (",MAINTAIN" if ver_num >= 170000 else "")
             for rname in ("anon", "authenticated"):
@@ -318,8 +324,8 @@ def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(harden
                 c.execute(f"ALTER ROLE {r} LOGIN PASSWORD '{pw}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
 
     # Apply 0006 again in case plsd_app/plsd_worker were just created now
+    _apply_0006(hardened_scratch)
     with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as c:
-        c.execute((MIGRATIONS / "0006_supabase_rls_and_role_hardening.sql").read_text(encoding="utf-8"))
         v_id = c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('alice_v', 'scrypt$x', 'viewer') RETURNING id").fetchone()[0]
         o_id = c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('bob_o', 'scrypt$y', 'operator') RETURNING id").fetchone()[0]
         a_id = c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('carl_a', 'scrypt$z', 'admin') RETURNING id").fetchone()[0]
@@ -748,26 +754,29 @@ def test_upgrade_from_0005_and_documented_rollback_in_scratch_db(db_available, t
             assert migrate.current_version(url) == "0006"
 
             # Documented recovery/rollback back to 0005 baseline state
-            with psycopg.connect(migrate.dsn_of(url), autocommit=False) as c:
-                for pol, tbl in c.execute(
-                    "SELECT policyname, tablename FROM pg_catalog.pg_policies "
-                    "WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'"
-                ).fetchall():
-                    c.execute(f'DROP POLICY IF EXISTS "{pol}" ON public."{tbl}"')
-                if c.execute("SELECT to_regclass('public.spatial_ref_sys') IS NOT NULL").fetchone()[0]:
-                    c.execute("ALTER TABLE public.spatial_ref_sys DISABLE ROW LEVEL SECURITY")
-                c.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
-                if c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'plsd_worker'").fetchone():
-                    c.execute("REVOKE ALL ON SCHEMA public FROM plsd_worker")
-                    for tbl in ALL_APP_TABLES + ("v_consumption_enriched", "spatial_ref_sys"):
-                        c.execute(f'REVOKE ALL ON TABLE public."{tbl}" FROM plsd_worker')
-                    for s in ALL_SEQUENCES:
-                        c.execute(f'REVOKE ALL ON SEQUENCE public."{s}" FROM plsd_worker')
-                    c.execute("DROP ROLE plsd_worker")
-                c.execute((MIGRATIONS / "0005_production_least_privilege.sql").read_text(encoding="utf-8"))
-                c.execute("DELETE FROM public.schema_migrations WHERE version = '0006'")
-                c.commit()
+            @migrate._retry_deadlock
+            def downgrade():
+                with psycopg.connect(migrate.dsn_of(url), autocommit=False) as c:
+                    for pol, tbl in c.execute(
+                        "SELECT policyname, tablename FROM pg_catalog.pg_policies "
+                        "WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'"
+                    ).fetchall():
+                        c.execute(f'DROP POLICY IF EXISTS "{pol}" ON public."{tbl}"')
+                    if c.execute("SELECT to_regclass('public.spatial_ref_sys') IS NOT NULL").fetchone()[0]:
+                        c.execute("ALTER TABLE public.spatial_ref_sys DISABLE ROW LEVEL SECURITY")
+                    c.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
+                    if c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'plsd_worker'").fetchone():
+                        c.execute("REVOKE ALL ON SCHEMA public FROM plsd_worker")
+                        for tbl in ALL_APP_TABLES + ("v_consumption_enriched", "spatial_ref_sys"):
+                            c.execute(f'REVOKE ALL ON TABLE public."{tbl}" FROM plsd_worker')
+                        for s in ALL_SEQUENCES:
+                            c.execute(f'REVOKE ALL ON SEQUENCE public."{s}" FROM plsd_worker')
+                        c.execute("DROP ROLE plsd_worker")
+                    c.execute((MIGRATIONS / "0005_production_least_privilege.sql").read_text(encoding="utf-8"))
+                    c.execute("DELETE FROM public.schema_migrations WHERE version = '0006'")
+                    c.commit()
 
+            downgrade()
             assert migrate.current_version(url) == "0005"
             # Cleanly re-applies 0006 after rollback
             assert migrate.migrate(url, MIGRATIONS) == ["0006"]
