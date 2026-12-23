@@ -2,7 +2,7 @@
 
 **Status:** proposed, 2026-12-09.
 
-**Baseline:** `origin/main` @ `03d652a`, described in [`PROJECT_CONTEXT.md`](../../PROJECT_CONTEXT.md).
+**Baseline:** `origin/main` @ `03d652a`, described in [`PROJECT_CONTEXT.md`](../audits/PROJECT_CONTEXT.md).
 
 **Constraint:** evolve the system in place. No module is rewritten unless a finding in [`MASTER_ENGINEERING_AUDIT.md`](../audits/MASTER_ENGINEERING_AUDIT.md) justifies it. Existing `/api/*` contracts stay valid; new endpoints are additive.
 

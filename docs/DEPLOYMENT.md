@@ -1,5 +1,7 @@
 # Deployment
 
+**The live site uses Vercel + Render + Supabase: see [section 8](#8-hosted-release-vercel-render-supabase).** Sections 1 to 7 describe the self-hosted stack and were written for V7.1.
+
 ## Status at a glance (V7.1)
 | Path | Status | Evidence / blocker |
 |---|---|---|
@@ -8,7 +10,7 @@
 | `docker-compose.yml` against the compose-spec JSON schema | **executed (static)** | `check-jsonschema --builtin-schema vendor.compose-spec` -> ok |
 | Dockerfiles linted | **executed (static)** | hadolint 2.12.0: frontend clean; backend one warning DL3008 (unpinned `libgomp1`), accepted |
 | nginx template syntax | **executed (static)** | `nginx -t` in `test_deployment_config.py` |
-| Render blueprint | **audited statically, not deployed** | `render.yaml` parsed and checked by tests; no Render account/network |
+| Render blueprint (`render.yaml`; not what the live site uses) | **audited statically, not deployed** | `render.yaml` parsed and checked by tests; no Render account/network |
 
 ## 1. Docker Compose (run these on a machine with Docker; none of this has been executed here)
 ```bash
@@ -77,4 +79,49 @@ Deployment checklist for a person with a Render account: create the Blueprint; s
 `/api/health/live` (process), `/api/health/ready` (database + start-up complete; use for probes), `/api/health` (components), `/api/health/detail` (models, data coverage, counters; host name for administrators only). Executed in V7.1 (local stack, API as the data-only role): clean restart keeps users, data and saved scenario runs; with PostgreSQL stopped `ready` returns 503 and data endpoints a generic 503, and everything recovers when PostgreSQL returns, without restarting the API.
 
 ## 7. Not covered
-Backups and restore drills, TLS termination, log shipping, horizontal scaling (limits and lock-outs are per process), zero-downtime migrations, hosted-platform behaviour.
+Backups and restore drills, TLS termination, log shipping, horizontal scaling (limits and lock-outs are per process), zero-downtime migrations.
+
+## 8. Hosted release (Vercel, Render, Supabase)
+
+| Part | Runs | Released by |
+|---|---|---|
+| Web client | Vercel, `vercel.json` (also forwards `/api/*` to Render, so the browser sees one origin) | automatically, on every merge to `main` |
+| API | Render web service, `backend/Dockerfile`, context `.` | by hand; auto-deploy is off |
+| Database | Supabase PostgreSQL 17 + PostGIS | by hand, with `python -m app.cli migrate` |
+
+The API can lag behind the web client. The System page and the page footer show both commits (`web` and `api`).
+
+### 8.1 Release the API without touching the database
+Use this while the database is at schema `0004`. Migrations `0005` and `0006` only change roles, grants and row-level security; the API runs without them.
+
+1. In Render, set `DEFER_HARDENING_MIGRATIONS=1`. **Do this before the deploy.** Without it the API either applies `0005` and `0006` by itself at start-up (`AUTO_MIGRATE` is on by default) or never becomes ready (`AUTO_MIGRATE=0`).
+2. Check that these are set: `APP_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS` (the exact web origin), `TRUSTED_PROXY_HOPS=2`. A missing or weak one stops the process with a message that lists every problem. `DATABASE_URL` needs `sslmode=verify-full&sslrootcert=/etc/secrets/<file>`, with the Supabase CA certificate added as a Render secret file.
+3. Set the health check path to `/api/health/live`. Never use `/api/health/ready`: after a refused database login the API waits 180 s, longer than Render's restart limit.
+4. Point the service at `main` and deploy the commit you want.
+5. Verify (section 8.3).
+
+### 8.2 Apply the database hardening later
+Do this only with a restorable backup and a maintenance window.
+
+1. Suspend the Render service.
+2. As the owner: `MIGRATION_DATABASE_URL=<owner URL> python -m app.cli migrate`. This applies `0005` and `0006`.
+3. Create the login role `plsd_app` with a random password (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`), then run `python -m app.cli grant-app-role plsd_app`.
+4. In Render, change `DATABASE_URL` to `plsd_app`, set `AUTO_MIGRATE=0`, and remove `DEFER_HARDENING_MIGRATIONS`. Resume the service.
+5. Verify (section 8.3), then sign in and save one simulation.
+
+### 8.3 Verify
+```bash
+python scripts/smoke_test.py --url https://predictive-logistics-sih-26251.vercel.app --timeout 90
+```
+`HTTP 429` from a script means that the host's bot protection answered, not the application: open the site in a browser. The System page must show the same commit for `web` and `api`, and the dashboard must not show the "Compatibility mode" notice.
+
+### 8.4 Roll back
+* **API:** in Render, use "Rollback" on the previous deploy. The schema does not change in 8.1, so nothing else is needed.
+* **Web client:** in Vercel, promote the previous deployment. Follow the release order in section 4: API first, then the web client.
+* **Database hardening:** `db/rollback/rollback_0005_0006_safe.sql`; read its header first. It is tested in CI (`backend/tests/test_rollback_artifact.py`) and has never been run on the live database.
+
+### 8.5 Monitoring and what to expect
+* `.github/workflows/uptime.yml` checks the site, the API and the database every six hours; GitHub e-mails a failed run.
+* `/api/health` reports the database, start-up and both models. Signed-in users see error counters and the schema version on the System page. Render keeps the structured request log.
+* If the database is briefly unreachable, the API answers 503 and recovers by itself. The web client says what is unavailable and offers a retry.
+* Render's free plan stops the API after about 15 minutes without traffic. The next visitor waits up to a minute. There is one instance and no failover, so expect short outages at each deploy.
