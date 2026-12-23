@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 import { sameScenario } from '../router'
 import { BASELINE, type Scenario, type SimResult } from '../types'
 import { Btn, Card, DataTable, ErrorBox, Grid2, Loading, Note, PageHeader, StatusTag, useToast } from '../components/ui'
-import { fx, roadLabel, weatherLabel } from '../format'
+import { formatCover, fx, roadLabel, weatherLabel } from '../format'
 import { VEHICLE_SLIDER, sliderToVehicles, vehiclesToSlider } from '../simulationControls'
 import RecommendedResponse from '../components/RecommendedResponse'
 
@@ -197,7 +197,7 @@ export default function Simulation() {
               {row('Mean route risk (0–100)', 'mean_route_risk', x => fx(x, 0))}{row('Mean ETA delay (h)', 'mean_eta_delay_h', x => fx(x, 1))}
               {row('Overall risk index', 'overall_risk_index')}{row('Allocated units', 'allocated_units', undefined, -1)}{row('Unmet after allocation (units)', 'unmet_after_allocation')}
             </DataTable>
-            <Note>{res.locations.map(l => <span key={l.id}>{l.id}: <StatusTag s={l.before} /> → <StatusTag s={l.after} /> ({l.days_before === null ? '∞' : l.days_before.toFixed(1)} → {l.days_after === null ? '∞' : l.days_after.toFixed(1)} d)</span>)}</Note>
+            <Note>{res.locations.map(l => <span key={l.id}>{l.id}: <StatusTag s={l.before} /> → <StatusTag s={l.after} /> ({formatCover(l.days_before)} → {formatCover(l.days_after)} d)</span>)}</Note>
           </Card>
         )}
       </Grid2>

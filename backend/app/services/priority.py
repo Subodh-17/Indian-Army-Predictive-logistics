@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from .domain import clamp, js_round
 from . import routing as rt
+from .inventory import by_cover
 
 WEIGHTS = {"urgency": 0.30, "shortage": 0.15, "deficit": 0.15, "criticality": 0.15,
            "lead_time": 0.10, "route": 0.10, "capacity": 0.05}
@@ -55,5 +56,5 @@ def prioritise(result) -> list:
         comp, best, ok = components(i, result)
         score = js_round(100 * sum(WEIGHTS[k] * comp[k] for k in WEIGHTS))
         out.append(Prioritised(i, score, comp, best, ok))
-    out.sort(key=lambda p: (-p.score, p.item.days if p.item.days is not None else float("inf")))
+    out.sort(key=lambda p: (-p.score, by_cover(p.item)))
     return out

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import routing as rt
 from . import terrain as T
+from .inventory import MAX_COVER_DAYS, by_cover
 from .recommendation import fx
 
 
@@ -29,20 +30,20 @@ def why_at_risk(result, loc_id) -> dict | None:
     loc = next(l for l in result.locs if l.id == loc_id)
     items = sorted(
         [i for i in result.items if i.location_id == loc_id and i.status != "NORMAL"],
-        key=lambda i: i.days if i.days is not None else float("inf"),
+        key=by_cover,
     )[:3]
     if not items:
         return None
     br = best_route(result, loc_id)
     t = items[0]
     ch = demand_change_pct(t)
-    cover_txt = "no forecast demand (unbounded cover)" if t.days is None else f"{t.days:.1f} days of cover"
+    cover_txt = f"more than {MAX_COVER_DAYS} days of cover" if t.days is None else f"{t.days:.1f} days of cover"
     lead_txt = (
         f"a {t.lead:.1f} day replenishment lead time"
         if t.route_feasible and br is not None
         else f"no achievable replenishment lead time (fastest closed or unserved corridor: {t.lead:.1f} d)"
     )
-    route_txt = f"route risk {T.risk_level(br.risk)}" if br else "no open route"
+    route_txt = f"route risk {T.risk_level(br.risk)}" if br else "no usable route"
     return {
         "location": loc_id, "status": loc.status, "weather_index": round(result.weather, 2),
         "best_route": br.id if br else None, "best_route_risk_level": T.risk_level(br.risk) if br else None,

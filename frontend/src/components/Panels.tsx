@@ -1,4 +1,4 @@
-import { dd, fx, riskColor } from '../format'
+import { formatCover, fx, NO_STOCKOUT, riskColor, utcDate } from '../format'
 import { useApp } from '../state'
 import type { Allocation, Container, Insight, Priority, Why } from '../types'
 import { Btn, Card, KV, Kpi, KpiGrid, Note, StatusTag, Table, Tag, Why as WhyBox, act } from './ui'
@@ -11,7 +11,7 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
       <div className="mb-1.5"><Tag>RULE-BASED ENGINE</Tag> <span className="text-xs text-mu">not machine learning · not an LLM</span></div>
       <div className="text-md mb-2">{i.headline}</div>
       <KV rows={[['Location', i.location], ['Supply', i.supply], ['Predicted demand (14 d)', `${fx(i.predicted_demand_14d)} units`], ['Current stock', `${fx(i.stock)} units`],
-        ['Safety stock', `${fx(i.safety_stock)} units`], ['Runs out in', i.days_cover === null ? <span className="text-mu">No forecast demand</span> : <span className="text-cr">{i.days_cover.toFixed(1)} days · {dd(i.stockout_date)}</span>],
+        ['Safety stock', `${fx(i.safety_stock)} units`], ['Runs out in', i.days_cover === null ? <span className="text-mu">{NO_STOCKOUT}</span> : <span className="text-cr">{i.days_cover.toFixed(1)} days · {utcDate(i.stockout_date)}</span>],
         ['Recommended replenishment', `${fx(i.replenish_qty)} units`], ['Source / Vehicle / Route', i.source ? `${i.source} · ${i.vehicle} · ${i.route}` : '—']]} />
       <WhyBox><b>Reason:</b> {i.reason}</WhyBox>
       {showCompare && <div className="mt-2"><Btn onClick={() => pick('loc', i.location)}>VIEW ROUTE COMPARISON →</Btn></div>}
@@ -22,11 +22,11 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
 export function WhyAtRisk({ why }: { why: Why }) {
   return (
     <div className="mb-3">
-      <div className="mb-2"><b>{why.location}</b> <StatusTag s={why.status} /> <span className="font-mono text-mu text-sm ml-1">weather index {why.weather_index.toFixed(2)} · {why.best_route ? `best route ${why.best_route}: ${why.best_route_risk_level} (${why.best_route_risk}/100)` : 'no open route'}</span></div>
+      <div className="mb-2"><b>{why.location}</b> <StatusTag s={why.status} /> <span className="font-mono text-mu text-sm ml-1">weather index {why.weather_index.toFixed(2)} · {why.best_route ? `best route ${why.best_route}: ${why.best_route_risk_level} (${why.best_route_risk}/100)` : 'no usable route'}</span></div>
       <Table head={['SUPPLY', 'DEMAND Δ', 'STOCK', 'COVER', 'SAFETY', 'LEAD TIME']}>
         {why.items.map(x => (
           <tr key={x.supply}><td>{x.supply}</td><td className={x.demand_change_pct > 0 ? 'text-cr' : 'text-ok'}>{x.demand_change_pct > 0 ? '+' : ''}{x.demand_change_pct.toFixed(0)}%</td>
-            <td>{fx(x.stock)}</td><td>{x.days_cover === null ? 'No demand' : `${x.days_cover.toFixed(1)} d`}</td><td>{fx(x.safety)}{x.below_safety ? ' ▼' : ''}</td><td>{x.route_feasible !== false && x.lead_days !== null ? `${x.lead_days.toFixed(1)} d` : <span className="text-cr text-xs">No open route{x.theoretical_lead_days != null ? ` (${x.theoretical_lead_days.toFixed(1)} d closed)` : ''}</span>}</td></tr>
+            <td>{fx(x.stock)}</td><td>{formatCover(x.days_cover)} d</td><td>{fx(x.safety)}{x.below_safety ? ' ▼' : ''}</td><td>{x.route_feasible !== false && x.lead_days !== null ? `${x.lead_days.toFixed(1)} d` : <span className="text-cr text-xs">No usable route{x.theoretical_lead_days != null ? ` (${x.theoretical_lead_days.toFixed(1)} d in theory)` : ''}</span>}</td></tr>
         ))}
       </Table>
       <WhyBox>{why.summary}</WhyBox>
@@ -53,8 +53,8 @@ export function PriorityQueue({ rows }: { rows: Priority[] }) {
                 </div>
               </div>
             </td>
-            <td>{p.days_cover === null ? 'No demand' : `${p.days_cover.toFixed(1)} d · ${dd(p.stockout_date)}`}</td>
-            <td>{p.route_feasible && p.best_route ? <span className="font-mono text-act">{p.best_route}</span> : <span className="text-cr font-mono text-xs">NO OPEN ROUTE</span>}</td>
+            <td>{p.days_cover === null ? '>365 d' : `${p.days_cover.toFixed(1)} d · ${utcDate(p.stockout_date)}`}</td>
+            <td>{p.route_feasible && p.best_route ? <span className="font-mono text-act">{p.best_route}</span> : <span className="text-cr font-mono text-xs">NO USABLE ROUTE</span>}</td>
             <td className="tabular-nums font-semibold">{fx(p.replenish_qty)}</td>
           </tr>
         ))}
@@ -87,7 +87,7 @@ export function AllocationPanel({ a }: { a: Allocation }) {
             <td className="font-medium text-tx">{o.supply}</td>
             <td className="font-mono">{o.score}</td>
             <td className="tabular-nums">{fx(o.safety_deficit)}</td>
-            <td className="tabular-nums">{o.route_feasible !== false && o.lead_days !== null ? `${o.lead_days.toFixed(1)} d` : <span className="text-cr text-xs">No open route</span>}</td>
+            <td className="tabular-nums">{o.route_feasible !== false && o.lead_days !== null ? `${o.lead_days.toFixed(1)} d` : <span className="text-cr text-xs">No usable route</span>}</td>
             <td className="tabular-nums">{fx(o.need)}</td>
             <td className="tabular-nums font-semibold text-ok">{fx(o.allocated)}</td>
             <td className={`tabular-nums ${o.unmet ? 'text-cr font-semibold' : 'text-mu'}`}>{fx(o.unmet)}</td>

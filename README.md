@@ -226,7 +226,7 @@ Weather multiplier = `1 + sensitivity × 0.6 × weather_index`. Backtest: rollin
 
 ## 9. Inventory & risk engine
 
-* Days of supply = stock ÷ forecast daily demand (first 7 forecast days, scenario-adjusted).
+* Days of supply = stock ÷ forecast daily demand (first 7 forecast days, scenario-adjusted). Beyond 365 days it is `null`: no stock-out date, and not part of the mean.
 * Predicted shortage (14 d) = max(0, demand × 14 − stock). Stock-out date = sim-clock + days of supply.
 * **CRITICAL (red)**: cover < 3 d or < lead time + 1 d · **WARNING (yellow)**: cover < lead time + 3 d or stock < safety stock · else **NORMAL (green)**.
 * Replenishment quantity = safety + demand × (lead + 5 d) − stock, rounded to 50-unit loads.

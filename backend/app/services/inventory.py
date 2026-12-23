@@ -8,14 +8,20 @@ CRITICAL_MIN_DAYS = 3.0           # cover below this many days is CRITICAL
 CRITICAL_LEAD_MARGIN_DAYS = 1.0   # ... or cover below lead time + this margin
 WARNING_LEAD_MARGIN_DAYS = 3.0    # cover below lead time + this margin (or stock below safety stock) is WARNING
 SHORTAGE_HORIZON_DAYS = 14
+MAX_COVER_DAYS = 365               # a stock-out further away than this is not a plannable date: cover counts as unbounded (None)
 DEMAND_WINDOW_DAYS = 7            # daily demand = mean of the first 7 forecast days
 
 
 def days_of_supply(stock: float, daily_demand: float) -> float | None:
-    """Days of supply = stock / daily demand. None (unbounded) when daily demand is zero or negative."""
-    if daily_demand <= 0:
+    """Days of supply = stock / daily demand. None (unbounded) without demand or beyond MAX_COVER_DAYS."""
+    if daily_demand <= 0 or stock > daily_demand * MAX_COVER_DAYS:
         return None
     return stock / daily_demand
+
+
+def by_cover(item) -> float:
+    """Sort key: soonest stock-out first, unbounded cover last."""
+    return float("inf") if item.days is None else item.days
 
 
 def classify(days: float | None, lead_days: float, stock: float, safety: float) -> str:
@@ -67,10 +73,11 @@ def risk_basis() -> dict:
         "method": "deterministic business rules over a demand forecast",
         "source": (
             "Days of supply = current stock / mean daily forecast demand over the next %d days "
-            "(omitted / null when forecast demand is zero). "
-            "Lead time = 1 day + the fastest open corridor's ETA; when no corridor is open, "
-            "the theoretical ETA of the fastest closed or unserved corridor is kept separately and flagged as infeasible."
-            % DEMAND_WINDOW_DAYS
+            "(null when no stock-out falls within %d days). "
+            "Lead time = 1 day + the fastest usable corridor's ETA; it is null when no corridor is usable. "
+            "Status, quantity and priority then still use the theoretical ETA of the fastest closed or unserved corridor, "
+            "so an item can be NORMAL although nothing can reach the location."
+            % (DEMAND_WINDOW_DAYS, MAX_COVER_DAYS)
         ),
         "horizon_days": SHORTAGE_HORIZON_DAYS,
         "status_rules": {

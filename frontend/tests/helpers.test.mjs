@@ -12,7 +12,7 @@ const pkgFile = path.join(cacheDir, 'package.json')
 if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const { fx, dd, formatCover, evaluateFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
+const { fx, dd, formatCover, describeFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
 const { legsText, corridorText, mainRoute, buildActions, tone, criticalityLabel } = require(path.join(cacheDir, 'recommend.js'))
 
 test('format helpers format numbers, dates, and thresholds accurately', () => {
@@ -22,15 +22,9 @@ test('format helpers format numbers, dates, and thresholds accurately', () => {
   assert.equal(fx(1234.5, 1), '1,234.5')
   assert.equal(dd('2026-06-19'), '19 Jun')
   assert.equal(dd(null), '—')
-  assert.equal(formatCover(null), 'No demand')
-  assert.equal(formatCover(Number.POSITIVE_INFINITY), 'No demand')
+  assert.equal(formatCover(null), '>365')
+  assert.equal(formatCover(Number.POSITIVE_INFINITY), '>365')
   assert.equal(formatCover(1.54), '1.5')
-  // R-06: fixed scenario clock is not compared to wall-clock Date.now()
-  const wallMs = Date.parse('2026-12-23T00:00:00Z')
-  assert.deepEqual(evaluateFreshness('2026-06-17T06:00:00Z', '2026-06-17T06:00:00Z', 7, wallMs), { age: 0, stale: false, isFixedScenario: true })
-  assert.deepEqual(evaluateFreshness('2026-06-01T06:00:00Z', '2026-06-17T06:00:00Z', 7, wallMs), { age: 16, stale: true, isFixedScenario: true })
-  assert.deepEqual(evaluateFreshness('2026-12-10T00:00:00Z', null, 7, wallMs), { age: 13, stale: true, isFixedScenario: false })
-  assert.deepEqual(evaluateFreshness('2026-12-20T00:00:00Z', null, 7, wallMs), { age: 3, stale: false, isFixedScenario: false })
   assert.equal(statusColor('CRITICAL'), 'rgb(var(--cr))')
   assert.equal(statusColor('WARNING'), 'rgb(var(--wr))')
   assert.equal(statusColor('NORMAL'), 'rgb(var(--ok))')
@@ -83,4 +77,18 @@ test('recommend helpers group multi-depot legs and build priority actions', () =
   assert.equal(criticalityLabel(0.75), 'High')
   assert.equal(criticalityLabel(0.55), 'Medium')
   assert.equal(criticalityLabel(0.2), 'Lower')
+})
+
+test('forecast age is measured in real time, whatever the scenario date says', () => {
+  const now = Date.parse('2026-12-23T00:00:00Z')
+  const real = { historyThrough: '2026-06-18', forecastsGeneratedAt: '2026-10-24T00:00:00Z' }
+  // a baseline, a moved and a missing scenario clock must not hide or invent staleness
+  for (const scenarioNow of ['2026-06-19T06:00:00+00:00', '2027-01-01T00:00:00Z', null]) {
+    const f = describeFreshness({ ...real, scenarioNow }, now)
+    assert.equal(f.stale, true)
+    assert.match(f.text, /forecasts computed 24 Oct 2026 \(60 d ago\)/)
+    assert.equal(describeFreshness({ ...real, forecastsGeneratedAt: '2026-12-20T00:00:00Z', scenarioNow }, now).stale, false)
+  }
+  assert.match(describeFreshness({ ...real, scenarioNow: '2026-06-19T06:00:00+00:00' }, now).text, /^Scenario date 19 Jun 2026/)
+  assert.equal(describeFreshness({}, now).stale, false)
 })

@@ -14,12 +14,8 @@ export interface ServiceStatus {
 export function isBackendErrorBody(body: unknown): boolean {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false
   const b = body as Record<string, unknown>
-  return (
-    (typeof b.code === 'string' && b.code.length > 0) ||
-    b.status === 'degraded' ||
-    typeof b.detail === 'string' ||
-    Array.isArray(b.detail)
-  )
+  // _error() in backend/app/main.py always writes both keys; host JSON (problem+json, gateway errors) has at most one of them.
+  return b.status === 'degraded' || (typeof b.code === 'string' && 'detail' in b)
 }
 
 /** Error codes for answers that originated from the host/proxy rather than our API (including JSON host errors and Render routing headers). */

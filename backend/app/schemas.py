@@ -81,8 +81,8 @@ class InventoryOut(BaseModel):
     shortage_14d: int
     status: str
     lead_days: float | None
-    theoretical_lead_days: float | None = None
-    route_feasible: bool = True
+    theoretical_lead_days: float
+    route_feasible: bool
     stockout_date: str | None
     replenish_qty: int
     below_safety: bool
@@ -95,8 +95,8 @@ class AlertOut(BaseModel):
     days_cover: float | None
     stockout_date: str | None
     lead_days: float | None
-    theoretical_lead_days: float | None = None
-    route_feasible: bool = True
+    theoretical_lead_days: float
+    route_feasible: bool
     message: str
 
 

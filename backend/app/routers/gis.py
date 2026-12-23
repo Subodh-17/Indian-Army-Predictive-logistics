@@ -7,6 +7,7 @@ from ..schemas import LocationOut, VehicleOut
 from ..serializers import insight_dict, item_dict, location_dict, route_dict
 from ..services import routing as rt
 from ..services.explain import why_at_risk
+from ..services.inventory import by_cover
 from .common import Ctx, IdPath, IdQuery
 
 router = APIRouter(prefix="/api", tags=["gis"])
@@ -25,7 +26,7 @@ def location_detail(location_id: IdPath, c: Ctx = Depends()):
         raise HTTPException(404, f"unknown location {location_id}")
     out = {"location": location_dict(loc, c.res, c.snap)}
     if loc.kind == "FORWARD":
-        items = sorted([i for i in c.res.items if i.location_id == location_id], key=lambda i: i.days)
+        items = sorted([i for i in c.res.items if i.location_id == location_id], key=by_cover)
         out["items"] = [item_dict(i) for i in items]
         out["why_at_risk"] = why_at_risk(c.res, location_id)
         out["insight"] = insight_dict(items[0], c.res) if items[0].status != "NORMAL" else None

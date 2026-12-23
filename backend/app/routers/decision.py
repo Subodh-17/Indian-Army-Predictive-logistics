@@ -10,7 +10,7 @@ from ..services import status as st
 from ..services.allocation import allocate
 from ..services.domain import ND, NF, T0, Params, day_date
 from ..services.explain import why_at_risk
-from ..services.inventory import risk_band
+from ..services.inventory import by_cover, risk_band
 from ..services.priority import WEIGHTS, prioritise
 from .common import Ctx
 
@@ -68,7 +68,7 @@ def allocation(c: Ctx = Depends()):
 @router.get("/insights")
 def insights(c: Ctx = Depends()):
     """AI Logistics Insight (deterministic rule-based engine), prioritised dispatch list and 'Why at risk' explanations."""
-    at_risk = sorted([i for i in c.res.items if i.status != "NORMAL"], key=lambda i: i.days if i.days is not None else float("inf"))
+    at_risk = sorted([i for i in c.res.items if i.status != "NORMAL"], key=by_cover)
     crit = [i for i in at_risk if i.status == "CRITICAL"]
     top = (crit or at_risk or [None])[0]
     return {
