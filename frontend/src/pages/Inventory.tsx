@@ -74,7 +74,7 @@ export default function Inventory() {
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Risk">
           {([['', 'All', scope.length], ['CRITICAL', 'Critical', counts.CRITICAL], ['WARNING', 'Warning', counts.WARNING], ['NORMAL', 'Normal', counts.NORMAL]] as const).map(([k, label, n]) => (
             <Btn key={k} active={f.s === k} aria-pressed={f.s === k} onClick={() => updateFilters({ ...f, s: k })} className="max-md:min-h-[44px]" data-testid={`risk-filter-${k || 'ALL'}`}>
-              {label} <span className="tabular-nums">{n}</span>
+              {label}{inv.data && <> <span className="tabular-nums">{n}</span></>}
             </Btn>
           ))}
         </div>
@@ -92,7 +92,7 @@ export default function Inventory() {
         </label>
         <SearchInput value={searchText} onChange={setSearchText} placeholder="Search (press /)" label="Search base, supply or risk" className="w-44" />
         {filtered && <Btn onClick={clearFilters}>Clear filters</Btn>}
-        <span className="text-sm text-mu ml-auto tabular-nums" data-testid="item-count">{rows.length} items</span>
+        <span className="text-sm text-mu ml-auto tabular-nums" data-testid="item-count">{inv.data && `${rows.length} items`}</span>
       </div>
 
       <Async state={inv} what="inventory">
