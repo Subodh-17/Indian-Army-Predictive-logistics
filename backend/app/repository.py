@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import and_, delete, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from . import config, models as m
@@ -50,10 +50,17 @@ def load_snapshot(db: Session) -> Snapshot:
                 db.scalars(select(m.VehicleRow).order_by(m.VehicleRow.id))]
     weather = list(db.scalars(select(m.WeatherRow.severity_index).order_by(m.WeatherRow.day_index)))
 
-    fut = defaultdict(list)
-    for loc, sup, val in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.value)
+    fut, band = defaultdict(list), defaultdict(list)
+    for loc, sup, val, lo, hi in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.value, m.ForecastRow.lo, m.ForecastRow.hi)
                                     .where(m.ForecastRow.kind == "FORECAST").order_by(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.day_index)):
         fut[(loc, sup)].append(val)
+        band[(loc, sup)].append((lo, hi))
+    # Only the trained model stores a range. For the statistical model it comes from the 60-day error, as on the forecast page.
+    rmse = {(l, s): float(e) for l, s, e in db.execute(
+        select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, func.sqrt(func.avg(func.power(m.ConsumptionRow.quantity - m.ForecastRow.value, 2))))
+        .join(m.ForecastRow, and_(m.ForecastRow.location_id == m.ConsumptionRow.location_id, m.ForecastRow.supply_id == m.ConsumptionRow.supply_id,
+                                  m.ForecastRow.day_index == m.ConsumptionRow.day_index, m.ForecastRow.kind == "FIT"))
+        .where(m.ConsumptionRow.day_index >= ND - 60).group_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id))}
     hist7 = {(l, s): float(a) for l, s, a in db.execute(
         select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, func.avg(m.ConsumptionRow.quantity))
         .where(m.ConsumptionRow.day_index >= ND - 7).group_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id))}
@@ -70,7 +77,11 @@ def load_snapshot(db: Session) -> Snapshot:
                 f = fut.get((l.id, s.id))
                 if not f or len(f) < NF:
                     raise NotReadyError("forecasts missing - call ensure_forecasts() first")
-                positions.append(Position(l.id, s.id, float(row.stock), float(row.safety_stock), F.mean_first(f), tuple(f), hist7.get((l.id, s.id), 0.0)))
+                b = band[(l.id, s.id)]
+                if any(x is None for day in b for x in day):
+                    b = F.interval_band(f, rmse.get((l.id, s.id), 0.0))
+                positions.append(Position(l.id, s.id, float(row.stock), float(row.safety_stock), F.mean_first(f), tuple(f), hist7.get((l.id, s.id), 0.0),
+                                          F.mean_range(f, b)))
     if not positions or len(weather) < ND + NF:
         raise NotReadyError("database is not seeded")
     return Snapshot(locs, sups, routes, vehicles, positions, depot_stock, weather)

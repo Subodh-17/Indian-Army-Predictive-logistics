@@ -81,6 +81,7 @@ class Position:
     f7: float                    # mean of first 7 days of the baseline forecast (units/day)
     fut: tuple                   # 30-day baseline forecast
     hist7: float                 # mean actual consumption over the last 7 history days
+    f7_range: tuple              # (low, high) of f7: use at the bottom / the top of its 80% daily range on every day
 
 
 @dataclass

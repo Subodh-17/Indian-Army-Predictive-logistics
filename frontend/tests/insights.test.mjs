@@ -12,7 +12,7 @@ const pkgFile = path.join(cacheDir, 'package.json')
 if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const { soonestStockouts, situationText, supplyPlan, planCounts, sortInventory, countByStatus, barPct } = require(path.join(cacheDir, 'insights.js'))
+const { stockoutRows, statusReason, soonestStockouts, situationText, supplyPlan, planCounts, sortInventory, countByStatus, barPct } = require(path.join(cacheDir, 'insights.js'))
 
 const row = (location, supply, days_left, status = 'CRITICAL', stock = 100) => ({ location, supply, days_left, status, stock })
 const items = [row('Base_04', 'Water', 1.67), row('Base_03', 'Engineering', 1.5, 'CRITICAL', 900), row('Base_01', 'Food', 20, 'NORMAL', 50)]
@@ -71,4 +71,25 @@ test('inventory sorting: severity order for status, numeric for figures, input u
 
 test('bars never leave their track and never hide a non-zero value', () => {
   assert.equal(barPct(0, 100), 0); assert.equal(barPct(5, 0), 0); assert.equal(barPct(0.01, 100), 2); assert.equal(barPct(500, 100), 100); assert.equal(barPct(25, 100), 25)
+})
+
+const ranged = { ...row('Base_01', 'Fuel', 4.2, 'WARNING'), stockout_date: '2026-06-23', lead_days: 4, route_feasible: true, days_earliest: 3.6, stockout_earliest: '2026-06-22', days_latest: 5.1, stockout_latest: '2026-06-24', status_basis: 'expected_date' }
+
+test('the stock-out is shown as earliest, expected and latest', () => {
+  assert.deepEqual(stockoutRows(ranged), [['Earliest stock-out', '22 Jun 2026 (3.6 days)'], ['Expected stock-out', '23 Jun 2026 (4.2 days)'], ['Latest stock-out', '24 Jun 2026 (5.1 days)']])
+  const none = { ...ranged, days_left: null, stockout_date: null, days_earliest: null, stockout_earliest: null, days_latest: null, stockout_latest: null }
+  assert.deepEqual(stockoutRows(none).map(r => r[1]), ['Beyond the 30-day forecast', 'No stock-out within 365 days', 'Beyond the 30-day forecast'])
+})
+
+test('the text names what raised the status and warns when only the earliest date is too soon', () => {
+  assert.equal(statusReason(ranged), 'Warning because of the expected date, not the earliest. If use stays at the top of its range, stock runs out before resupply arrives.')
+  assert.equal(statusReason({ ...ranged, status: 'CRITICAL', days_left: 3.8 }), 'Critical because of the expected date, not the earliest.')
+  assert.match(statusReason({ ...ranged, status_basis: 'safety_stock', lead_days: 1 }), /^Warning because stock is below the safety level, not because of a stock-out date\.$/)
+  assert.match(statusReason({ ...ranged, status: 'NORMAL', status_basis: null, lead_days: 1 }), /^Normal is judged on the expected date, not the earliest\.$/)
+  assert.doesNotMatch(statusReason({ ...ranged, route_feasible: false, lead_days: null }), /resupply/)
+})
+
+test('an API release without the range shows no range', () => {
+  const old = row('Base_01', 'Fuel', 4.2)
+  assert.deepEqual(stockoutRows(old), []); assert.equal(statusReason(old), null)
 })

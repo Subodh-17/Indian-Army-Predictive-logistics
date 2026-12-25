@@ -24,6 +24,7 @@ export interface Route {
 export interface InvItem {
   location: string; supply: string; stock: number; safety_stock: number; daily_use: number; days_left: number | null; shortage_14d: number
   status: Status; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean; stockout_date: string | null; replenish_qty: number; below_safety: boolean
+  days_earliest?: number | null; days_latest?: number | null; stockout_earliest?: string | null; stockout_latest?: string | null; status_basis?: 'expected_date' | 'safety_stock' | null
 }
 export interface Insight {
   location: string; supply: string; days_cover: number | null; status: Status; headline: string; predicted_demand_14d: number; stock: number

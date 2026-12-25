@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from .services import routing as rt, terrain as T
-from .services.domain import T0
+from .services.domain import ND, T0, day_date
 from .services.explain import best_route
-from .services.inventory import MAX_COVER_DAYS
+from .services.inventory import MAX_COVER_DAYS, status_basis
 from .services.recommendation import recommend
 
 
@@ -16,6 +16,10 @@ def _cover(days, nd: int = 2) -> float | None:
     return None if days is None else round(days, nd)
 
 
+def _date_in(days) -> str | None:
+    return None if days is None else iso_date(day_date(ND + days))
+
+
 def item_dict(i) -> dict:
     return {"location": i.location_id, "supply": i.supply_id, "stock": round(i.stock, 1), "safety_stock": round(i.safety, 1),
             "daily_use": round(i.dem, 2), "days_left": _cover(i.days, 2), "shortage_14d": i.short, "status": i.status,
@@ -23,6 +27,9 @@ def item_dict(i) -> dict:
             "theoretical_lead_days": round(i.lead, 2),
             "route_feasible": i.route_feasible,
             "stockout_date": iso_date(i.stockout_date), "replenish_qty": i.qty,
+            "days_earliest": _cover(i.earliest), "days_latest": _cover(i.latest),
+            "stockout_earliest": _date_in(i.earliest), "stockout_latest": _date_in(i.latest),
+            "status_basis": status_basis(i.status, i.days, i.lead),
             "below_safety": i.stock < i.safety}
 
 
