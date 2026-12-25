@@ -141,7 +141,8 @@ Every variable: [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The web client n
 | `GET /api/routes`, `/api/routes/compare`, `/api/vehicles` | Routes, comparison for one base, fleet |
 | `GET /api/priority`, `/api/allocation`, `/api/insights` | Ranked needs, dispatch plan, recommendations |
 | `POST /api/simulation/run`; `GET /api/simulation/runs`, `/api/simulation/compare` | Run, list and compare simulations |
-| `GET /api/iot/events`; `POST /api/iot/update`, `/api/iot/reset` | Simulated scans; reset the stock |
+| `GET /api/inventory/stock`; `POST /api/inventory/entries` | What every base and depot holds; enter a delivery, issue or count |
+| `GET /api/iot/events`; `POST /api/iot/update`, `/api/iot/reset` | Stock events and simulated scans; reset the stock |
 | `GET /api/ml/models`, `/api/ml/evaluation`; `POST /api/ml/shortage-risk` | Model registry, evaluation, benchmark-format scoring |
 | `POST /api/auth/login`, `/api/auth/logout`; `GET /api/users`, `/api/audit-log` | Sessions, accounts, audit trail |
 | `GET /api/health`, `/api/health/live`, `/api/health/ready`, `/api/health/detail` | Service health |

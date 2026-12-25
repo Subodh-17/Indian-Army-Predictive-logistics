@@ -295,12 +295,14 @@ def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     if key:                                   # checked while holding the inventory row lock, so concurrent duplicates are serialised
         if db.scalar(select(func.count()).select_from(m.IotEventRow).where(m.IotEventRow.event_id == key)):
             raise Duplicate(key)
-    applied = iot_svc.apply_event(float(row.stock), ev["event_type"], float(ev["quantity"]))
+    manual = ev.get("source") == "manual"
+    applied = iot_svc.apply_event(float(row.stock), ev["event_type"], float(ev["quantity"]), allow_clip=not manual)
     row.stock = applied.after
     row.updated_at = datetime.now(timezone.utc)
     rec = m.IotEventRow(device_id=ev["device_id"], tag_id=ev["tag_id"], event_type=ev["event_type"], location_id=ev["location_id"],
                         supply_id=ev["supply_id"], quantity=ev["quantity"], stock_before=applied.before, stock_after=applied.after,
-                        simulated=True, event_id=key or None, payload={"clipped_at_zero": applied.clipped, "note": ev.get("note")})
+                        simulated=True, event_id=key or None, payload={"clipped_at_zero": applied.clipped, "note": ev.get("note"),
+                                                              **({"source": "manual", "recorded_by": ev["recorded_by"]} if manual else {})})
     db.add(rec)
     if commit:
         db.commit()
@@ -311,10 +313,24 @@ def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     return {"id": rec.id, "applied": applied, "event_time": rec.event_time.isoformat()}
 
 
-def list_iot_events(db: Session, limit: int = 50) -> list:
+def find_stock_entry(db: Session, key: str) -> m.IotEventRow | None:
+    return db.scalar(select(m.IotEventRow).where(m.IotEventRow.event_id == key))
+
+
+def list_stock(db: Session) -> list:
+    """What every depot and base holds now."""
+    return [{"location": loc, "kind": kind, "supply": sup, "stock": float(stock)} for loc, kind, sup, stock in db.execute(
+        select(m.LocationRow.id, m.LocationRow.kind, m.InventoryRow.supply_id, m.InventoryRow.stock)
+        .join(m.InventoryRow, m.InventoryRow.location_id == m.LocationRow.id).join(m.SupplyRow, m.SupplyRow.id == m.InventoryRow.supply_id)
+        .order_by(m.LocationRow.kind.desc(), m.LocationRow.sort_order, m.SupplyRow.sort_order))]
+
+
+def list_iot_events(db: Session, limit: int = 50, with_names: bool = False) -> list:
+    """Newest first. `with_names` adds who entered a manual change; signed-out visitors must not get it."""
     return [{"id": e.id, "event_time": e.event_time.isoformat(), "device_id": e.device_id, "tag_id": e.tag_id, "event_type": e.event_type,
              "location_id": e.location_id, "supply_id": e.supply_id, "quantity": float(e.quantity), "stock_before": float(e.stock_before),
-             "stock_after": float(e.stock_after), "simulated": e.simulated, "clipped_at_zero": bool((e.payload or {}).get("clipped_at_zero"))}
+             "stock_after": float(e.stock_after), "simulated": e.simulated, "clipped_at_zero": bool((e.payload or {}).get("clipped_at_zero")),
+             "source": (e.payload or {}).get("source") or "scanner", "recorded_by": (e.payload or {}).get("recorded_by") if with_names else None}
             for e in db.scalars(select(m.IotEventRow).order_by(m.IotEventRow.id.desc()).limit(limit))]
 
 

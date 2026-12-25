@@ -358,7 +358,7 @@ export default function Dashboard() {
 
               <Panel
                 title="Latest stock events"
-                meta="From the software scanner simulator, not from hardware"
+                meta="Exercise data: entered by operators or made by the scanner simulator. No hardware is connected."
                 action={<Btn onClick={() => go('inv')}>Open inventory</Btn>}
               >
                 <div className="hidden md:block" data-testid="events-panel">

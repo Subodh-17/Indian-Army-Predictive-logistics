@@ -30,6 +30,26 @@ class IotUpdateIn(BaseModel):
                                  description="Optional idempotency key: a second request with the same key is rejected (409) instead of being applied twice.")
 
 
+class StockEntryIn(BaseModel):
+    """Stock entered by a person for a base or a depot of the exercise scenario."""
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"example": {"entry_id": "entry-3f9c2a71", "entry_type": "COUNT", "location_id": "Base_04",
+                                                             "supply_id": "Medical", "quantity": 500}})
+    entry_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                          description="Made by the client, one per entry. Sending it again returns the saved entry instead of counting twice.")
+    entry_type: Literal["RECEIVE", "ISSUE", "COUNT"]
+    location_id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
+    supply_id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
+    quantity: float = Field(ge=0, le=1_000_000, multiple_of=0.1)
+    note: str | None = Field(None, max_length=200)
+
+
+class StockOut(BaseModel):
+    location: str
+    kind: str
+    supply: str
+    stock: float
+
+
 class IotSimulateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     count: int = Field(5, ge=1, le=50)
@@ -127,3 +147,5 @@ class IotEventOut(BaseModel):
     stock_after: float
     simulated: bool
     clipped_at_zero: bool = False
+    source: Literal["manual", "scanner"] = "scanner"
+    recorded_by: str | None = None

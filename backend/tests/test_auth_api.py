@@ -38,7 +38,7 @@ def fresh_limiters():
 PUBLIC_EVALUATOR_ENDPOINTS = [
     "/api/dashboard", "/api/locations", "/api/locations/Base_04", "/api/inventory",
     "/api/inventory/projection?location=Base_04&supply=Medical",
-    "/api/inventory/risk-basis", "/api/alerts", "/api/forecast", "/api/forecast/challenger",
+    "/api/inventory/stock", "/api/inventory/risk-basis", "/api/alerts", "/api/forecast", "/api/forecast/challenger",
     "/api/vehicles", "/api/routes", "/api/routes/compare?destination=Base_04",
     "/api/priority", "/api/priority/weights", "/api/allocation", "/api/insights",
     "/api/iot/events", "/api/iot/feed", "/api/simulation/runs",
@@ -49,6 +49,7 @@ PROTECTED_ENDPOINTS = [
     ("get", "/api/auth/me", None),
     ("post", "/api/auth/logout", None),
     ("post", "/api/auth/change-password", {"current_password": "x", "new_password": "y"}),
+    ("post", "/api/inventory/entries", {}),
     ("post", "/api/iot/update", IOT),
     ("post", "/api/iot/simulate", {"count": 1}),
     ("post", "/api/iot/reset", None),

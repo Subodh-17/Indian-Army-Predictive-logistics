@@ -17,9 +17,9 @@ NOTICE = "SIMULATED telemetry: no ESP32/RFID hardware is connected; events are g
 
 
 @router.get("/events", response_model=list[IotEventOut])
-def events(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
-    """Recent simulated RFID/ESP32 events stored in PostgreSQL (newest first)."""
-    return repo.list_iot_events(db, limit)
+def events(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db), p: auth.Principal | None = Depends(auth.optional_principal)):
+    """Recent stock events, scanner simulation and manual entries (newest first). Only signed-in users see who made an entry."""
+    return repo.list_iot_events(db, limit, with_names=p is not None)
 
 
 @router.get("/feed")
@@ -40,6 +40,8 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
         raise HTTPException(404, str(e)) from e
     except repo.Duplicate as e:
         raise HTTPException(409, detail={"code": "DUPLICATE_EVENT", "detail": "An event with this event_id was already applied; it was not applied again."}) from e
+    except iot_svc.InsufficientStock as e:
+        raise HTTPException(409, detail={"code": "INSUFFICIENT_STOCK", "detail": str(e)}) from e
     except iot_svc.IotError as e:
         raise HTTPException(422, str(e)) from e
     repo.persist_baseline(db, commit=False)
@@ -54,7 +56,7 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
             "dashboard": {"critical_items": res.n_critical, "warning_items": res.n_warning, "risk_index": res.risk_index}}
 
 
-def _ingest(db: Session, evs: list[dict]) -> list[dict]:
+def ingest(db: Session, evs: list[dict]) -> list[dict]:
     try:
         results = [_apply_in_transaction(db, ev) for ev in evs]
         db.commit()
@@ -69,7 +71,7 @@ def _ingest(db: Session, evs: list[dict]) -> list[dict]:
 def update(body: IotUpdateIn, request: Request, p: auth.Principal = Depends(auth.operator), db: Session = Depends(get_db)):
     """Ingest one simulated RFID/ESP32 event: stored in iot_events, inventory updated, alerts/priority/allocation refreshed (one transaction)."""
     ev = body.model_dump()
-    out = _ingest(db, [ev])[0]
+    out = ingest(db, [ev])[0]
     auth.audit(p.username, "iot_update", "success", target=f"{ev['location_id']}/{ev['supply_id']}", ip=auth.get_client_ip(request),
                detail={"event_type": ev["event_type"], "quantity": ev["quantity"]})
     return out
@@ -81,7 +83,7 @@ def simulate(body: IotSimulateIn, request: Request, p: auth.Principal = Depends(
     snap, res = snapshot_cache.get_or_load(db, Params())
     seed = 1000 + repo.count_iot_events(db)
     evs = iot_svc.generate_events(res, allocate(res, snap), body.count, seed)
-    results = [r | {"request": ev} for r, ev in zip(_ingest(db, evs), evs, strict=True)]
+    results = [r | {"request": ev} for r, ev in zip(ingest(db, evs), evs, strict=True)]
     auth.audit(p.username, "iot_simulate", "success", ip=auth.get_client_ip(request), detail={"events": len(results)})
     return {"notice": NOTICE, "generated": len(results), "events": results}
 

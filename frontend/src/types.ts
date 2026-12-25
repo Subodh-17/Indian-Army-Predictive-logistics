@@ -117,6 +117,7 @@ export interface Container { container_id: string; source: string; destination: 
 export interface IotEvent {
   id: number; event_time: string; device_id: string; tag_id: string; event_type: string; location_id: string; supply_id: string
   quantity: number; stock_before: number; stock_after: number; simulated: boolean; clipped_at_zero: boolean
+  source?: 'manual' | 'scanner'; recorded_by?: string | null
 }
 export interface SimResult {
   params: Record<string, number>; run_id: number; before: Record<string, number>; after: Record<string, number>
