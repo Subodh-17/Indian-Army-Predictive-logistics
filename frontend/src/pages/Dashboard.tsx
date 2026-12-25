@@ -4,6 +4,7 @@ import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
 import { formatCover, fx, NO_STOCKOUT, statusGlyph, utcDate, utcStamp } from '../format'
 import { barPct, positionsText, situationText, soonestStockouts } from '../insights'
+import { UNMET_TEXT } from '../recommend'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
 import LogisticsMap from '../components/LogisticsMap'
@@ -236,6 +237,13 @@ export default function Dashboard() {
                     <p className="m-0 mt-2 text-sm text-soft">
                       The bases need {fx(plan.total_need_units)} units. The available fleet carries {fx(plan.available_units)} in one trip{plan.unmet_units > 0 && plan.capacity_left_units > 0 && <>; {fx(plan.capacity_left_units)} of that is unused because no open route, vehicle or depot stock fits the remaining need</>}.
                     </p>
+                    {(plan.critical_below_minimum ?? []).length > 0 && (
+                      <ul className="m-0 mt-2 pl-4 list-disc text-sm text-cr" data-testid="below-minimum">
+                        {plan.critical_below_minimum?.map(b => (
+                          <li key={b.location + b.supply}>{b.supply} at {b.location}: {fx(b.minimum_unmet)} of the minimum {fx(b.minimum_need)} units missing, because {UNMET_TEXT[b.unmet_reason] ?? b.unmet_reason.toLowerCase()}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   <details className="mt-3 text-sm">
                     <summary className="cursor-pointer text-tx py-1">Fleet: {available} of {data.vehicles.length} vehicles available</summary>

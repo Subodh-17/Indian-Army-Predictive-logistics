@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { fx, NO_STOCKOUT, utcDate } from '../format'
 import { barPct } from '../insights'
-import { FACTOR_LABEL, tone, UNMET_TEXT } from '../recommend'
+import { FACTOR_LABEL, legsText, tone, UNMET_TEXT } from '../recommend'
 import type { DecisionItem } from '../types'
 import { Btn, LevelTag, Meter, StatusTag } from './ui'
 
@@ -45,9 +45,12 @@ export function DecisionCard({
           </div>
           <p className="m-0 mt-1 text-sm text-tx">
             {item.allocated > 0
-              ? <>Send <b>{fx(item.allocated)}</b> of {fx(item.need)} units from {item.depot} via {item.route_id}{item.eta_h !== null && <>, {item.eta_h.toFixed(1)} h by road</>}</>
+              ? <>Send <b>{fx(item.allocated)}</b> of {fx(item.need)} units: {legsText(item.legs)}.{item.eta_h !== null && <> {item.route_id} takes {item.eta_h.toFixed(1)} h by road.</>}</>
               : <>No dispatch for {fx(item.need)} units{why && <>: {why}</>}. Escalate.</>}
           </p>
+          {(item.minimum_unmet ?? 0) > 0 && (
+            <p className="m-0 mt-0.5 text-xs text-cr font-medium">Below the minimum of {fx(item.minimum_need)} units: {fx(item.minimum_unmet)} missing{item.allocated > 0 && why && <>, because {why}</>}.</p>
+          )}
           <p className={`m-0 mt-0.5 text-xs ${late ? 'text-cr font-medium' : 'text-soft'}`}>
             {cover !== null
               ? <>Runs out in {cover.toFixed(1)} d ({utcDate(item.stockout_date)})</>

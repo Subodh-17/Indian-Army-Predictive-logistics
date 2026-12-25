@@ -41,10 +41,15 @@ export interface Priority {
 }
 export interface AllocRow {
   rank: number; location: string; supply: string; score: number; safety_deficit: number; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean; need: number; allocated: number
-  unmet: number; status: string; unmet_reason: string; legs: { vehicle: string; route: string; depot: string; quantity: number }[]
+  unmet: number; minimum_need?: number; minimum_unmet?: number; status: string; unmet_reason: string; legs: { vehicle: string; route: string; depot: string; quantity: number }[]
 }
+/** Optional plan fields (`minimum_*`, `by_supply`, `critical_below_minimum`) are absent on older API releases.
+ *  Quantities of one supply; `items` counts the needs (one per base) and how many the plan covers fully or partly. */
+export interface SupplyPlan { supply: string; need: number; allocated: number; unmet: number; items: number; items_full: number; items_partial: number }
+export interface BelowMinimum { location: string; supply: string; minimum_need: number; allocated: number; minimum_unmet: number; unmet_reason: string }
 export interface Allocation {
   label: string; total_need: number; fleet_capacity: number; allocated: number; unmet: number; capacity_left: number; pooled_fleet_deficit: number
+  by_supply?: SupplyPlan[]; critical_below_minimum?: BelowMinimum[]
   unmet_by_reason: Record<string, number>; rows: AllocRow[]; notes: string[]
   depot_stock_used: { depot: string; supply: string; start: number; remaining: number; used: number }[]
 }
@@ -66,6 +71,8 @@ export interface DecisionItem {
   allocated: number
   unmet: number
   unmet_reason: string
+  minimum_need?: number
+  minimum_unmet?: number
   legs: { vehicle: string; route: string; depot: string; quantity: number }[]
   depot: string | null
   route_id: string | null
@@ -83,6 +90,8 @@ export interface TransportSummary {
   total_need_units: number
   unmet_units: number
   capacity_left_units: number
+  by_supply?: SupplyPlan[]
+  critical_below_minimum?: BelowMinimum[]
 }
 export interface DashboardSummary {
   kpis: Record<string, number | string>

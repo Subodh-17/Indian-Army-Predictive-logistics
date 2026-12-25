@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 
 from .. import repository as repo
 from ..schemas import PriorityOut
-from ..serializers import insight_dict, iso_date, item_dict, location_dict, route_dict
+from ..serializers import below_minimum, insight_dict, iso_date, item_dict, location_dict, route_dict, supply_plan
 from ..services import forecasting as F, model_service as ms, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
@@ -36,7 +36,7 @@ def priority_weights():
 
 @router.get("/allocation")
 def allocation(c: Ctx = Depends()):
-    """Decision-support allocation respecting actual depot stock and effective vehicle capacity."""
+    """Dispatch plan: minimum need of every critical item first, then top-up by priority; within depot stock, vehicle capacity and one route per vehicle."""
     a = allocate(c.res, c.snap)
     reasons: dict = {}
     for r in a.rows:
@@ -49,18 +49,21 @@ def allocation(c: Ctx = Depends()):
         "label": "Decision-Support Allocation \u2014 Illustrative Scenario",
         "total_need": c.res.need, "fleet_capacity": c.res.capacity, "allocated": a.used, "unmet": a.unmet, "capacity_left": a.capacity_left,
         "pooled_fleet_deficit": c.res.deficit, "unmet_by_reason": reasons,
+        "by_supply": supply_plan(a), "critical_below_minimum": below_minimum(a),
         "rows": [{"rank": k, "location": r.prio.item.location_id, "supply": r.prio.item.supply_id, "score": r.prio.score,
                   "safety_deficit": r.safety_deficit,
                   "lead_days": round(r.prio.item.lead, 2) if r.prio.item.route_feasible else None,
                   "theoretical_lead_days": round(r.prio.item.lead, 2),
                   "route_feasible": r.prio.item.route_feasible,
-                  "need": r.need, "allocated": r.allocated,
+                  "need": r.need, "allocated": r.allocated, "minimum_need": r.minimum, "minimum_unmet": r.minimum_unmet,
                   "unmet": r.unmet, "status": r.status, "unmet_reason": r.unmet_reason,
                   "legs": [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in r.legs]}
                  for k, r in enumerate(a.rows, 1)],
         "depot_stock_used": sorted(depot, key=lambda d: -d["used"]),
-        "notes": ["Allocation never exceeds effective vehicle capacity or the serving depot's stock of that supply.",
-                  "Unmet can exceed the pooled fleet deficit because each vehicle can only serve routes from its own depot.",
+        "notes": ["Every critical item first gets its minimum need: the quantity that lifts its stock to the resupply time plus 3 days of forecast use. The rest is topped up in priority order.",
+                  "A vehicle serves one route per plan.",
+                  "Allocation never exceeds effective vehicle capacity or the serving depot's stock of that supply.",
+                  "A need can stay unmet while a vehicle has space left, because each vehicle serves one route from its own depot.",
                   "The AI Logistics Insight is a stand-alone recommendation per item that assumes full vehicle availability; the plan resolves vehicle contention across all items, so the assigned vehicle can differ."],
     }
 
@@ -159,6 +162,8 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "allocated": arow.allocated if arow else 0,
             "unmet": arow.unmet if arow else p.item.qty,
             "unmet_reason": arow.unmet_reason if arow else "",
+            "minimum_need": arow.minimum if arow else 0,
+            "minimum_unmet": arow.minimum_unmet if arow else 0,
             "legs": legs,
             "depot": (legs[0]["depot"] if legs else (rinfo["depot"] if rinfo else ins["source"])),
             "route_id": route_id,
@@ -200,6 +205,8 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "total_need_units": res.need,
             "unmet_units": alloc.unmet,
             "capacity_left_units": alloc.capacity_left,
+            "by_supply": supply_plan(alloc),
+            "critical_below_minimum": below_minimum(alloc),
         },
         "recent_events": repo.list_iot_events(db, 10),
     }

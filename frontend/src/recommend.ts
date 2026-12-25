@@ -47,7 +47,7 @@ export function buildActions(prio: Priority[] | null, alloc: Allocation | null, 
 
 /** Plain words for the allocator's three reasons. */
 export const UNMET_TEXT: Record<string, string> = {
-  'VEHICLE CAPACITY': 'the fleet is already fully loaded', 'DEPOT STOCK': 'the depots that can reach it have no stock left', 'NO FEASIBLE ROUTE': 'no open route or available vehicle reaches it',
+  'VEHICLE CAPACITY': 'every vehicle that can reach it is full or already on another route', 'DEPOT STOCK': 'the depots that can reach it have no stock left', 'NO FEASIBLE ROUTE': 'no open route or available vehicle reaches it',
 }
 export const tone = (s: string): 'cr' | 'wr' | 'ok' => s === 'CRITICAL' ? 'cr' : s === 'WARNING' ? 'wr' : 'ok'
 export const FACTOR_LABEL: Record<string, string> = {

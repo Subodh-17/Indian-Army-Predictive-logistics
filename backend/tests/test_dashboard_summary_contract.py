@@ -168,6 +168,9 @@ def test_summary_handler_output_matches_the_contract_without_a_database(snap, co
     errors = contract.check(data, "DashboardSummary")
     assert not errors, "\n".join(errors[:25])
     assert data["decisions"] and data["locations"] and data["routes"] and data["inventory_matrix"] and data["vehicles"]
+    plan = data["transport"]
+    assert sum(s["need"] for s in plan["by_supply"]) == plan["total_need_units"] and sum(s["allocated"] for s in plan["by_supply"]) == plan["committed_units"]
+    assert plan["critical_below_minimum"] == [] and all(d["legs"] for d in data["decisions"] if d["status"] == "CRITICAL")
 
 
 # ------------------------------------------------------------------------------------------------- the live endpoint (PostGIS)

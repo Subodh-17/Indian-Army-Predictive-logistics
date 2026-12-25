@@ -83,6 +83,26 @@ def location_dict(loc, res, snap) -> dict:
     return base
 
 
+def supply_plan(alloc) -> list:
+    """Need and planned quantity per supply: quantities of different supplies are never added together."""
+    out: dict = {}
+    for r in alloc.rows:
+        s = out.setdefault(r.prio.item.supply_id, {"supply": r.prio.item.supply_id, "need": 0, "allocated": 0, "unmet": 0, "items": 0, "items_full": 0, "items_partial": 0})
+        s["need"] += r.need
+        s["allocated"] += r.allocated
+        s["unmet"] += r.unmet
+        s["items"] += 1
+        s["items_full"] += r.unmet == 0
+        s["items_partial"] += r.status == "PARTIAL"
+    return sorted(out.values(), key=lambda s: s["supply"])
+
+
+def below_minimum(alloc) -> list:
+    """Critical items the plan cannot bring to their minimum need, with the reason."""
+    return [{"location": r.prio.item.location_id, "supply": r.prio.item.supply_id, "minimum_need": r.minimum, "allocated": r.allocated,
+             "minimum_unmet": r.minimum_unmet, "unmet_reason": r.unmet_reason} for r in alloc.rows if r.minimum_unmet]
+
+
 def sim_iso(minutes_before: int) -> str:
     from datetime import timedelta
     return (T0 - timedelta(minutes=minutes_before)).isoformat()
