@@ -93,7 +93,7 @@ def risk_basis() -> dict:
             "WARNING": f"days of supply < lead time + {WARNING_LEAD_MARGIN_DAYS:g} days OR stock below safety stock",
             "NORMAL": "none of the above",
         },
-        "predicted_shortage": f"max(0, mean daily demand x {SHORTAGE_HORIZON_DAYS} - current stock), in units",
+        "predicted_shortage": f"max(0, mean daily demand x {SHORTAGE_HORIZON_DAYS} - current stock), in scenario units of that supply",
         "limitations": [
             "These are rule-based indicators, not probabilities: they say nothing about how likely a shortage is.",
             "The thresholds are documented assumptions of this application, not calibrated against real operations.",

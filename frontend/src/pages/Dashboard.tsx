@@ -3,12 +3,12 @@ import { useApi } from '../api'
 import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
 import { formatCover, fx, NO_STOCKOUT, statusGlyph, utcDate, utcStamp } from '../format'
-import { barPct, positionsText, situationText, soonestStockouts } from '../insights'
+import { planCounts, positionsText, situationText, soonestStockouts, supplyPlan } from '../insights'
 import { UNMET_TEXT } from '../recommend'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
 import LogisticsMap from '../components/LogisticsMap'
-import { Async, Btn, DataTable, EmptyState, Meter, Metric, PageHeader, Panel, Tag } from '../components/ui'
+import { Async, Btn, DataTable, EmptyState, Metric, PageHeader, Panel, Tag } from '../components/ui'
 import { DashboardLegacyFallback } from '../components/DashboardLegacyFallback'
 import { shouldUseLegacyDashboardFallback } from '../dashboardFallback'
 
@@ -67,11 +67,13 @@ export default function Dashboard() {
           const k = data.kpis
           const forwardCount = data.locations.filter(l => l.kind === 'FORWARD').length
           const criticalCount = Number(k.critical_locations ?? 0)
-          const shortfallUnits = Number(k.supplies_at_risk_units ?? 0)
+          const atRisk = data.inventory_matrix.filter(i => i.status !== 'NORMAL').length
           const criticalItems = Number(k.critical_shortages ?? 0)
           const soonest = soonestStockouts(data.inventory_matrix)
           const first = soonest[0]
           const plan = data.transport
+          const supplies = supplyPlan(data)
+          const counts = supplies && planCounts(supplies)
           const available = data.vehicles.filter(v => v.available).length
           const topDecision = data.decisions[0]
           // Ignore ids in the URL that this data set does not contain.
@@ -112,18 +114,16 @@ export default function Dashboard() {
                   tone={!first || first.status === 'NORMAL' ? 'ok' : first.status === 'WARNING' ? 'wr' : 'cr'}
                 />
                 <Metric
-                  label="14-day shortfall"
-                  value={fx(shortfallUnits)}
-                  unit="units"
-                  sub={`demand above stock · ${fx(criticalItems)} critical positions`}
-                  tone={shortfallUnits > 0 ? 'cr' : 'ok'}
+                  label="Stock positions at risk"
+                  value={`${atRisk} of ${data.inventory_matrix.length}`}
+                  sub={`${fx(criticalItems)} critical · ${fx(atRisk - criticalItems)} warning`}
+                  tone={criticalItems > 0 ? 'cr' : atRisk > 0 ? 'wr' : 'ok'}
                 />
                 <Metric
-                  label="Unmet by the plan"
-                  value={fx(plan.unmet_units)}
-                  unit="units"
-                  sub={`of ${fx(plan.total_need_units)} needed · fleet carries ${fx(plan.available_units)}`}
-                  tone={plan.unmet_units > 0 ? 'cr' : 'ok'}
+                  label="Needs covered in full"
+                  value={counts ? `${counts.full} of ${counts.needs}` : '—'}
+                  sub={counts ? `${counts.partial} in part · ${counts.none} with no dispatch` : 'See the decisions below'}
+                  tone={!counts ? '' : counts.none > 0 ? 'cr' : counts.partial > 0 ? 'wr' : 'ok'}
                 />
               </div>
 
@@ -229,18 +229,25 @@ export default function Dashboard() {
 
                 <Panel title="Transport plan" action={<Btn onClick={() => go('sim')}>Test in simulation</Btn>}>
                   <div data-testid="transport-summary">
-                    <div className="flex justify-between gap-3 text-sm mb-1.5 tabular-nums">
-                      <span><b className="text-tx">{fx(plan.committed_units)}</b> units planned</span>
-                      <span className={plan.unmet_units > 0 ? 'text-cr' : 'text-soft'}><b>{fx(plan.unmet_units)}</b> unmet</span>
-                    </div>
-                    <Meter pct={barPct(plan.committed_units, plan.total_need_units)} tone="ok" className="h-2" />
+                    {supplies && supplies.length > 0 && (
+                      <DataTable compact label="Planned dispatches by supply, in scenario units" head={['Supply', 'Needed', 'Planned', 'Unmet']}>
+                        {supplies.map(s => (
+                          <tr key={s.supply}>
+                            <td>{s.supply}</td>
+                            <td className="tabular-nums">{fx(s.need)}</td>
+                            <td className="tabular-nums">{fx(s.allocated)}</td>
+                            <td className={`tabular-nums ${s.unmet > 0 ? 'text-cr font-semibold' : 'text-soft'}`}>{fx(s.unmet)}</td>
+                          </tr>
+                        ))}
+                      </DataTable>
+                    )}
                     <p className="m-0 mt-2 text-sm text-soft">
-                      The bases need {fx(plan.total_need_units)} units. The available fleet carries {fx(plan.available_units)} in one trip{plan.unmet_units > 0 && plan.capacity_left_units > 0 && <>; {fx(plan.capacity_left_units)} of that is unused because no open route, vehicle or depot stock fits the remaining need</>}.
+                      Quantities are in scenario units and are not added across supplies.{plan.unmet_units > 0 && plan.capacity_left_units > 0 && <> Some vehicles still have space, but each serves one route, and no open route, vehicle or depot stock fits the remaining needs.</>}
                     </p>
                     {(plan.critical_below_minimum ?? []).length > 0 && (
                       <ul className="m-0 mt-2 pl-4 list-disc text-sm text-cr" data-testid="below-minimum">
                         {plan.critical_below_minimum?.map(b => (
-                          <li key={b.location + b.supply}>{b.supply} at {b.location}: {fx(b.minimum_unmet)} of the minimum {fx(b.minimum_need)} units missing, because {UNMET_TEXT[b.unmet_reason] ?? b.unmet_reason.toLowerCase()}</li>
+                          <li key={b.location + b.supply}>{b.supply} at {b.location}: {fx(b.minimum_unmet)} of the minimum {fx(b.minimum_need)} scenario units missing, because {UNMET_TEXT[b.unmet_reason] ?? b.unmet_reason.toLowerCase()}</li>
                         ))}
                       </ul>
                     )}

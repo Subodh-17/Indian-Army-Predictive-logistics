@@ -2,11 +2,9 @@ import { useState } from 'react'
 import { useApi } from '../api'
 import { fx } from '../format'
 import { useApp } from '../state'
-import { usePalette } from '../theme'
 import type { Dashboard as LegacyDashboard, Loc, Route } from '../types'
-import { LineChartBox, type Pt } from './Charts'
 import LogisticsMap from './LogisticsMap'
-import { Async, Btn, DataTable, EmptyState, KV, KpiGrid, Metric, Panel, Tag } from './ui'
+import { Async, Btn, DataTable, KV, KpiGrid, Metric, Panel, Tag } from './ui'
 
 function riskTone(level: unknown): 'cr' | 'wr' | 'ok' | '' {
   return level === 'cr' || level === 'wr' || level === 'ok' ? level : ''
@@ -28,7 +26,6 @@ function asNum(value: number | string | undefined): number | null {
  */
 export function DashboardLegacyFallback() {
   const { sq, refreshKey, go } = useApp()
-  const pal = usePalette()
   const dash = useApi<LegacyDashboard>('/api/dashboard' + sq, refreshKey)
   const locs = useApi<Loc[]>('/api/locations' + sq, refreshKey)
   const routes = useApi<Route[]>('/api/routes' + sq, refreshKey)
@@ -69,8 +66,6 @@ export function DashboardLegacyFallback() {
           const criticalShortages = asNum(k.critical_shortages)
           const warningLocs = asNum(k.warning_locations)
           const criticalLocs = asNum(k.critical_locations)
-          const suppliesAtRisk = asNum(k.supplies_at_risk_units)
-          const capacityDeficit = asNum(k.capacity_deficit)
           const riskIdx = asNum(k.risk_index)
 
           return (
@@ -102,20 +97,8 @@ export function DashboardLegacyFallback() {
                 <Metric
                   label="Transport capacity"
                   value={fx(asNum(k.transport_capacity))}
-                  unit="units"
-                  sub={
-                    capacityDeficit && capacityDeficit > 0
-                      ? `Need ${fx(asNum(k.transport_need))} · deficit ${fx(capacityDeficit)}`
-                      : `Need ${fx(asNum(k.transport_need))} · sufficient`
-                  }
-                  tone={capacityDeficit && capacityDeficit > 0 ? 'wr' : 'ok'}
-                />
-                <Metric
-                  label="Supplies at risk"
-                  value={fx(suppliesAtRisk)}
-                  unit="units"
-                  sub="14-day projected shortfall"
-                  tone={suppliesAtRisk && suppliesAtRisk > 0 ? 'cr' : 'ok'}
+                  unit="scenario units"
+                  sub="what the available vehicles can carry"
                 />
                 <Metric
                   label="Risk index"
@@ -125,11 +108,9 @@ export function DashboardLegacyFallback() {
                 />
               </KpiGrid>
 
-              <div className="grid gap-4 grid-cols-1 lg:grid-cols-12 items-start">
                 <Panel
                   title="Situation map"
                   meta="Locations and corridors in the illustrative scenario"
-                  className="lg:col-span-7"
                   action={
                     <Btn onClick={() => go('gis', { loc: activeLoc ?? undefined, route: activeRoute ?? undefined })}>
                       Open Map →
@@ -157,29 +138,6 @@ export function DashboardLegacyFallback() {
                     )}
                   </Async>
                 </Panel>
-
-                <Panel
-                  title="Demand forecast"
-                  meta={d.scenario_active ? 'All locations · scenario adjusted' : 'All locations · baseline vs predicted'}
-                  className="lg:col-span-5"
-                  action={<Btn onClick={() => go('fc')}>Open Forecast →</Btn>}
-                >
-                  {d.forecast_chart.length > 0 ? (
-                    <LineChartBox
-                      zoom
-                      height={360}
-                      data={d.forecast_chart as Pt[]}
-                      lines={[
-                        { key: 'actual', name: 'Actual', color: pal.tx },
-                        { key: 'forecast', name: d.scenario_active ? 'Predicted (scenario)' : 'Predicted', color: pal.accent, dashed: true },
-                      ]}
-                      label="Demand forecast across all locations"
-                    />
-                  ) : (
-                    <EmptyState title="No forecast points available" detail="The API returned an empty forecast series." />
-                  )}
-                </Panel>
-              </div>
 
               <div className="grid gap-4 grid-cols-1 lg:grid-cols-12 items-start">
                 <Panel title="System status" className="lg:col-span-7">

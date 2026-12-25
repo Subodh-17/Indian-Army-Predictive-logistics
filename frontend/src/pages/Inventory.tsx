@@ -152,7 +152,7 @@ export default function Inventory() {
                         {formatCover(i.days_left)} days left ·{' '}
                         {i.route_feasible !== false && i.lead_days !== null
                           ? `resupply takes ${i.lead_days.toFixed(1)} d`
-                          : `no usable route${i.theoretical_lead_days != null ? ` (theoretical ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} units in stock
+                          : `no usable route${i.theoretical_lead_days != null ? ` (theoretical ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} scenario units in stock
                       </span>
                     </button>
                   ))}
@@ -192,11 +192,11 @@ export default function Inventory() {
                     )}
                   </Async>
                   <div className="mt-3"><KV rows={[
-                    ['In stock', `${fx(cur.stock)} units`],
-                    ['Safety stock', `${fx(cur.safety_stock)} units${cur.below_safety ? ' (stock is below it)' : ''}`],
-                    ['Use per day', `${fx(cur.daily_use)} units`],
-                    ['Short in 14 days', `${fx(cur.shortage_14d)} units`],
-                    ['Suggested resupply', `${fx(cur.replenish_qty)} units`],
+                    ['In stock', `${fx(cur.stock)} scenario units`],
+                    ['Safety stock', `${fx(cur.safety_stock)} scenario units${cur.below_safety ? ' (stock is below it)' : ''}`],
+                    ['Use per day', `${fx(cur.daily_use)} scenario units`],
+                    ['Short in 14 days', `${fx(cur.shortage_14d)} scenario units`],
+                    ['Suggested resupply', `${fx(cur.replenish_qty)} scenario units`],
                   ]} /></div>
                   <div className="flex flex-wrap gap-2 mt-3">
                     <Btn onClick={() => go('fc', { loc: cur.location, sup: cur.supply })}>Open forecast</Btn>

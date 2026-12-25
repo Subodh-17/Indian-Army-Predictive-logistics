@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { usePalette } from '../theme'
 import { useApi, useCatalog, qs } from '../api'
 import { useApp } from '../state'
-import { Async, Btn, CONFIDENCE_NOTE, Card, ConfidenceIndex, InfoTip, KV, Kpi, PageHeader, Tag } from '../components/ui'
+import { Async, Btn, Card, KV, Kpi, PageHeader, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
 import { fx, utcStamp } from '../format'
-import ModelRoles, { type ModelsStatus, type ScenarioEval } from '../components/ModelRoles'
+import ModelRoles, { measuredError, MeasuredErrorKpis, type ModelsStatus, type ScenarioEval } from '../components/ModelRoles'
 
 interface Fc {
   location: string | null; supply: string | null; horizon: number
@@ -18,7 +18,6 @@ interface Fc {
   forecast: { date: string; value: number; lo: number; hi: number }[]
   totals: { d7: number; d14: number; d30: number }; hist_mean_per_day: number
   backtest: { mape: number; rmse: number; coefficient_of_variation: number; interval_coverage: number; window_days: number; kind: string }
-  confidence: { value: number; label: string; level: 'ok' | 'wr' | 'cr' }
   methodology: Record<string, any>
 }
 
@@ -27,7 +26,8 @@ export default function Forecast() {
   const { route, navigate, scenarioActive, refreshKey } = useApp()
   const { locs: LOCS, sups: SUPS } = useCatalog(refreshKey)
   const [loc, setLoc] = useState(route.loc ?? '')
-  const [sup, setSup] = useState(route.sup ?? '')
+  const [supChoice, setSup] = useState(route.sup ?? '')
+  const sup = supChoice || SUPS[0]      // one supply at a time: quantities of different supplies are never added together
   const [hz, setHz] = useState<7 | 14 | 30>(route.h ?? 14)
 
   useEffect(() => {
@@ -78,7 +78,6 @@ export default function Forecast() {
         <div className="flex items-center gap-1.5">
           <label className="text-mu text-sm" htmlFor="ft">Supply</label>
           <select id="ft" value={sup} onChange={e => updateFilters(loc, e.target.value, hz)}>
-            <option value="">All supply types</option>
             {SUPS.map(l => <option key={l}>{l}</option>)}
           </select>
         </div>
@@ -99,6 +98,7 @@ export default function Forecast() {
       <Async state={fc} what="forecast">
         {f => {
           const m = f.methodology
+          const err = measuredError(models.data, ev.data?.reports.scenario_forecast ?? null)
           const ml = f.model.family === 'machine_learning'
           const horizonTotal = f.forecast.reduce((t, x) => t + x.value, 0)
           const perDay = horizonTotal / f.forecast.length
@@ -106,18 +106,12 @@ export default function Forecast() {
           return (
             <>
               <div className="grid gap-3 mb-4 grid-cols-2 lg:grid-cols-4">
-                <Kpi label={`Expected use, next ${f.horizon} days`} value={fx(horizonTotal)} sub="units" />
+                <Kpi label={`Expected use, next ${f.horizon} days`} value={fx(horizonTotal)} sub={`scenario units of ${f.supply ?? sup}`} />
                 <Kpi label="Per day" value={fx(perDay)} sub={`${change > 0 ? '+' : ''}${fx(change, 1)}% against the last 30 days (${fx(f.hist_mean_per_day)})`} tone={change >= 10 ? 'wr' : ''} />
-                <Kpi label="Typical error (backtest)" value={f.backtest.mape.toFixed(1) + '%'} sub={`one day ahead, last ${f.backtest.window_days} days`} />
-                <Kpi
-                  label="Confidence index"
-                  value={`${f.confidence.value}/100`}
-                  sub={<>{f.confidence.label}<InfoTip text={CONFIDENCE_NOTE} label="About the confidence index" /></>}
-                  tone={f.confidence.level}
-                />
+                <MeasuredErrorKpis err={err} oneDay={f.backtest.mape} windowDays={f.backtest.window_days} loading={models.loading || ev.loading} />
               </div>
 
-              <Card title={`Daily use at ${f.location || 'all bases'}, ${f.supply || 'all supplies'}`} meta={`${f.horizon}-day outlook`} className="mb-4">
+              <Card title={`Daily use at ${f.location || 'all bases'}, ${f.supply ?? sup}`} meta={`${f.horizon}-day outlook`} className="mb-4">
                 <LineChartBox
                   height={340}
                   zoom
@@ -158,14 +152,13 @@ export default function Forecast() {
                 <KV
                   rows={[
                     ['Method in use', <span className="font-normal">{m.method}</span>],
-                    ['Historical input signals', <span className="font-normal">Daily consumption per location × supply type over {m.history_days} days ({fx(m.records)} records). Selected: {f.location || 'all 5 locations'} · {f.supply || 'all 10 supply types'}.</span>],
+                    ['Historical input signals', <span className="font-normal">Daily consumption per location × supply type over {m.history_days} days ({fx(m.records)} records). Selected: {f.location || 'all 5 locations'} · {f.supply ?? sup}.</span>],
                     ['Weather signal', <span className="font-normal">Simulated weather-severity index (0–1). Demand multiplier = 1 + sensitivity × 0.6 × index; sensitivity {m.weather_sensitivity_range[0]}–{m.weather_sensitivity_range[1]} for this selection. Current index {m.weather_index_now.toFixed(2)}; 30-day outlook peaks at {m.weather_outlook_peak.toFixed(2)} on day +{m.weather_outlook_peak_day}.</span>],
                     ['Seasonality', <span className="font-normal">{m.seasonality}</span>],
-                    ['Backtest', <span className="font-normal">MAPE {f.backtest.mape.toFixed(1)}% ({f.backtest.kind}, last {f.backtest.window_days} days; days with zero actual demand are excluded from MAPE).</span>],
+                    ['Measured error', <span className="font-normal">{err ? <>Days 1 to 14: {(err.model * 100).toFixed(2)}% WAPE over all bases and supplies, against {(err.naive * 100).toFixed(2)}% for repeating last week. One day ahead: {f.backtest.mape.toFixed(1)}% MAPE for this selection ({f.backtest.kind}, last {f.backtest.window_days} days; days with zero actual demand are excluded). Both are measured on generated scenario data.</> : 'Not available.'}</span>],
                     ['Interval check', <span className="font-normal">{f.backtest.interval_coverage.toFixed(0)}% of the last 60 actuals fell inside ±1.28σ of the one-step backtest error.</span>],
                     ['Demand variability', <span className="font-normal">Coefficient of variation {f.backtest.coefficient_of_variation.toFixed(1)}% over the last 60 days.</span>],
                     ['Accuracy caveat', <span className="font-normal">{m.accuracy_caveat}</span>],
-                    ['Forecast confidence', <span className="font-normal"><span data-testid="confidence-value"><ConfidenceIndex value={f.confidence.value} label={f.confidence.label} level={f.confidence.level} className="font-semibold" /></span> = {m.confidence_formula} <span data-testid="confidence-note">{CONFIDENCE_NOTE}</span></span>],
                   ]}
                 />
                 </div>

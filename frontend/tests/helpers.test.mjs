@@ -47,7 +47,7 @@ test('recommend helpers group multi-depot legs and build priority actions', () =
     { vehicle: 'V002', route: 'R03', depot: 'Depot_A', quantity: 5000 },
     { vehicle: 'V005', route: 'R08', depot: 'Depot_B', quantity: 4850 },
   ]
-  assert.equal(legsText(legs), 'Depot_A via R03 (V001 + V002: 9,000 units) and Depot_B via R08 (V005: 4,850 units)')
+  assert.equal(legsText(legs), 'Depot_A via R03 (V001 + V002: 9,000) and Depot_B via R08 (V005: 4,850)')
   assert.equal(corridorText(legs, 'Base_04'), 'Depot_A → Base_04 via R03 and Depot_B → Base_04 via R08')
   assert.equal(mainRoute(legs), 'R03')
 
@@ -68,7 +68,7 @@ test('recommend helpers group multi-depot legs and build priority actions', () =
   const actions = buildActions(prio, alloc, routes, 2)
   assert.equal(actions.length, 2)
   assert.equal(actions[0].route?.id, 'R03')
-  assert.match(actions[0].headline, /^Dispatch 13,850 units of Medical to Base_04:/)
+  assert.match(actions[0].headline, /^Dispatch 13,850 scenario units of Medical to Base_04:/)
   assert.match(actions[1].headline, /^No dispatch possible for Fuel at Base_03 \(no feasible route\)/)
   assert.equal(tone('CRITICAL'), 'cr')
   assert.equal(tone('WARNING'), 'wr')

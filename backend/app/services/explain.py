@@ -54,7 +54,7 @@ def why_at_risk(result, loc_id) -> dict | None:
                    "lead_days": round(i.lead, 1) if i.route_feasible else None,
                    "theoretical_lead_days": round(i.lead, 1),
                    "route_feasible": i.route_feasible} for i in items],
-        "summary": (f"{t.supply_id}: forecast demand is {'+' if ch >= 0 else ''}{ch:.0f}% vs the last 7 days; {fx(t.stock)} units "
+        "summary": (f"{t.supply_id}: forecast demand is {'+' if ch >= 0 else ''}{ch:.0f}% vs the last 7 days; {fx(t.stock)} scenario units "
                     f"on hand is {'below' if t.stock < t.safety else 'above'} the {fx(t.safety)} safety stock, giving {cover_txt} "
                     f"against {lead_txt}, with {route_txt} "
                     f"at weather index {result.weather:.2f}."),

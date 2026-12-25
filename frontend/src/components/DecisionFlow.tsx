@@ -13,12 +13,12 @@ export default function DecisionFlow({ dash, prio, alloc, actions }: { dash: Das
   const route = actions[0]?.route
   const steps: Step[] = [
     { name: 'DATA', does: 'Scenario consumption, stock, weather, fleet (simulated)', live: dash ? `${fx(dash.data_coverage.historical_records)} records` : '…' },
-    { name: 'FORECAST', does: 'Demand per location and supply', live: k ? `${fx(Number(k.supplies_at_risk_units))} units short · 14 d` : '…' },
+    { name: 'FORECAST', does: 'Demand per location and supply', live: dash ? `${fx(dash.data_coverage.forward_locations)} bases × ${fx(dash.data_coverage.supply_types)} supplies` : '…' },
     { name: 'RISK', does: 'Days of supply → GREEN / YELLOW / RED', live: k ? `${k.risk_index}/100 · ${k.risk_band}` : '…' },
     { name: 'PRIORITY', does: 'Rank shortages by weighted score', live: top ? `#1 ${top.location} · ${top.supply}` : prio ? 'none at risk' : '…' },
-    { name: 'ALLOCATION', does: 'Assign depot stock and vehicles', live: alloc ? `${fx(alloc.allocated)} of ${fx(alloc.total_need)} units` : '…' },
+    { name: 'ALLOCATION', does: 'Assign depot stock and vehicles', live: alloc ? `${alloc.rows.filter(r => !r.unmet).length} of ${alloc.rows.length} needs covered in full` : '…' },
     { name: 'ROUTE', does: 'Lowest combined risk / ETA score', live: route ? `${route.id} · ETA ${route.eta_h.toFixed(1)} h` : alloc ? 'see Map screen' : '…' },
-    { name: 'DECISION', does: 'Top actions for human approval', live: actions.length ? `${actions.length} recommended actions` : '…' },
+    { name: 'DECISION', does: 'Top suggested actions', live: actions.length ? `${actions.length} recommended actions` : '…' },
   ]
   return (
     <Card title="SYSTEM DECISION FLOW · DATA → FORECAST → RISK → PRIORITY → ALLOCATION → ROUTE → DECISION" className="mb-3">
@@ -37,7 +37,7 @@ export default function DecisionFlow({ dash, prio, alloc, actions }: { dash: Das
           )
         })}
       </ol>
-      <div className="text-xs text-mu mt-2">Rule-based, deterministic pipeline on illustrative scenario data. The final step is decision support: authorized personnel review and decide; nothing is dispatched automatically.</div>
+      <div className="text-xs text-mu mt-2">Rule-based, deterministic pipeline on illustrative scenario data. The last step is a list of suggestions: the app has no approval step and dispatches nothing.</div>
     </Card>
   )
 }

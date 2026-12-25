@@ -128,7 +128,7 @@ export default function Simulation() {
   )
 
   const row = (l: string, k: string, f: (x: number) => string = x => fx(x), bad = 1) => {
-    if (!res) return null
+    if (!res || res.after[k] === undefined) return null      // an older API release does not send every figure
     const b = res.before[k], a = res.after[k], dv = a - b
     const isWorse = dv * bad > 0, isBetter = dv * bad < 0
     return (
@@ -179,7 +179,7 @@ export default function Simulation() {
         ) : (
           <Card title="Before and after">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3 mb-4" data-testid="sim-headline">
-              {([['Critical items', 'critical_items'], ['Unmet by the plan', 'unmet_after_allocation'], ['Expected shortage, 14 d', 'expected_shortage_units'], ['Overall risk (0-100)', 'overall_risk_index']] as const).map(([l, k]) => {
+              {([['Critical items', 'critical_items'], ['Needs not fully covered', 'unmet_items'], ['Critical items below minimum', 'critical_below_minimum'], ['Overall risk (0-100)', 'overall_risk_index']] as const).filter(([, k]) => res.after[k] !== undefined).map(([l, k]) => {
                 const b = res.before[k], a = res.after[k]
                 return (
                   <div key={k}>
@@ -192,10 +192,9 @@ export default function Simulation() {
             </div>
             <DataTable compact label="All figures before and after" head={['Metric', 'Before', 'After', 'Change']}>
               {row('Critical items', 'critical_items')}{row('Warning items', 'warning_items')}{row('Shortage-risk locations', 'shortage_locations')}
-              {row('Expected shortage (units, 14 d)', 'expected_shortage_units')}{row('Transport capacity (units)', 'transport_capacity', undefined, -1)}
-              {row('Replenishment need (units)', 'transport_need')}{row('Capacity deficit (units)', 'capacity_deficit')}
+              {row('Fleet capacity (scenario units)', 'transport_capacity', undefined, -1)}
               {row('Mean route risk (0–100)', 'mean_route_risk', x => fx(x, 0))}{row('Mean ETA delay (h)', 'mean_eta_delay_h', x => fx(x, 1))}
-              {row('Overall risk index', 'overall_risk_index')}{row('Allocated units', 'allocated_units', undefined, -1)}{row('Unmet after allocation (units)', 'unmet_after_allocation')}
+              {row('Overall risk index', 'overall_risk_index')}{row('Needs not fully covered', 'unmet_items')}{row('Critical items below minimum', 'critical_below_minimum')}
             </DataTable>
             <Note>{res.locations.map(l => <span key={l.id}>{l.id}: <StatusTag s={l.before} /> → <StatusTag s={l.after} /> ({formatCover(l.days_before)} → {formatCover(l.days_after)} d)</span>)}</Note>
           </Card>

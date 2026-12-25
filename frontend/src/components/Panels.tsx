@@ -1,7 +1,7 @@
 import { formatCover, fx, NO_STOCKOUT, riskColor, utcDate } from '../format'
 import { useApp } from '../state'
-import type { Allocation, Container, Insight, Priority, Why } from '../types'
-import { Btn, Card, KV, Kpi, KpiGrid, Note, StatusTag, Table, Tag, Why as WhyBox, act } from './ui'
+import type { Container, Insight, Priority, Why } from '../types'
+import { Btn, Card, KV, Note, StatusTag, Table, Tag, Why as WhyBox, act } from './ui'
 
 export function InsightPanel({ i, showCompare = false }: { i: Insight | null; showCompare?: boolean }) {
   const { pick } = useApp()
@@ -10,9 +10,9 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
     <div>
       <div className="mb-1.5"><Tag>RULE-BASED ENGINE</Tag> <span className="text-xs text-mu">not machine learning · not an LLM</span></div>
       <div className="text-md mb-2">{i.headline}</div>
-      <KV rows={[['Location', i.location], ['Supply', i.supply], ['Predicted demand (14 d)', `${fx(i.predicted_demand_14d)} units`], ['Current stock', `${fx(i.stock)} units`],
-        ['Safety stock', `${fx(i.safety_stock)} units`], ['Runs out in', i.days_cover === null ? <span className="text-mu">{NO_STOCKOUT}</span> : <span className="text-cr">{i.days_cover.toFixed(1)} days · {utcDate(i.stockout_date)}</span>],
-        ['Recommended replenishment', `${fx(i.replenish_qty)} units`], ['Source / Vehicle / Route', i.source ? `${i.source} · ${i.vehicle} · ${i.route}` : '—']]} />
+      <KV rows={[['Location', i.location], ['Supply', i.supply], ['Predicted demand (14 d)', `${fx(i.predicted_demand_14d)} scenario units`], ['Current stock', `${fx(i.stock)} scenario units`],
+        ['Safety stock', `${fx(i.safety_stock)} scenario units`], ['Runs out in', i.days_cover === null ? <span className="text-mu">{NO_STOCKOUT}</span> : <span className="text-cr">{i.days_cover.toFixed(1)} days · {utcDate(i.stockout_date)}</span>],
+        ['Recommended replenishment', `${fx(i.replenish_qty)} scenario units`], ['Source / Vehicle / Route', i.source ? `${i.source} · ${i.vehicle} · ${i.route}` : '—']]} />
       <WhyBox><b>Reason:</b> {i.reason}</WhyBox>
       {showCompare && <div className="mt-2"><Btn onClick={() => pick('loc', i.location)}>VIEW ROUTE COMPARISON →</Btn></div>}
     </div>
@@ -61,46 +61,6 @@ export function PriorityQueue({ rows }: { rows: Priority[] }) {
         {!rows.length && <tr><td colSpan={8}>No at-risk items.</td></tr>}
       </Table>
       <Note>Showing {Math.min(10, rows.length)} of {rows.length} at-risk items. Score (0–100) = 100 × (0.30 shortage urgency + 0.15 shortage volume + 0.15 stock deficit + 0.15 supply criticality + 0.10 lead-time pressure + 0.10 route feasibility/risk + 0.05 transport capacity). Weights are fixed, documented assumptions of this system.</Note>
-    </Card>
-  )
-}
-
-export function AllocationPanel({ a }: { a: Allocation }) {
-  const { pick } = useApp()
-  const reasons = Object.entries(a.unmet_by_reason)
-  return (
-    <Card title="ALLOCATION PLAN">
-      <div className="flex items-center gap-2 mb-3">
-        <span className="w-1.5 h-1.5 rounded-full bg-ac" />
-        <span className="font-mono text-act text-xs uppercase tracking-wide">{a.label}</span>
-      </div>
-      <KpiGrid>
-        <Kpi label="TOTAL NEED" value={fx(a.total_need)} sub="units" /><Kpi label="FLEET CAPACITY" value={fx(a.fleet_capacity)} sub="units" />
-        <Kpi label="ALLOCATED" value={fx(a.allocated)} sub="units" tone="ok" /><Kpi label="UNMET" value={fx(a.unmet)} sub={reasons.map(([k, v]) => `${k.toLowerCase()}: ${fx(v)}`).join(' · ') || 'units'} tone={a.unmet ? 'cr' : 'ok'} />
-        <Kpi label="CAPACITY LEFT" value={fx(a.capacity_left)} sub="units" />
-      </KpiGrid>
-      <Table head={['RANK', 'LOCATION', 'SUPPLY', 'SCORE', 'SAFETY DEFICIT', 'LEAD TIME', 'NEED', 'ALLOCATED', 'UNMET', 'DISPATCH (VEHICLE VIA ROUTE)', 'STATUS']}>
-        {a.rows.map(o => (
-          <tr key={o.location + o.supply} className="row" {...act(() => pick('loc', o.location))}>
-            <td className="font-mono font-semibold">#{o.rank}</td>
-            <td>{o.location}</td>
-            <td className="font-medium text-tx">{o.supply}</td>
-            <td className="font-mono">{o.score}</td>
-            <td className="tabular-nums">{fx(o.safety_deficit)}</td>
-            <td className="tabular-nums">{o.route_feasible !== false && o.lead_days !== null ? `${o.lead_days.toFixed(1)} d` : <span className="text-cr text-xs">No usable route</span>}</td>
-            <td className="tabular-nums">{fx(o.need)}</td>
-            <td className="tabular-nums font-semibold text-ok">{fx(o.allocated)}</td>
-            <td className={`tabular-nums ${o.unmet ? 'text-cr font-semibold' : 'text-mu'}`}>{fx(o.unmet)}</td>
-            <td className="font-mono text-xs">{o.legs.map(g => `${g.vehicle} via ${g.route}: ${fx(g.quantity)}`).join('; ') || '—'}</td>
-            <td>{o.unmet === 0 ? <Tag tone="ok">FULL</Tag> : o.allocated ? <Tag tone="wr">PARTIAL</Tag> : <Tag tone="cr">NOT SERVED</Tag>}</td>
-          </tr>
-        ))}
-        {!a.rows.length && <tr><td colSpan={11}>No allocation required.</td></tr>}
-      </Table>
-      <Note>
-        <span>Order = priority score. NEED = safety-stock deficit + predicted demand over lead time + 5-day buffer. Routes are tried in combined-score order, only if the depot has an available vehicle; each shipment is limited by the depot's actual stock of that supply and loaded within effective vehicle capacity (smallest sufficient vehicle first).</span>
-        {a.notes.map(n => <span key={n}>{n}</span>)}
-      </Note>
     </Card>
   )
 }

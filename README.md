@@ -22,10 +22,10 @@ reasons behind each answer.
 
 | Page | What you can do |
 |---|---|
-| **Dashboard** | See critical bases, the first stock-out, the 14-day shortfall and a ranked list of decisions with the planned dispatch for each |
+| **Dashboard** | See critical bases, the first stock-out, how many stock positions are at risk and a ranked list of decisions with the planned dispatch for each |
 | **Map** | Compare the routes to a base by time, risk, terrain, weather and vehicle capacity, with the reason for the choice |
 | **Inventory** | Filter and search stock positions, see days left against resupply time, and record simulated RFID scans |
-| **Forecast** | Read 7, 14 or 30-day demand per base and supply, with an 80% interval, measured error and the model that produced it |
+| **Forecast** | Read 7, 14 or 30-day demand for one supply at one or all bases, with an 80% interval, the measured error and the model that produced it |
 | **Simulation** | Test higher demand, worse weather, damaged roads or a smaller fleet, compare before and after, and save runs |
 | **Models** | See how the trained models performed, on which data, and why one is or is not in use |
 | **System** | Check the running versions, the database, start-up, data coverage and error counters |

@@ -1,6 +1,5 @@
 // Presentation rules over figures the API already computed. Nothing here recalculates risk, demand or allocation.
-import { fx } from './format'
-import type { DashboardSummary, InvItem, Status } from './types'
+import type { DashboardSummary, InvItem, Status, SupplyPlan } from './types'
 
 /** The positions that run out first: all that share the lowest cover as displayed (one decimal), so no single one is singled out by a hidden digit.
  *  The top-ranked decision is not always among them: priority also weighs criticality, volume and routes. */
@@ -16,18 +15,42 @@ export const positionsText = (items: InvItem[]): string =>
 
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
+const DECISION_LIMIT = 20      // the most decisions the API returns; a shorter list holds every need
+/** The dispatch plan per supply; rebuilt from the decisions for an API release without `by_supply`, null when that list may be cut off. */
+export function supplyPlan(d: Pick<DashboardSummary, 'transport' | 'decisions'>): SupplyPlan[] | null {
+  if (d.transport.by_supply) return d.transport.by_supply
+  if (d.decisions.length >= DECISION_LIMIT) return null
+  const out = new Map<string, SupplyPlan>()
+  for (const x of d.decisions) {
+    const s = out.get(x.supply) ?? { supply: x.supply, need: 0, allocated: 0, unmet: 0, items: 0, items_full: 0, items_partial: 0 }
+    s.need += x.need; s.allocated += x.allocated; s.unmet += x.unmet; s.items++
+    if (!x.unmet) s.items_full++
+    else if (x.allocated) s.items_partial++
+    out.set(x.supply, s)
+  }
+  return Array.from(out.values()).sort((a, b) => a.supply.localeCompare(b.supply))
+}
+
+/** How many needs (one supply at one base) the plan covers in full, in part or not at all. */
+export function planCounts(plan: SupplyPlan[]): { needs: number; full: number; partial: number; none: number } {
+  const sum = (k: 'items' | 'items_full' | 'items_partial') => plan.reduce((t, s) => t + s[k], 0)
+  const needs = sum('items'), full = sum('items_full'), partial = sum('items_partial')
+  return { needs, full, partial, none: needs - full - partial }
+}
+
 /** Two or three plain sentences: where the problem is, what runs out first, and what the dispatch plan cannot cover. */
-export function situationText(d: Pick<DashboardSummary, 'locations' | 'inventory_matrix' | 'transport'>): string[] {
+export function situationText(d: Pick<DashboardSummary, 'locations' | 'inventory_matrix' | 'transport' | 'decisions'>): string[] {
   const forward = d.locations.filter(l => l.kind === 'FORWARD')
   const critical = forward.filter(l => l.status === 'CRITICAL').map(l => l.id)
   const first = soonestStockouts(d.inventory_matrix)
   const t = d.transport
   const out = [critical.length ? `${critical.length} of ${forward.length} forward bases are critical: ${list(critical)}.` : `None of the ${forward.length} forward bases is critical.`]
   if (first.some(i => i.status !== 'NORMAL') && first[0].days_left !== null) out.push(`${positionsText(first)} ${first.length === 1 ? 'runs' : 'run'} out first, in ${first[0].days_left.toFixed(1)} days.`)
-  if (t.total_need_units > 0) {
-    out.push(t.unmet_units > 0
-      ? `Planned dispatches cover ${fx(t.committed_units)} of ${fx(t.total_need_units)} units needed and leave ${fx(t.unmet_units)} unmet.`
-      : `Planned dispatches cover all ${fx(t.total_need_units)} units needed.`)
+  const plan = supplyPlan(d), c = plan && planCounts(plan)
+  if (c && c.needs > 0) {
+    out.push(c.full < c.needs
+      ? `The plan covers ${c.full} of ${c.needs} supply needs in full and ${c.partial} in part; ${c.none} ${c.none === 1 ? 'gets' : 'get'} no dispatch.`
+      : `The plan covers every supply need in full (${c.needs}).`)
   }
   const low = t.critical_below_minimum?.length ?? 0
   if (low) out.push(`${low} critical ${low === 1 ? 'item gets' : 'items get'} less than the minimum; the transport plan says why.`)

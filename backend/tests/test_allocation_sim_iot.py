@@ -175,6 +175,16 @@ def test_genuine_shortage_names_the_unmet_critical_items_and_the_reason(snap):
 
 
 # ---------------- simulation
+def test_displayed_scenario_figures_do_not_add_different_supplies(snap):
+    from app.routers.simulation import HIGHER_IS_BETTER, LABELS
+    r = simulation.run(snap, Params(.2, .6, .5, .5))
+    mixed = {"expected_shortage_units", "transport_need", "capacity_deficit", "allocated_units", "unmet_after_allocation"}
+    assert not mixed & set(LABELS) and HIGHER_IS_BETTER <= set(LABELS) and set(LABELS) <= set(r["after"])
+    why = " ".join(r["explanation"])
+    assert all(f"{r['after'][k]:,.0f}" not in why for k in mixed - {"allocated_units"})      # that one equals the fleet capacity here
+    assert r["after"]["unmet_items"] > r["before"]["unmet_items"] and f"to {r['after']['unmet_items']} of {r['after']['needs']}" in why
+
+
 def test_baseline_simulation_has_no_change(snap):
     out = simulation.run(snap, Params())
     assert out["before"] == out["after"]

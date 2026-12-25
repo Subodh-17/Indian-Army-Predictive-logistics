@@ -8,7 +8,7 @@ export interface ActionView {
 }
 
 type Leg = { vehicle: string; route: string; depot: string; quantity: number }
-/** Legs grouped by depot + route, so a plan that uses two depots is never described as one route: "Depot_A via R03 (V001 + V002: 9,000 units) and Depot_B via R08 (V005: 4,850 units)". */
+/** Legs grouped by depot + route, so a plan that uses two depots is never described as one route: "Depot_A via R03 (V001 + V002: 9,000) and Depot_B via R08 (V005: 4,850)". */
 export function legsText(legs: Leg[]): string {
   const g = new Map<string, { depot: string; route: string; vehicles: string[]; qty: number }>()
   for (const l of legs) {
@@ -16,7 +16,7 @@ export function legsText(legs: Leg[]): string {
     if (!e.vehicles.includes(l.vehicle)) e.vehicles.push(l.vehicle)
     e.qty += l.quantity; g.set(k, e)
   }
-  return Array.from(g.values()).map(e => `${e.depot} via ${e.route} (${e.vehicles.join(' + ')}: ${fx(e.qty)} units)`).join(' and ')
+  return Array.from(g.values()).map(e => `${e.depot} via ${e.route} (${e.vehicles.join(' + ')}: ${fx(e.qty)})`).join(' and ')
 }
 /** "Depot_A → Base_04 via R03" per depot + route used by a plan (a two-depot plan yields two corridors). */
 export function corridorText(legs: Leg[], destination: string): string {
@@ -38,8 +38,8 @@ export function buildActions(prio: Priority[] | null, alloc: Allocation | null, 
     const rid = mainRoute(legs) ?? p.best_route
     const allocated = row?.allocated ?? 0
     const headline = legs.length
-      ? `Dispatch ${fx(allocated)} units of ${p.supply} to ${p.location}: ${legsText(legs)}`
-      : `No dispatch possible for ${p.supply} at ${p.location} (${(row?.unmet_reason || 'no feasible route').toLowerCase()}) — escalate transport allocation`
+      ? `Dispatch ${fx(allocated)} scenario units of ${p.supply} to ${p.location}: ${legsText(legs)}`
+      : `No dispatch possible for ${p.supply} at ${p.location} (${(row?.unmet_reason || 'no feasible route').toLowerCase()}). Escalate.`
     return { p, need: row?.need ?? p.replenish_qty, allocated, unmet: row?.unmet ?? p.replenish_qty, unmetReason: row?.unmet_reason ?? '',
       legs, route: routes?.find(r => r.id === rid) ?? null, headline }
   })
