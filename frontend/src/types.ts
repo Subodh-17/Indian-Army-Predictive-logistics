@@ -121,7 +121,7 @@ export interface IotEvent {
   source?: 'manual' | 'scanner'; recorded_by?: string | null
 }
 export interface SimResult {
-  params: Record<string, number>; run_id: number; before: Record<string, number>; after: Record<string, number>
+  params: Record<string, number>; run_id: number | null; before: Record<string, number>; after: Record<string, number>
   locations: { id: string; before: Status; after: Status; days_before: number | null; days_after: number | null }[]
   routes: { id: string; eta_before: number; eta_after: number; risk_before: number; risk_after: number }[]
   explanation: string[]

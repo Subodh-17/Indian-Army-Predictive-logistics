@@ -38,10 +38,10 @@ def fresh_limiters():
 PUBLIC_EVALUATOR_ENDPOINTS = [
     "/api/dashboard", "/api/locations", "/api/locations/Base_04", "/api/inventory",
     "/api/inventory/projection?location=Base_04&supply=Medical",
-    "/api/inventory/stock", "/api/inventory/risk-basis", "/api/alerts", "/api/forecast", "/api/forecast/challenger",
+    "/api/inventory/stock", "/api/inventory/risk-basis", "/api/alerts", "/api/forecast",
     "/api/vehicles", "/api/routes", "/api/routes/compare?destination=Base_04",
     "/api/priority", "/api/priority/weights", "/api/allocation", "/api/insights",
-    "/api/iot/events", "/api/iot/feed", "/api/simulation/runs",
+    "/api/iot/events", "/api/iot/feed", "/api/simulation/runs", "/api/simulation/preview?demand=0.1",
     "/api/ml/models", "/api/ml/evaluation", "/api/health/detail",
 ]
 
@@ -1129,3 +1129,13 @@ def test_change_password_concurrent_burst_is_bounded(app, client, monkeypatch):
         statuses = list(ex.map(call, range(10)))
     assert entered == 5
     assert statuses.count(403) == 5 and all(s in (429, 503) for s in statuses if s != 403)
+
+
+def test_a_browser_sign_in_does_not_hand_the_token_to_page_scripts(anon_client):
+    body = {"username": "t_operator", "password": TEST_PASSWORD}
+    web = anon_client.post("/api/auth/login", json=body, headers={"Origin": "https://example.test"})
+    assert web.status_code == 200, web.text
+    assert auth.COOKIE_NAME in web.cookies and web.cookies[auth.COOKIE_NAME] not in web.text and "access_token" not in web.json()
+    anon_client.cookies.clear()
+    assert anon_client.post("/api/auth/login", json=body).json()["access_token"]
+    anon_client.cookies.clear()

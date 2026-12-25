@@ -8,6 +8,7 @@ from ..database import get_db
 from ..schemas import ScenarioIn
 from ..services import simulation as sim, snapshot_cache
 from ..services.domain import Params
+from .common import scenario
 
 router = APIRouter(prefix="/api/simulation", tags=["what-if-simulation"])
 
@@ -23,6 +24,12 @@ def run(body: ScenarioIn, request: Request, p: auth.Principal = Depends(auth.ope
     out["run_id"] = repo.save_simulation(db, out)
     auth.audit(p.username, "simulation_run", "success", target=str(out["run_id"]), ip=auth.get_client_ip(request), detail=prm.as_dict())
     return out
+
+
+@router.get("/preview")
+def preview(prm: Params = Depends(scenario), db: Session = Depends(get_db)):
+    """The same calculation as /run for anyone, without storing anything (`run_id` is null)."""
+    return {**sim.run(snapshot_cache.get_snapshot(db), prm), "run_id": None}
 
 
 @router.get("/runs")

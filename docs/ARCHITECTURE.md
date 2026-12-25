@@ -40,7 +40,7 @@ Model artefacts (read-only files): ml/artifacts/{forecast,shortage}/v1          
 |---|---|---|---|
 | Sign-in, session, roles | `Login`, sidebar | `/api/auth/*` | `users`, `audit_log` |
 | Dashboard, alerts | `Dashboard` | `/api/dashboard`, `/api/alerts`, `/api/insights` | derived |
-| Demand forecast | `Forecast` | `/api/forecast`, `/api/forecast/challenger` | `consumption`, `forecasts`, `weather` |
+| Demand forecast | `Forecast` | `/api/forecast` | `consumption`, `forecasts`, `weather` |
 | Inventory, risk basis | `Inventory` | `/api/inventory`, `/projection`, `/risk-basis` | `inventory` |
 | Replenishment, allocation, priority | Dashboard/GIS panels | `/api/priority`, `/api/allocation` | `priority_scores`, `allocations` |
 | Shipment planning, route alternatives, ETA | `Gis` | `/api/routes`, `/api/routes/compare`, `/api/vehicles` | `routes`, `vehicles`, `terrain` |
