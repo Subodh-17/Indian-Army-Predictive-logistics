@@ -31,7 +31,7 @@ reasons behind each answer.
 | **System** | Check the running versions, the database, start-up, data coverage and error counters |
 | **Users** | Manage accounts and roles (administrators only) |
 
-Anyone can read every page without signing in, except Users. Changing data needs the operator role; managing accounts needs the
+Anyone can read every page without signing in, except Users. A simulation can be tried without an account too; its result is not saved. Changing data needs the operator role; managing accounts needs the
 administrator role.
 
 <details>
@@ -75,7 +75,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Tables and columns: [
 |---|---|
 | Web client | React 18, TypeScript, Vite 7, Tailwind CSS 3, Recharts 2, Leaflet with OpenStreetMap tiles |
 | API | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2, psycopg 3 |
-| Models | LightGBM, scikit-learn, NumPy |
+| Models | LightGBM, NumPy (scikit-learn for training) |
 | Database | PostgreSQL 17 + PostGIS on the live site and in CI; Docker Compose uses 16 |
 | Delivery | GitHub Actions, Vercel, Render, Supabase; Docker Compose and nginx for self-hosting |
 
@@ -151,7 +151,7 @@ Interactive documentation is at `/docs` in development and off in production.
 
 ## How the numbers are made
 
-* **Forecast:** a statistical model removes weather and weekly effects, smooths the history, adds a damped trend and puts the effects back. A LightGBM model was trained as well. On this scenario the statistical model is better (4.00% against 4.34% error over days 1 to 14), so it stays in use.
+* **Forecast:** a statistical model removes weather and weekly effects, smooths the history, adds a damped trend and puts the effects back. A LightGBM model was trained as well. On this scenario the statistical model is better (4.00% against 4.34% error over days 1 to 14), so it stays in use. That 4% is a best case, because the scenario is built from the same formula. On test demand built differently the error is 4% to 16% (`python ml/stress_statistical_forecast.py`).
 * **Days of supply:** stock divided by forecast daily demand. Critical means under 3 days, or less than one day more than the resupply time.
 * **Route choice:** the lowest sum of route risk, travel time and a penalty for too little vehicle capacity. Closed routes are never chosen.
 * **Priority and allocation:** a weighted score ranks the needs. The plan first gives every critical item its minimum need, then tops up the rest in priority order. The minimum need of a critical item is the quantity that lifts its stock to the resupply time plus 3 days of forecast use, never more than its full need. Each vehicle serves one route per plan, dispatches stay within depot stock and vehicle capacity, and the plan states what it cannot cover and why.
@@ -234,7 +234,7 @@ ml/              model training, evaluation, trained artefacts, data and model c
 tests/e2e/       browser tests
 scripts/         local stack, smoke test, environment generator, release packaging
 iot-simulator/   simulated RFID scanner client
-docs/            documentation; docs/reports and docs/audits are historical
+docs/            documentation; docs/history holds old reports
 legacy/          the original prototype, kept for comparison tests
 ```
 

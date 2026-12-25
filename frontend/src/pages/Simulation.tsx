@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, post, useApi } from '../api'
+import { ApiError, get, post, qs, scenarioQs, useApi } from '../api'
 import { useApp } from '../state'
 import { useAuth } from '../auth'
 import { sameScenario } from '../router'
@@ -91,12 +91,14 @@ export default function Simulation() {
     const seq = ++runSeq.current
     setBusy(true); setErr(null)
     try {
-      const r = await post<SimResult>('/api/simulation/run', {
-        demand_increase: target.demand,
-        weather_severity: target.weather,
-        road_degradation: target.road,
-        vehicle_availability: target.vehicles,
-      })
+      const r = canRun
+        ? await post<SimResult>('/api/simulation/run', {
+          demand_increase: target.demand,
+          weather_severity: target.weather,
+          road_degradation: target.road,
+          vehicle_availability: target.vehicles,
+        })
+        : await get<SimResult>('/api/simulation/preview' + qs(scenarioQs(target)))
       if (seq === runSeq.current) {
         setRes(r)
         setResScenario(target)
@@ -104,12 +106,14 @@ export default function Simulation() {
         // Record the preview under `?preview=` only. `?scenario=` means "applied to every screen", so writing it here would
         // let Back, reload or a shared link apply a scenario that was only simulated.
         navigate({ view: 'sim', preview: target }, { replace: true, preserveScroll: true })
-        push(`Simulation run #${r.run_id} completed`, 'ok')
+        push(r.run_id === null ? 'Simulation finished (not saved)' : `Simulation run #${r.run_id} completed`, 'ok')
       }
       return r
     } catch (e) {
       if (seq === runSeq.current) {
-        setErr(e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)))
+        // The web client is released before the API; an API without the preview endpoint answers 404.
+        setErr(!canRun && e instanceof ApiError && e.status === 404 ? new ApiError(404, 'NOT_RELEASED', 'Trying a simulation without signing in needs a newer server version. You can still apply the scenario to all screens.')
+          : e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)))
       }
       return null
     } finally {
@@ -158,8 +162,8 @@ export default function Simulation() {
           {slider('Road condition', 'sr', 0, 100, Math.round(p.road * 100), n => setP({ ...p, road: n / 100 }), roadLabel(p.road))}
           {slider('Vehicle availability', 'sv', VEHICLE_SLIDER.min, VEHICLE_SLIDER.max, vehiclesToSlider(p.vehicles), n => setP({ ...p, vehicles: sliderToVehicles(n) }), vehiclesToSlider(p.vehicles) + '%')}
           <div className="flex flex-wrap gap-2">
-            <Btn primary disabled={busy || !canRun} onClick={() => { void run(p) }}>{busy ? 'Running…' : 'Run simulation'}</Btn>
-            <Btn primary={!canRun} disabled={busy} onClick={async () => {
+            <Btn primary disabled={busy} onClick={() => { void run(p) }}>{busy ? 'Running…' : 'Run simulation'}</Btn>
+            <Btn disabled={busy} onClick={async () => {
               if (!canRun) { applyScenario(p); push('Scenario applied across views', 'info'); return }
               const hasMatch = res !== null && resScenario !== null && sameScenario(resScenario, p)
               const r = hasMatch ? res : await run(p)
@@ -168,8 +172,8 @@ export default function Simulation() {
             <Btn disabled={busy} onClick={() => { setP(BASELINE); setRes(null); setResScenario(null); resetScenario(); push('Scenario reset to baseline', 'info') }}>Reset</Btn>
           </div>
           {err && <div className="mt-3"><ErrorBox error={err} /></div>}
-          {!canRun && <p role="note" data-testid="sim-readonly" className="mt-3 text-wr text-sm">Running and saving a before/after simulation requires the operator role. You can still apply these settings to every screen to see recalculated figures.</p>}
-          <Note>Each run is evaluated by the backend against the current inventory and stored as a simulation record.</Note>
+          {!canRun && <p role="note" data-testid="sim-readonly" className="mt-3 text-mu text-sm">You can run any simulation. Results are saved for comparison only for signed-in operators.</p>}
+          <Note>Each run is calculated by the server against the current inventory{canRun ? ' and saved' : ''}.</Note>
         </Card>
 
         {!res ? (

@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import threading
-from collections import defaultdict
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -12,15 +9,12 @@ from .. import repository as repo
 from .. import config
 from ..database import get_db
 from ..errors import NotReadyError
-from ..services import challenger as ch
 from ..services import forecasting as F
 from ..services import model_service as ms, snapshot_cache
 from ..services.domain import ND, NF, day_date
 from .common import OptIdQuery
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
-_challenger_cache: dict = {}
-_challenger_lock = threading.Lock()
 
 
 @router.get("")
@@ -69,8 +63,8 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
     else:
         method = ("Statistical time-series model (not a trained ML model): weather-adjusted EWMA (alpha 0.2) + damped linear trend (0.5 x recent 7-day slope) + weekly seasonality. Deterministic.")
         caveat = ("The scenario history is generated from the same weather and weekly-seasonality structure this model assumes, so low error is expected and is not "
-                  "evidence of real-world accuracy.")
-        seasonality = "Weekly cycle (period 7 d, +/-8% amplitude) removed from history and re-applied to the forecast."
+                  "evidence of real-world accuracy. On test demand built differently the error over days 1 to 14 rose from 4% to between 4% and 16%.")
+        seasonality = "Weekly cycle removed from history and re-applied to the forecast: a fixed curve (+/-8%), or weekday factors learned from the history when those clearly fit it better."
     preview = repo.ml_preview(db, location, supply, horizon) if fam == "statistical" else None
     return {
         "location": location, "supply": supply, "horizon": horizon,
@@ -101,35 +95,11 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
     }
 
 
-@router.get("/challenger")
-def challenger(db: Session = Depends(get_db)):
-    """Random Forest challenger vs the statistical model on the same hold-out samples (cross-check only)."""
-    cached = _challenger_cache.get("r")
-    if cached is None:
-        with _challenger_lock:
-            cached = _challenger_cache.get("r")
-            if cached is None:
-                hist, fit = defaultdict(list), defaultdict(lambda: [0.0] * ND)
-                for l, s, q in db.execute(select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, m.ConsumptionRow.quantity)
-                                          .order_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, m.ConsumptionRow.day_index)):
-                    hist[(l, s)].append(q)
-                for l, s, d, v in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.day_index, m.ForecastRow.value)
-                                             .where(m.ForecastRow.kind == "FIT")):
-                    fit[(l, s)][d] = v
-                weather = list(db.scalars(select(m.WeatherRow.severity_index).order_by(m.WeatherRow.day_index)))
-                sens = {x.id: float(x.weather_sensitivity) for x in db.scalars(select(m.SupplyRow))}
-                cached = ch.train_and_validate(hist, weather, sens, fit)
-                _challenger_cache["r"] = cached
-    return {**cached, "role": "secondary cross-check trained on this scenario's own short history; it never feeds decisions", "library": "scikit-learn RandomForestRegressor"}
-
-
 @router.post("/recompute")
 def recompute(request: Request, p: auth.Principal = Depends(auth.admin), db: Session = Depends(get_db)):
     """Recompute stored forecasts from consumption history and refresh the baseline alert/priority/allocation tables (administrator only)."""
     ms.reset_cache()          # also lets a repaired model artefact be picked up without restarting the service
     n = repo.ensure_forecasts(db, force=True)
-    with _challenger_lock:
-        _challenger_cache.clear()
     repo.persist_baseline(db)
     snapshot_cache.invalidate()
     auth.audit(p.username, "forecast_recompute", "success", ip=auth.get_client_ip(request), detail={"rows": n})

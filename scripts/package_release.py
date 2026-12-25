@@ -89,10 +89,6 @@ REQUIRED_COMPONENTS = [
     "frontend/Dockerfile",
     "ml/train_forecast.py",
     "ml/train_shortage.py",
-    "docs/V7_2_CHANGELOG.md",
-    "docs/V7_2_VISUAL_AUDIT.md",
-    "docs/V7_2_TEST_REPORT.md",
-    "docs/V7_2_RELEASE_READINESS.md",
 ]
 
 

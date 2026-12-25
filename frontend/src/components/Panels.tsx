@@ -1,7 +1,7 @@
 import { formatCover, fx, NO_STOCKOUT, riskColor, utcDate } from '../format'
 import { useApp } from '../state'
-import type { Container, Insight, Priority, Why } from '../types'
-import { Btn, Card, KV, Note, StatusTag, Table, Tag, Why as WhyBox, act } from './ui'
+import type { Insight, Why } from '../types'
+import { Btn, KV, StatusTag, Table, Tag, Why as WhyBox } from './ui'
 
 export function InsightPanel({ i, showCompare = false }: { i: Insight | null; showCompare?: boolean }) {
   const { pick } = useApp()
@@ -31,63 +31,6 @@ export function WhyAtRisk({ why }: { why: Why }) {
       </Table>
       <WhyBox>{why.summary}</WhyBox>
     </div>
-  )
-}
-
-export function PriorityQueue({ rows }: { rows: Priority[] }) {
-  const { pick } = useApp()
-  return (
-    <Card title="SUPPLY PRIORITY QUEUE · DECISION-SUPPORT PRIORITY SCORE">
-      <Table head={['RANK', 'LOCATION', 'SUPPLY', 'RISK', 'PRIORITY SCORE', 'SHORTAGE HORIZON', 'BEST ROUTE', 'REPLEN.']}>
-        {rows.slice(0, 10).map(p => (
-          <tr key={p.location + p.supply} className="row" {...act(() => pick('loc', p.location))}>
-            <td className="font-mono font-semibold">#{p.rank}</td>
-            <td>{p.location}</td>
-            <td className="font-medium text-tx">{p.supply}</td>
-            <td><StatusTag s={p.status} /></td>
-            <td>
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold">{p.score}</span>
-                <div className="h-1.5 bg-bar w-16 rounded-full overflow-hidden">
-                  <i className="block h-full bg-ac rounded-full" style={{ width: p.score + '%' }} />
-                </div>
-              </div>
-            </td>
-            <td>{p.days_cover === null ? '>365 d' : `${p.days_cover.toFixed(1)} d · ${utcDate(p.stockout_date)}`}</td>
-            <td>{p.route_feasible && p.best_route ? <span className="font-mono text-act">{p.best_route}</span> : <span className="text-cr font-mono text-xs">NO USABLE ROUTE</span>}</td>
-            <td className="tabular-nums font-semibold">{fx(p.replenish_qty)}</td>
-          </tr>
-        ))}
-        {!rows.length && <tr><td colSpan={8}>No at-risk items.</td></tr>}
-      </Table>
-      <Note>Showing {Math.min(10, rows.length)} of {rows.length} at-risk items. Score (0–100) = 100 × (0.30 shortage urgency + 0.15 shortage volume + 0.15 stock deficit + 0.15 supply criticality + 0.10 lead-time pressure + 0.10 route feasibility/risk + 0.05 transport capacity). Weights are fixed, documented assumptions of this system.</Note>
-    </Card>
-  )
-}
-
-export function IotFeed({ containers, notice }: { containers: Container[]; notice: string }) {
-  return (
-    <Card title="SIMULATED IoT INVENTORY FEED · SIMULATED SENSOR DATA">
-      <div className="border border-wr/50 bg-warnbg text-wr px-3 py-1.5 rounded text-sm mb-3 flex items-center gap-2">
-        <span className="w-1.5 h-1.5 rounded-full bg-wr" />
-        <span>{notice}</span>
-      </div>
-      <Table head={['CONTAINER ID', 'SOURCE', 'DESTINATION', 'SUPPLY', 'QUANTITY', 'STATUS', 'SIMULATED LAST UPDATE']}>
-        {containers.map(c => (
-          <tr key={c.container_id}>
-            <td className="font-mono text-act">{c.container_id}</td>
-            <td>{c.source}</td>
-            <td>{c.destination}</td>
-            <td className="font-medium text-tx">{c.supply}</td>
-            <td className="tabular-nums font-semibold">{fx(c.quantity)}</td>
-            <td><Tag>{c.status}</Tag></td>
-            <td className="font-mono text-xs text-mu">{c.last_update_sim.slice(11, 16)}Z (sim)</td>
-          </tr>
-        ))}
-        {!containers.length && <tr><td colSpan={7}>No containers in the feed.</td></tr>}
-      </Table>
-      <Note>Simulated sensor data only. Container IDs, statuses and timestamps are generated from the allocation plan and the simulation clock.</Note>
-    </Card>
   )
 }
 

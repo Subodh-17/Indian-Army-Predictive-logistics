@@ -1,0 +1,41 @@
+{
+  "series": 200,
+  "horizon_days": 14,
+  "wape": {
+    "as the application generates it": {
+      "statistical": 0.0399,
+      "same day last week": 0.0545,
+      "mean of last 28 days": 0.0682
+    },
+    "different weekly pattern": {
+      "statistical": 0.0414,
+      "same day last week": 0.0543,
+      "mean of last 28 days": 0.1092
+    },
+    "weather affects demand differently": {
+      "statistical": 0.0426,
+      "same day last week": 0.0585,
+      "mean of last 28 days": 0.0733
+    },
+    "weather outlook is wrong": {
+      "statistical": 0.0451,
+      "same day last week": 0.0538,
+      "mean of last 28 days": 0.068
+    },
+    "sudden lasting change in demand": {
+      "statistical": 0.1001,
+      "same day last week": 0.1132,
+      "mean of last 28 days": 0.1629
+    },
+    "one-day spikes": {
+      "statistical": 0.101,
+      "same day last week": 0.11,
+      "mean of last 28 days": 0.0968
+    },
+    "all of these together": {
+      "statistical": 0.1621,
+      "same day last week": 0.1675,
+      "mean of last 28 days": 0.2113
+    }
+  }
+}
