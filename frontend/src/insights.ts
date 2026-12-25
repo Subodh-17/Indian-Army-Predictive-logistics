@@ -29,6 +29,8 @@ export function situationText(d: Pick<DashboardSummary, 'locations' | 'inventory
       ? `Planned dispatches cover ${fx(t.committed_units)} of ${fx(t.total_need_units)} units needed and leave ${fx(t.unmet_units)} unmet.`
       : `Planned dispatches cover all ${fx(t.total_need_units)} units needed.`)
   }
+  const low = t.critical_below_minimum?.length ?? 0
+  if (low) out.push(`${low} critical ${low === 1 ? 'item gets' : 'items get'} less than the minimum; the transport plan says why.`)
   return out
 }
 

@@ -153,7 +153,7 @@ Interactive documentation is at `/docs` in development and off in production.
 * **Forecast:** a statistical model removes weather and weekly effects, smooths the history, adds a damped trend and puts the effects back. A LightGBM model was trained as well. On this scenario the statistical model is better (4.00% against 4.34% error over days 1 to 14), so it stays in use.
 * **Days of supply:** stock divided by forecast daily demand. Critical means under 3 days, or less than one day more than the resupply time.
 * **Route choice:** the lowest sum of route risk, travel time and a penalty for too little vehicle capacity. Closed routes are never chosen.
-* **Priority and allocation:** a weighted score ranks the needs. Dispatches then go out in that order, within real depot stock and vehicle capacity, and the plan states what it cannot cover and why.
+* **Priority and allocation:** a weighted score ranks the needs. The plan first gives every critical item its minimum need, then tops up the rest in priority order. The minimum need of a critical item is the quantity that lifts its stock to the resupply time plus 3 days of forecast use, never more than its full need. Each vehicle serves one route per plan, dispatches stay within depot stock and vehicle capacity, and the plan states what it cannot cover and why.
 
 The recommendations are rules, not machine learning. The weights and thresholds are documented assumptions: [docs/LIMITATIONS_AND_ASSUMPTIONS.md](docs/LIMITATIONS_AND_ASSUMPTIONS.md).
 Model results: [ml/reports/EVALUATION_REPORT.md](ml/reports/EVALUATION_REPORT.md). The trained models use ISOMORPH, a simulator-generated benchmark (CC-BY-4.0), so their scores say nothing about real operations.
@@ -219,7 +219,7 @@ Because the API is released by hand, it can be older than the web client. The Sy
 * All data is simulated. The forecast error is flattering because the model and the generated data share assumptions.
 * The live site runs on free plans with one API instance. After about 15 minutes without visitors, the first request can take up to a minute. There is no uptime guarantee.
 * The live database is a demonstration database without the restricted roles and row-level security of migrations `0005` and `0006`. Do not put real data in it.
-* Distances are fixed scenario values, not taken from a road network, and allocation follows the priority order without searching for the best possible plan.
+* Distances are fixed scenario values, not taken from a road network, and allocation follows fixed rules without searching for the best possible plan.
 * Rate limits and sign-in lock-outs are kept in one process, so the API must run as a single instance.
 * There is no multi-factor sign-in and no real sensor hardware.
 

@@ -36,6 +36,13 @@ test('the situation text states only what the figures say', () => {
   assert.match(situationText({ locations, inventory_matrix: items, transport: { committed_units: 500, total_need_units: 500, unmet_units: 0 } })[2], /cover all 500 units/)
 })
 
+test('critical items below their minimum are counted, and an older API without the field adds nothing', () => {
+  const low = n => situationText({ locations, inventory_matrix: items, transport: { ...transport, critical_below_minimum: Array(n).fill({}) } })[3]
+  assert.equal(low(1), '1 critical item gets less than the minimum; the transport plan says why.')
+  assert.match(low(3), /^3 critical items get less than the minimum/)
+  assert.equal(low(0), undefined)
+})
+
 test('zero-demand items (days_left: null) are skipped by soonestStockouts and sort last ascending', () => {
   const withIdle = [...items, row('Base_01', 'Comms', null, 'NORMAL', 500)]
   assert.deepEqual(soonestStockouts(withIdle).map(i => i.supply), ['Engineering'])
