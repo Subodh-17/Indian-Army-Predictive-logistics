@@ -123,7 +123,7 @@ Constraints: `inventory_safety_stock_check`: CHECK ((safety_stock >= (0)::numeri
 
 ## `iot_events`
 
-Ledger of simulated RFID/ESP32 inventory events (stock before/after). Optional `event_id` is an idempotency key.
+Ledger of stock changes in the exercise scenario (stock before/after): scanner simulation and manual entries. `payload` holds `source` and `recorded_by` for a manual entry. `event_id` is an idempotency key.
 
 | Column | Type | Null | Default / constraint |
 |---|---|---|---|

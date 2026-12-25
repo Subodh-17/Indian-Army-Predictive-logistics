@@ -1,14 +1,18 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
 
-from .. import repository as repo
-from ..schemas import InventoryOut
+from .. import auth, repository as repo
+from ..database import get_db
+from ..schemas import InventoryOut, StockEntryIn, StockOut
 from ..serializers import alert_dict, item_dict
 from ..services import inventory as inv_svc, model_service as ms
 from .common import Ctx, IdQuery, OptIdQuery
+from .iot import ingest
 
 router = APIRouter(prefix="/api", tags=["inventory"])
+ENTRY_NOTICE = "Exercise scenario: this changes the exercise stock, not the records of a real store."
 
 
 @router.get("/inventory", response_model=list[InventoryOut])
@@ -22,6 +26,33 @@ def inventory(location: OptIdQuery = None, supply: OptIdQuery = None,
     rows = [i for i in c.res.items if (not location or i.location_id == location) and (not supply or i.supply_id == supply)
             and (not risk or i.status == risk)]
     return [item_dict(i) for i in sorted(rows, key=inv_svc.by_cover)]
+
+
+@router.get("/inventory/stock", response_model=list[StockOut])
+def stock(db: Session = Depends(get_db)):
+    """What every depot and base holds now, without risk figures."""
+    return repo.list_stock(db)
+
+
+@router.post("/inventory/entries")
+def add_entry(body: StockEntryIn, request: Request, p: auth.Principal = Depends(auth.operator), db: Session = Depends(get_db)):
+    """Save one delivery, issue or count together with who made it. Sending the same entry again returns the saved one."""
+    ev = {"device_id": "MANUAL-ENTRY", "tag_id": "NO-TAG", "event_type": body.entry_type, "location_id": body.location_id, "supply_id": body.supply_id,
+          "quantity": body.quantity, "note": body.note, "event_id": body.entry_id, "source": "manual", "recorded_by": p.username}
+    try:
+        out = ingest(db, [ev])[0]
+    except HTTPException as e:
+        if not (isinstance(e.detail, dict) and e.detail["code"] == "DUPLICATE_EVENT"):
+            raise
+        row = repo.find_stock_entry(db, body.entry_id)
+        saved = None if row is None else (row.event_type, row.location_id, row.supply_id, float(row.quantity), (row.payload or {}).get("recorded_by"))
+        if saved != (body.entry_type, body.location_id, body.supply_id, body.quantity, p.username):
+            raise HTTPException(409, detail={"code": "ENTRY_ID_REUSED", "detail": "This entry number was already used for a different entry. Nothing was changed."}) from e
+        return {"already_saved": True, "event_id": row.id, "event_time": row.event_time.isoformat(), "recorded_by": p.username, "simulated": True, "notice": ENTRY_NOTICE,
+                "stock_before": float(row.stock_before), "stock_after": float(row.stock_after)}
+    auth.audit(p.username, "stock_entry", "success", target=f"{body.location_id}/{body.supply_id}", ip=auth.get_client_ip(request),
+               detail={"entry_type": body.entry_type, "quantity": body.quantity, "event_id": out["event_id"]})
+    return {**out, "already_saved": False, "recorded_by": p.username, "notice": ENTRY_NOTICE}
 
 
 @router.get("/inventory/projection")

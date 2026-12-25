@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ApiError, get, post, useApi, useCatalog } from '../api'
 import IotFlow, { type FlowState } from '../components/IotFlow'
+import StockEntry from '../components/StockEntry'
 import { useApp } from '../state'
 import { useAuth } from '../auth'
 import { usePalette } from '../theme'
 import { Async, Btn, act, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, GridHalf, KV, Meter, PageHeader, Panel, SearchInput, StatusTag, Tag, useToast } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
-import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
+import { formatCover, fx, NO_STOCKOUT, utcDate, utcStamp } from '../format'
 import { barPct, countByStatus, sortInventory, type SortKey } from '../insights'
 import { tone } from '../recommend'
 import type { InvItem, IotEvent, Status } from '../types'
@@ -211,32 +212,31 @@ export default function Inventory() {
 
       <RiskBasis refreshKey={refreshKey} />
 
-      {flow && <IotFlow state={flow} />}
-
       <GridHalf>
-        <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
-        <Card title="Latest simulated scans">
-          <Async state={events} what="IoT events">
+        <StockEntry refreshKey={refreshKey} onSaved={refresh} />
+        <Card title="Latest stock events">
+          <Async state={events} what="stock events">
             {ev => (
-              <DataTable compact label="Recent simulated telemetry events" head={['ID', 'Device', 'Type', 'Location', 'Supply', 'Qty', 'Stock']}>
+              <DataTable compact label="Latest stock events" head={['Time', 'Recorded by', 'Type', 'Place and supply', 'Stock']}>
                 {ev.map(e => (
                   <tr key={e.id}>
-                    <td className="font-mono">{e.id}</td>
-                    <td className="font-mono">{e.device_id}</td>
+                    <td className="font-mono">{utcStamp(e.event_time)}</td>
+                    <td>{e.source === 'manual' ? e.recorded_by ?? 'A signed-in operator' : <><span className="font-mono">{e.device_id}</span> (simulated)</>}</td>
                     <td>{e.event_type}</td>
-                    <td className="font-mono">{e.location_id}</td>
-                    <td>{e.supply_id}</td>
-                    <td className="font-mono tabular-nums">{fx(e.quantity)}</td>
-                    <td className="font-mono tabular-nums">{fx(e.stock_before)} → {fx(e.stock_after)}</td>
+                    <td>{e.location_id} · {e.supply_id}</td>
+                    <td className="font-mono tabular-nums whitespace-nowrap">{fx(e.stock_before)} → {fx(e.stock_after)}</td>
                   </tr>
                 ))}
-                {!ev.length && <tr><td colSpan={7}>No scans recorded yet.</td></tr>}
+                {!ev.length && <tr><td colSpan={5}>No stock events yet.</td></tr>}
               </DataTable>
             )}
           </Async>
-          <div className="text-xs text-mu mt-2"><Tag tone="wr">SIMULATED</Tag> Events come from a software simulator, not hardware.</div>
+          <div className="text-xs text-mu mt-2"><Tag tone="wr">EXERCISE</Tag> Entered by an operator or made by the scanner simulator. No hardware is connected.</div>
         </Card>
       </GridHalf>
+
+      {flow && <IotFlow state={flow} />}
+      <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
     </div>
   )
 }
