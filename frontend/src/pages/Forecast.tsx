@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { usePalette } from '../theme'
-import { useApi, useCatalog, qs } from '../api'
+import { DEFAULT_SUPS, useApi, useCatalog, qs } from '../api'
 import { useApp } from '../state'
 import { Async, Btn, Card, KV, Kpi, PageHeader, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
@@ -27,7 +27,7 @@ export default function Forecast() {
   const { locs: LOCS, sups: SUPS } = useCatalog(refreshKey)
   const [loc, setLoc] = useState(route.loc ?? '')
   const [supChoice, setSup] = useState(route.sup ?? '')
-  const sup = supChoice || SUPS[0]      // one supply at a time: quantities of different supplies are never added together
+  const sup = supChoice || DEFAULT_SUPS.find(s => SUPS.includes(s)) || SUPS[0]      // one supply at a time: quantities of different supplies are never added together
   const [hz, setHz] = useState<7 | 14 | 30>(route.h ?? 14)
 
   useEffect(() => {
