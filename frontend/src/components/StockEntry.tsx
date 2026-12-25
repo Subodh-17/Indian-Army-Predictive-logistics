@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError, post, useApi } from '../api'
 import { useAuth } from '../auth'
 import { fx, utcStamp } from '../format'
-import { ENTRY_LABELS, entryProblem, newEntryId, stockAfter, type EntryType } from '../stockEntry'
+import { ENTRY_LABELS, entryProblem, newEntryId, stockAfter, submitDisabled, type EntryType } from '../stockEntry'
 import { Btn, Card, ErrorBox, Tag } from './ui'
 
 interface Held { location: string; kind: 'DEPOT' | 'FORWARD'; supply: string; stock: number }
@@ -27,6 +27,7 @@ export default function StockEntry({ refreshKey, onSaved }: { refreshKey: number
   const after = now === undefined || problem ? null : stockAfter(v.type, now, v.quantity)
   const emptying = after === 0 && now !== 0
   const unsure = err !== null && (err.status === 0 || err.status >= 500)
+  const retrying = unsure && entryId.current !== ''
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -71,16 +72,16 @@ export default function StockEntry({ refreshKey, onSaved }: { refreshKey: number
           </select>
         </label>
         <label className="text-xs text-mu">Quantity (scenario units)<br />
-          <input type="text" className="w-full" inputMode="decimal" autoComplete="off" required value={v.quantity} aria-invalid={problem !== null} aria-describedby="stock-preview" onChange={e => change({ quantity: e.target.value })} />
+          <input type="text" className="w-full" inputMode="decimal" autoComplete="off" required value={v.quantity} aria-invalid={problem !== null && !retrying} aria-describedby="stock-preview" onChange={e => change({ quantity: e.target.value })} />
         </label>
         <label className="text-xs text-mu sm:col-span-2">Note (optional)<br /><input type="text" className="w-full" maxLength={200} value={v.note} onChange={e => change({ note: e.target.value })} /></label>
-        <p id="stock-preview" aria-live="polite" data-testid="stock-preview" className={`sm:col-span-2 m-0 text-sm ${problem ? 'text-cr' : 'text-tx'}`}>
-          {now === undefined ? 'Choose a place and a supply to see what is held now.' : <>Held now: <b>{fx(now)}</b>.{' '}{problem ?? (after !== null && <>After saving: <b>{fx(after)}</b>.</>)}</>}
+        <p id="stock-preview" aria-live="polite" data-testid="stock-preview" className={`sm:col-span-2 m-0 text-sm ${problem && !retrying ? 'text-cr' : 'text-tx'}`}>
+          {now === undefined ? 'Choose a place and a supply to see what is held now.' : <>Held now: <b>{fx(now)}</b>.{' '}{retrying && problem ? 'Stock changed after your previous attempt. Save again to confirm whether it was already recorded.' : problem ?? (after !== null && <>After saving: <b>{fx(after)}</b>.</>)}</>}
         </p>
         {emptying && (
           <label className="sm:col-span-2 text-sm text-cr flex gap-2 items-center"><input type="checkbox" checked={nothingLeft} onChange={e => setNothingLeft(e.target.checked)} />Yes, nothing will be left there</label>
         )}
-        <div className="sm:col-span-2"><Btn type="submit" primary disabled={busy || after === null || (emptying && !nothingLeft)}>{busy ? 'Saving' : unsure ? 'Save again' : 'Save entry'}</Btn></div>
+        <div className="sm:col-span-2"><Btn type="submit" primary disabled={submitDisabled(busy, after, emptying, nothingLeft, retrying)}>{busy ? 'Saving' : unsure ? 'Save again' : 'Save entry'}</Btn></div>
         </fieldset>
       </form>
       {held.error && !held.data && <ErrorBox error={held.error} />}

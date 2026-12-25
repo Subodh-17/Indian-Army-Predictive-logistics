@@ -21,5 +21,12 @@ export function entryProblem(type: EntryType, held: number, quantity: string): s
   return null
 }
 
+/** Whether the submit button should be disabled. During an unconfirmed retry (same entry id), keep it enabled even if reloaded stock now disagrees. */
+export function submitDisabled(busy: boolean, after: number | null, emptying: boolean, nothingLeft: boolean, retrying: boolean): boolean {
+  if (busy) return true
+  if (retrying) return false
+  return after === null || (emptying && !nothingLeft)
+}
+
 /** getRandomValues, not randomUUID: the latter is missing on plain-HTTP addresses. */
 export const newEntryId = () => 'entry-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('')

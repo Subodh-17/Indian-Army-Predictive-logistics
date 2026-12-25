@@ -2,7 +2,7 @@
 """
 scripts/package_release.py
 ==========================
-Reproducible release packaging script for Predictive Logistics SIH 26251 (V7.2).
+Reproducible release packaging script for Predictive Logistics (V7.2).
 
 Strictly excludes:
 - .env, .env.* (excluding .env.example)
@@ -169,7 +169,7 @@ def validate_release_zip(zip_path: Path) -> list[str]:
 
 def main() -> int:
     version = "V7_2"
-    output_name = f"Predictive_Logistics_SIH_26251_{version}_RELEASE.zip"
+    output_name = f"Predictive_Logistics_{version}_RELEASE.zip"
     output_path = ROOT / output_name
 
     print(f"==================================================")

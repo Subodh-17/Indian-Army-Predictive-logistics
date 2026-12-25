@@ -148,3 +148,53 @@ def test_only_operators_may_enter_stock_and_names_are_hidden_from_signed_out_vis
 def test_the_scanner_simulation_is_still_recorded_as_a_simulation(operator_client, client):
     assert operator_client.post("/api/iot/simulate", json={"count": 2}).status_code == 200
     assert {e["source"] for e in client.get("/api/iot/events").json()} == {"scanner"}
+
+
+def test_cross_location_duplicate_event_id_integrity_error_becomes_duplicate():
+    """LOG-03: concurrent duplicate event_id on another item bypasses the row lock and hits iot_events_event_id_uq."""
+    from types import SimpleNamespace
+    from sqlalchemy.exc import IntegrityError
+
+    def _run(constraint_name, key="entry-cross-loc-1"):
+        row = SimpleNamespace(stock=250.0, updated_at=None)
+        exc_orig = SimpleNamespace(diag=SimpleNamespace(constraint_name=constraint_name))
+        rolled_back = False
+
+        class _Savepoint:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                nonlocal rolled_back
+                if exc_type is not None:
+                    rolled_back = True
+                return False
+
+        class _FakeDB:
+            def execute(self, *_a, **_k):
+                return SimpleNamespace(scalar_one_or_none=lambda: row)
+
+            def scalar(self, *_a, **_k):
+                return 0  # simulates another location not yet committed when checked
+
+            def begin_nested(self):
+                return _Savepoint()
+
+            def add(self, _rec):
+                pass
+
+            def flush(self):
+                raise IntegrityError("INSERT INTO iot_events ...", {}, exc_orig)
+
+        ev = {"device_id": "MANUAL-ENTRY", "tag_id": "NO-TAG", "event_type": "RECEIVE", "location_id": "Depot_A",
+              "supply_id": "Water", "quantity": 10, "event_id": key, "source": "manual", "recorded_by": "t_operator"}
+        try:
+            repo.apply_iot_event(_FakeDB(), ev, commit=False)
+        finally:
+            assert rolled_back
+            assert row.stock == 250.0 and row.updated_at is None
+
+    with pytest.raises(repo.Duplicate, match="entry-cross-loc-1"):
+        _run("iot_events_event_id_uq")
+    with pytest.raises(IntegrityError):
+        _run("some_other_constraint")

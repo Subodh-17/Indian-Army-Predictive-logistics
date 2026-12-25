@@ -1,6 +1,6 @@
 # Predictive Logistics
 
-**Smart India Hackathon, problem statement 26251: Indian Army, Predictive Logistics & Forward Supply Chain**
+**Forward Supply Chain & Resupply Planning**
 
 [Live application](https://predictive-logistics-sih-26251.vercel.app) · [Deployment guide](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Limitations](docs/LIMITATIONS_AND_ASSUMPTIONS.md)
 

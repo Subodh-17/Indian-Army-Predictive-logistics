@@ -148,6 +148,27 @@ def test_minimum_need_lifts_stock_to_lead_time_plus_three_days_and_never_exceeds
     from app.services.inventory import minimum_qty
     assert minimum_qty(100, 1.2, 150, 900) == 300          # 100 x (1.2 + 3) - 150 = 270, in 50-unit loads
     assert minimum_qty(100, 1.2, 150, 250) == 250
+    assert minimum_qty(10, 1.0, 500, 100) == 0             # floored at zero, never negative
+
+
+@pytest.mark.parametrize("stock", [0.5, 100.5])
+def test_allocation_handles_fractional_depot_stock_without_looping(snap, stock):
+    """LOG-01: fractional depot stock below 1 unit previously caused an infinite loop after int() truncation."""
+    s = Snapshot(snap.locations, snap.supplies, snap.routes, snap.vehicles, snap.positions, dict(snap.depot_stock), snap.weather)
+    for d in ("Depot_A", "Depot_B", "Depot_C"):
+        s.depot_stock[(d, "Water")] = stock
+    r = engine.compute(s, Params())
+    a = allocate(r, s)
+    shipped = {}
+    for row in a.rows:
+        for g in row.legs:
+            assert g.quantity > 0
+            if row.prio.item.supply_id == "Water":
+                shipped[g.depot] = shipped.get(g.depot, 0) + g.quantity
+    assert all(v <= int(stock) for v in shipped.values())
+    assert all(a.depot_stock_after[k] >= 0 for k in a.depot_stock_after)
+    water_rows = [x for x in a.rows if x.prio.item.supply_id == "Water"]
+    assert any(x.unmet and x.unmet_reason == "DEPOT STOCK" for x in water_rows)
 
 
 @pytest.mark.parametrize("d", (0, .2, .5))

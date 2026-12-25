@@ -59,7 +59,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Predictive Logistics & Forward Supply Chain \u2014 SIH PS 26251", description=config.DATA_NOTICE + " All telemetry is simulated.",
+app = FastAPI(title="Predictive Logistics & Forward Supply Chain", description=config.DATA_NOTICE + " All telemetry is simulated.",
               version="8.0.0", lifespan=lifespan,
               docs_url="/docs" if config.settings.enable_api_docs else None, redoc_url=None,
               openapi_url="/openapi.json" if config.settings.enable_api_docs else None)
