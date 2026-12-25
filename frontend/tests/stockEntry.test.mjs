@@ -5,7 +5,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { entryProblem, newEntryId, stockAfter } = require(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', '.cache', 'unit-tests', 'stockEntry.js'))
+const { entryProblem, newEntryId, stockAfter, submitDisabled } = require(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', '.cache', 'unit-tests', 'stockEntry.js'))
 
 test('the preview shows the stock each kind of entry leaves', () => {
   assert.equal(stockAfter('COUNT', 1200, '500'), 500)
@@ -26,4 +26,17 @@ test('entry numbers are accepted by the server pattern and never repeat', () => 
   const ids = Array.from({ length: 200 }, newEntryId)
   assert.ok(ids.every(i => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/.test(i)))
   assert.equal(new Set(ids).size, 200)
+})
+
+test('save again stays enabled after a lost reply even when reloaded stock fell below the issue (LOG-02)', () => {
+  // Normal invalid ISSUE (e.g. held stock dropped from 100 to 20, trying to issue 80) stays disabled.
+  assert.ok(entryProblem('ISSUE', 20, '80'))
+  assert.equal(submitDisabled(false, null, false, false, false), true)
+  // Retrying an unresolved entry id after status 0 / >=500 keeps "Save again" enabled.
+  assert.equal(submitDisabled(false, null, false, false, true), false)
+  // Still disabled while the retry request itself is in flight.
+  assert.equal(submitDisabled(true, null, false, false, true), true)
+  // Normal emptying rule is unchanged when not retrying.
+  assert.equal(submitDisabled(false, 0, true, false, false), true)
+  assert.equal(submitDisabled(false, 0, true, true, false), false)
 })

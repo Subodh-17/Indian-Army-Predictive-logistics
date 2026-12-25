@@ -8,6 +8,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from sqlalchemy import and_, delete, func, insert, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, models as m
@@ -297,6 +298,15 @@ class Duplicate(Exception):
     """An event with the same idempotency key was already applied."""
 
 
+def _is_duplicate_event_id(exc: IntegrityError) -> bool:
+    orig = getattr(exc, "orig", None)
+    diag = getattr(orig, "diag", None)
+    if getattr(diag, "constraint_name", None) == "iot_events_event_id_uq":
+        return True
+    msg = str(exc)
+    return "iot_events_event_id_uq" in msg or "UNIQUE constraint failed: iot_events.event_id" in msg
+
+
 def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     row = db.execute(select(m.InventoryRow).where(m.InventoryRow.location_id == ev["location_id"], m.InventoryRow.supply_id == ev["supply_id"])
                      .with_for_update()).scalar_one_or_none()
@@ -308,13 +318,22 @@ def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
             raise Duplicate(key)
     manual = ev.get("source") == "manual"
     applied = iot_svc.apply_event(float(row.stock), ev["event_type"], float(ev["quantity"]), allow_clip=not manual)
-    row.stock = applied.after
-    row.updated_at = datetime.now(timezone.utc)
     rec = m.IotEventRow(device_id=ev["device_id"], tag_id=ev["tag_id"], event_type=ev["event_type"], location_id=ev["location_id"],
                         supply_id=ev["supply_id"], quantity=ev["quantity"], stock_before=applied.before, stock_after=applied.after,
                         simulated=True, event_id=key or None, payload={"clipped_at_zero": applied.clipped, "note": ev.get("note"),
                                                               **({"source": "manual", "recorded_by": ev["recorded_by"]} if manual else {})})
-    db.add(rec)
+    try:
+        # Cross-location duplicate event_ids bypass the inventory row lock and hit iot_events_event_id_uq.
+        # A savepoint lets us convert that IntegrityError into Duplicate without aborting the caller's transaction.
+        with db.begin_nested():
+            db.add(rec)
+            db.flush()
+    except IntegrityError as e:
+        if key and _is_duplicate_event_id(e):
+            raise Duplicate(key) from e
+        raise
+    row.stock = applied.after
+    row.updated_at = datetime.now(timezone.utc)
     if commit:
         db.commit()
         snapshot_cache.invalidate()

@@ -79,8 +79,8 @@ def allocate(result, snap) -> Allocation:
                 key = (ev.depot_id, item.supply_id)
                 while row.allocated < target(row):
                     avail = dstock.get(key, 0)
-                    vs = [v for v, (d, _) in result.vehicles_eff.items() if d == ev.depot_id and cap[v] > 0 and serves.get(v, ev.id) == ev.id]
-                    if avail <= 0:
+                    vs = [v for v, (d, _) in result.vehicles_eff.items() if d == ev.depot_id and int(cap[v]) > 0 and serves.get(v, ev.id) == ev.id]
+                    if int(avail) <= 0:
                         reasons.add("DEPOT STOCK")
                         break
                     if not vs:
@@ -93,6 +93,9 @@ def allocate(result, snap) -> Allocation:
                     suff = [v for v in vs if cap[v] >= size]
                     veh = min(suff, key=cap.get) if suff else max(vs, key=cap.get)
                     q = int(min(q, cap[veh]))
+                    if q <= 0:
+                        reasons.add("DEPOT STOCK" if int(avail) <= 0 else "VEHICLE CAPACITY")
+                        break
                     cap[veh] -= q
                     dstock[key] = avail - q
                     row.allocated += q

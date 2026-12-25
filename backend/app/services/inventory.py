@@ -67,7 +67,7 @@ def replenishment_qty(status: str, safety: float, daily_demand: float, lead_days
 def minimum_qty(daily_demand: float, lead_days: float, stock: float, full_qty: int) -> int:
     """Minimum need of a critical item: the quantity that lifts its stock to the resupply time plus 3 days of forecast use (the
     WARNING cover limit), in 50-unit loads and never more than its full need."""
-    return min(full_qty, math.ceil((daily_demand * (lead_days + WARNING_LEAD_MARGIN_DAYS) - stock) / 50) * 50)
+    return max(0, min(full_qty, math.ceil((daily_demand * (lead_days + WARNING_LEAD_MARGIN_DAYS) - stock) / 50) * 50))
 
 
 def location_status(n_critical: int, n_warning: int) -> str:
