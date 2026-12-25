@@ -59,3 +59,37 @@ test('the decision flow claims no approval step and adds no quantities across su
   assert.match(t, /1 of 2 needs covered in full/)
   assert.doesNotMatch(t, /human approval|personnel|54,321|33,300|41,800/)
 })
+
+test('a slow reply never leaves the previous selection on screen, and a late reply for it is ignored', async () => {
+  // The probe renders nothing, so React needs only these few DOM members.
+  const doc = { nodeType: 9, addEventListener() {}, removeEventListener() {}, activeElement: null }
+  const root = { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', ownerDocument: doc, addEventListener() {}, removeEventListener() {} }
+  const saved = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch }
+  Object.assign(globalThis, { window: globalThis, document: doc, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true })
+  const replies = {}
+  globalThis.fetch = url => new Promise(resolve => { replies[url] = body => resolve({ ok: true, status: 200, json: async () => body }) })      // deliberately ignores the abort signal
+  try {
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    const { useApi } = await vite.ssrLoadModule('/src/api.ts')
+    const seen = []
+    const Probe = ({ path }) => { const s = useApi(path); seen.push({ path, data: s.data, loading: s.loading }); return null }
+    const app = createRoot(root)
+    const show = path => act(async () => { app.render(createElement(Probe, { path })) })
+    const reply = (url, body) => act(async () => { replies[url](body) })
+    const last = () => seen[seen.length - 1]
+
+    await show('/water'); await reply('/water', 'water')
+    assert.deepEqual(last(), { path: '/water', data: 'water', loading: false })
+    await show('/food')
+    assert.deepEqual(last(), { path: '/food', data: null, loading: true })
+    await show('/fuel'); await reply('/fuel', 'fuel'); await reply('/food', 'food')
+    assert.deepEqual(last(), { path: '/fuel', data: 'fuel', loading: false })
+    await show('/water')
+    assert.deepEqual(last(), { path: '/water', data: 'water', loading: true })      // already fetched: shown at once while it refreshes
+    for (const s of seen) assert.ok(s.data === null ? s.loading : s.path === '/' + s.data, JSON.stringify(s))
+    await act(async () => { app.unmount() })
+  } finally {
+    Object.assign(globalThis, saved)
+  }
+})
