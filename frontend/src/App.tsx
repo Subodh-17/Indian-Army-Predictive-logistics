@@ -315,6 +315,10 @@ function Shell() {
             </div>
           </header>
 
+          <div className="md:hidden border-b border-ln bg-footbg text-act px-3 py-1.5 text-xs" data-testid="scenario-notice">
+            <b>Fictional scenario</b> with generated data. Decision support only.
+          </div>
+
           {service.message && (
             <div role="alert" data-testid="service-banner" className={`border-b px-3 md:px-5 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-2 ${service.tone === 'wr' ? 'bg-warnbg border-wr text-wr' : 'bg-errbg border-cr text-errtx'}`}>
               <span className="min-w-0 flex-1 basis-64">{service.message}</span>
@@ -343,7 +347,7 @@ function Shell() {
 
           <footer className="hidden md:flex bg-footbg border-t border-ac/50 text-act px-4 py-1.5 text-xs items-center justify-between flex-wrap gap-2">
             <div>
-              <b>Decision support only.</b> Fictional scenario with simulated telemetry, not operational records. Final decisions remain with authorised personnel.
+              <b>Decision support only.</b> Fictional scenario with simulated telemetry, not operational records. The app does not approve or dispatch anything.
             </div>
             <div className="font-mono text-xs text-mu" data-testid="build-stamp" title="Commit the web app and API were built from">
               web {build.web ?? 'dev'} · api {build.api ?? (health ? 'unknown' : '…')}

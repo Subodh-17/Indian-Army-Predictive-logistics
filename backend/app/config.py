@@ -27,7 +27,7 @@ _TEMP_COMPAT_SSL_MODES = {"require"}
 _PLACEHOLDER = re.compile(r"(change[-_ ]?me|replace[-_ ]?me|your[-_ ]?(secret|password)|example|placeholder|todo|password123|secret123)", re.I)
 _KNOWN_WEAK_PASSWORDS = {"logistics", "postgres", "password", "admin", "root", "changeme", "123456", "letmein"}
 DATA_NOTICE = ("Illustrative scenario: fictional locations and simulated telemetry, not operational records. "
-               "Decision support only; final logistics decisions remain with authorised personnel.")
+               "Decision support only: the application does not approve or dispatch anything.")
 
 
 class ConfigError(RuntimeError):

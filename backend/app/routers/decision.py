@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from .. import repository as repo
 from ..schemas import PriorityOut
 from ..serializers import below_minimum, insight_dict, iso_date, item_dict, location_dict, route_dict, supply_plan
-from ..services import forecasting as F, model_service as ms, snapshot_cache
+from ..services import model_service as ms, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
 from ..services.domain import ND, NF, T0, Params, day_date
@@ -114,14 +114,13 @@ def dashboard(c: Ctx = Depends()):
     chart[-1]["forecast"] = s["actual"][-1]
     chart += [{"date": day_date(ND + k).date().isoformat(), "actual": None, "forecast": sum(i.fut[k] * i.scale for i in res.items)} for k in range(14)]
     h = repo.health(db)
-    bt = F.backtest(s["actual"], s["fit"])
     n_rec = h["counts"]["consumption"]
     base_res = res if res.params.is_baseline else snapshot_cache.get_or_load(db, Params())[1]
     at_risk = [i for i in res.items if i.status != "NORMAL"]
     return {
         "kpis": _kpis_dict(snap, res),
         "forecast_chart": chart, "scenario": res.params.as_dict(), "scenario_active": not res.params.is_baseline,
-        "system_status": st.engine_status(snap, res, base_res, n_rec, bt.mape, len(snap.positions)),
+        "system_status": st.engine_status(snap, res, base_res, n_rec, len(snap.positions)),
         "data_coverage": {"historical_days": ND, "forward_locations": len(snap.forward), "supply_types": len(snap.supplies), "historical_records": n_rec,
                           "depots": len(snap.depots), "routes": len(snap.routes), "vehicles": len(snap.vehicles)},
         "pipeline": [{"stage": "Consumption", "detail": f"{n_rec:,} records"}, {"stage": "Inventory", "detail": f"{len(res.items)} positions"},

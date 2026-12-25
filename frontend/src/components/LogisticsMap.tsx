@@ -191,7 +191,7 @@ export default function LogisticsMap({
                     <b>{r.id} · {r.depot} → {r.destination}</b>{isSel ? ' · SELECTED' : isAlt ? ' · alternative' : ''}<br />
                     {r.distance_km} km · ETA {r.eta_h.toFixed(1)} h (+{r.delay_h.toFixed(1)} h)<br />
                     Road {r.road_label} · weather {r.weather_level} · risk <b style={{ color: col }}>{riskLevel(r.risk)} ({Math.round(r.risk * 100)})</b><br />
-                    {r.terrain.type} · {r.terrain.elevation_label} · capacity {fx(r.vehicle_capacity)} units
+                    {r.terrain.type} · {r.terrain.elevation_label} · capacity {fx(r.vehicle_capacity)} scenario units
                   </Popup>
                   <Tooltip sticky>{r.id} · risk {Math.round(r.risk * 100)} · {r.eta_h.toFixed(1)} h</Tooltip>
                 </Polyline>
@@ -212,7 +212,7 @@ export default function LogisticsMap({
           {locs.filter(l => l.kind === 'DEPOT').map(l => (
             <Marker key={l.id} position={[l.lat, l.lon]} icon={depotIcon} title={`${l.name} (depot)`} alt={`${l.name} (depot)`}>
               <Tooltip permanent direction="bottom" offset={[0, 8]}>{l.id}{focus?.source === l.id ? ' · Source' : ''}</Tooltip>
-              <Popup><b>{l.name}</b><br />Depot · available capacity {fx(l.available_capacity)} units</Popup>
+              <Popup><b>{l.name}</b><br />Depot · available capacity {fx(l.available_capacity)} scenario units</Popup>
             </Marker>
           ))}
 
@@ -236,7 +236,7 @@ export default function LogisticsMap({
                 <Popup>
                   <b>{l.name}</b> · <b style={{ color: fill }}>{l.status}</b><br />
                   Inventory: {l.n_critical} critical · {l.n_warning} warning · {l.n_normal} normal<br />
-                  Min cover {l.min_days?.toFixed(1)} d ({l.min_supply}) · demand {fx(l.demand_per_day)} units/d<br />
+                  Min cover {l.min_days?.toFixed(1)} d ({l.min_supply})<br />
                   Best route {l.best_route} (risk {l.best_route_risk !== null ? Math.round(l.best_route_risk * 100) : '—'})
                 </Popup>
               </Marker>

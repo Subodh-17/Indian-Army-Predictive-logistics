@@ -16,7 +16,7 @@ export function whyNot(r: Route, sel: Route | undefined): string {
   const dr = Math.round((r.risk - sel.risk) * 100), de = r.eta_h - sel.eta_h, dc = r.vehicle_capacity - sel.vehicle_capacity
   if (dr !== 0) bits.push(`risk ${dr > 0 ? '+' : ''}${dr} pts`)
   if (Math.abs(de) >= 0.05) bits.push(`ETA ${de > 0 ? '+' : ''}${de.toFixed(1)} h`)
-  if (dc < 0) bits.push(`capacity ${fx(dc)} units`)
+  if (dc < 0) bits.push(`capacity ${fx(dc)} scenario units`)
   const tdr = Math.round((r.terrain.risk - sel.terrain.risk) * 100)
   if (tdr > 0) bits.push(`terrain risk +${tdr}`)
   return bits.join(' · ')
@@ -27,7 +27,7 @@ const CRITERIA: Criterion[] = [
   { label: 'Combined score', text: r => r.combined_score?.toFixed(2) ?? '—', value: r => r.combined_score ?? Infinity },
   { label: 'Travel time', text: r => `${r.eta_h.toFixed(1)} h`, value: r => r.eta_h },
   { label: 'Route risk', text: r => `${r.risk_level.toLowerCase()}, ${Math.round(r.risk * 100)}/100`, value: r => Math.round(r.risk * 100) },
-  { label: 'Vehicle capacity', text: r => `${fx(r.vehicle_capacity)} units`, value: r => r.vehicle_capacity, high: true },
+  { label: 'Vehicle capacity', text: r => `${fx(r.vehicle_capacity)} scenario units`, value: r => r.vehicle_capacity, high: true },
   { label: 'Distance', text: r => `${fx(r.distance_km)} km`, value: r => r.distance_km },
   { label: 'Road', text: r => r.road_label.toLowerCase() },
   { label: 'Weather risk', text: r => r.weather_level.toLowerCase() },
@@ -47,7 +47,7 @@ export default function RouteSelection({ data, onPick }: { data: Compare; onPick
     return vs.every(v => v === b) ? null : b
   }
   return (
-    <Card title={`Route to ${data.destination}`} meta={`${fx(data.required_units)} units to move`}>
+    <Card title={`Route to ${data.destination}`}>
       {sel ? (
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mb-1.5 text-md" data-testid="route-selected">
           <b>{sel.id}</b><span>{sel.depot} <span aria-hidden className="text-mu">→</span><span className="sr-only"> to </span> {sel.destination}</span>

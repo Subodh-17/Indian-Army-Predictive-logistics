@@ -1,5 +1,5 @@
 import { fx } from '../format'
-import { Card, Tag } from './ui'
+import { Card, Kpi, Tag } from './ui'
 
 export interface ModelsStatus {
   mode: string
@@ -15,6 +15,26 @@ export interface ScenarioEval {
 
 const LABEL: Record<string, string> = { 'statistical_ewma (existing)': 'Statistical baseline (EWMA)', ml_weather_adapter: 'Trained model + weather adapter', ml_plain: 'Trained model (plain)',
   naive_last: 'Last value', seasonal_naive_7: 'Seasonal naive (7 d)', trailing_mean_28: 'Trailing 28-day mean' }
+
+/** Error of the active forecast model over days 1 to 14 against repeating last week, from the evaluation report. */
+export function measuredError(m: ModelsStatus | null, sc: ScenarioEval | null): { model: number; naive: number } | null {
+  const a = m?.active_forecast_model, h14 = sc?.by_horizon_bucket?.h01_14
+  if (!a || !h14) return null
+  const model = h14[a.family !== 'machine_learning' ? 'statistical_ewma (existing)' : a.adapter === 'weather' ? 'ml_weather_adapter' : 'ml_plain']?.wape
+  const naive = h14.seasonal_naive_7?.wape
+  return model === undefined || naive === undefined ? null : { model, naive }
+}
+
+/** The one-day figure is shown only next to the 14-day figure and the weekly comparison: on its own it reads as better than the model is. */
+export function MeasuredErrorKpis({ err, oneDay, windowDays, loading }: { err: ReturnType<typeof measuredError>; oneDay: number; windowDays: number; loading: boolean }) {
+  if (!err) return <Kpi label="Measured error" value={loading ? '…' : '—'} sub={loading ? 'Loading' : 'The measured error could not be loaded.'} />
+  return (
+    <>
+      <Kpi label="Measured error, days 1 to 14" value={`${(err.model * 100).toFixed(1)}%`} sub={`Repeating last week gives ${(err.naive * 100).toFixed(1)}%. All bases and supplies, measured on generated scenario data.`} />
+      <Kpi label="Measured error, one day ahead" value={`${oneDay.toFixed(1)}%`} sub={`This selection, last ${windowDays} days, measured on generated scenario data.`} />
+    </>
+  )
+}
 
 /** Which model drives the application, which model is only evaluated, and how the rule-based engine fits in. */
 export default function ModelRoles({ m, sc }: { m: ModelsStatus | null; sc: ScenarioEval | null }) {

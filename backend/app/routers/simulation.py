@@ -30,11 +30,11 @@ def runs(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     return repo.list_simulations(db, limit)
 
 
-HIGHER_IS_BETTER = {"mean_days_cover", "allocated_units", "transport_capacity"}
+HIGHER_IS_BETTER = {"mean_days_cover", "transport_capacity"}
+# Only figures that do not add quantities of different supplies together.
 LABELS = {"critical_items": "Critical items", "warning_items": "Warning items", "shortage_locations": "Locations at shortage risk", "overall_risk_index": "Overall risk index",
-          "mean_days_cover": "Mean days of supply", "expected_shortage_units": "Expected shortage (units, 14 d)", "transport_need": "Transport need (units)",
-          "transport_capacity": "Transport capacity (units)", "capacity_deficit": "Capacity deficit (units)", "allocated_units": "Units allocated",
-          "unmet_after_allocation": "Unmet after allocation (units)", "mean_route_risk": "Mean route risk", "mean_eta_delay_h": "Mean ETA delay (h)", "weather_index": "Weather index"}
+          "mean_days_cover": "Mean days of supply", "transport_capacity": "Fleet capacity (scenario units)",
+          "unmet_items": "Needs not fully covered", "critical_below_minimum": "Critical items below minimum", "mean_route_risk": "Mean route risk", "mean_eta_delay_h": "Mean ETA delay (h)", "weather_index": "Weather index"}
 
 
 @router.get("/compare")
@@ -62,4 +62,4 @@ def compare(a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = 
     return {"a": {"id": a, "created_at": ra["created_at"], "params": ra["params"]}, "b": {"id": b, "created_at": rb["created_at"], "params": rb["params"]},
             "same_baseline": same, "metrics": metrics,
             "note": "Both runs start from the same baseline state; differences are caused by the scenario settings." if same else
-                    "WARNING: the baseline state differed between the two runs (stock or events changed in between), so differences mix scenario effects and baseline changes."}
+                    "WARNING: the baseline state differed between the two runs (stock, events or the planning rules changed in between), so differences mix scenario effects and baseline changes."}
