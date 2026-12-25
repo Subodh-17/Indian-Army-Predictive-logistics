@@ -8,7 +8,7 @@ import { usePalette } from '../theme'
 import { Async, Btn, act, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, GridHalf, KV, Meter, PageHeader, Panel, SearchInput, StatusTag, Tag, useToast } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
 import { formatCover, fx, NO_STOCKOUT, utcDate, utcStamp } from '../format'
-import { barPct, countByStatus, sortInventory, type SortKey } from '../insights'
+import { barPct, countByStatus, sortInventory, statusReason, stockoutRows, type SortKey } from '../insights'
 import { tone } from '../recommend'
 import type { InvItem, IotEvent, Status } from '../types'
 
@@ -171,7 +171,7 @@ export default function Inventory() {
                     const late = !unbounded && feasible && cur.days_left! < cur.lead_days!
                     const coverSentence = unbounded
                       ? `${NO_STOCKOUT} at the forecast demand.`
-                      : `Stock lasts ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
+                      : `Stock is expected to last ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
                     const leadSentence = feasible
                       ? ` Resupply takes ${cur.lead_days!.toFixed(1)} days${late ? ', so it would arrive too late.' : '.'}`
                       : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
@@ -192,7 +192,13 @@ export default function Inventory() {
                       />
                     )}
                   </Async>
+                  {statusReason(cur) && (
+                    <p className="m-0 mt-3 text-sm text-soft" data-testid="stockout-range">
+                      {statusReason(cur)} Earliest and latest assume that use stays at the top or the bottom of its forecast range every day.
+                    </p>
+                  )}
                   <div className="mt-3"><KV rows={[
+                    ...stockoutRows(cur),
                     ['In stock', `${fx(cur.stock)} scenario units`],
                     ['Safety stock', `${fx(cur.safety_stock)} scenario units${cur.below_safety ? ' (stock is below it)' : ''}`],
                     ['Use per day', `${fx(cur.daily_use)} scenario units`],

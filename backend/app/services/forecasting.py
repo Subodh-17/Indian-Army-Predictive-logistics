@@ -42,6 +42,12 @@ def mean_first(fut: list, k: int = 7) -> float:
     return sum(fut[:k]) / k
 
 
+def mean_range(fut: list, band: list, k: int = 7) -> tuple:
+    """Mean daily demand over the first k days if use stays at the bottom / the top of its daily range throughout; brackets mean_first()."""
+    return (sum(min(v, max(0.0, lo)) for v, (lo, _) in zip(fut[:k], band[:k], strict=True)) / k,
+            sum(max(v, hi) for v, (_, hi) in zip(fut[:k], band[:k], strict=True)) / k)
+
+
 @dataclass
 class Backtest:
     mape: float

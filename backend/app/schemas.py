@@ -104,6 +104,11 @@ class InventoryOut(BaseModel):
     theoretical_lead_days: float
     route_feasible: bool
     stockout_date: str | None
+    days_earliest: float | None
+    days_latest: float | None
+    stockout_earliest: str | None
+    stockout_latest: str | None
+    status_basis: str | None
     replenish_qty: int
     below_safety: bool
 

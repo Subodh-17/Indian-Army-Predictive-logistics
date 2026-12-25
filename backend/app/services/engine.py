@@ -28,6 +28,8 @@ class Item:
     stockout_date: object | None
     scale: float
     route_feasible: bool = True
+    earliest: float | None = None       # days of supply with use at the top of its range; None beyond the forecast outlook
+    latest: float | None = None
 
 
 @dataclass
@@ -106,6 +108,7 @@ def compute(snap: Snapshot, p: Params) -> Result:
         scale = dm(s.sensitivity)
         dem = ps.f7 * scale
         days = inv.days_of_supply(ps.stock, dem)
+        earliest, latest = inv.stockout_range(ps.stock, *(d * scale for d in ps.f7_range))
         ld = lead[ps.location_id]
         feas = loc_feasible[ps.location_id]
         st = inv.classify(days, ld, ps.stock, ps.safety_stock)
@@ -114,7 +117,7 @@ def compute(snap: Snapshot, p: Params) -> Result:
                           inv.replenishment_qty(st, ps.safety_stock, dem, ld, ps.stock),
                           inv.predicted_shortage(dem, ps.stock, 14),
                           day_date(snap.nd + days) if days is not None else None, scale,
-                          route_feasible=feas))
+                          route_feasible=feas, earliest=earliest, latest=latest))
 
     locs = []
     for loc in snap.forward:

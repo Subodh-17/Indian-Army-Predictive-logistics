@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 
-from .domain import CRITICAL, OK, WARNING, js_round
+from .domain import CRITICAL, NF, OK, WARNING, js_round
 
 # Single source of truth for the risk rules: used by classify()/predicted_shortage() below AND by the /api/inventory/risk-basis explanation.
 CRITICAL_MIN_DAYS = 3.0           # cover below this many days is CRITICAL
@@ -19,6 +19,12 @@ def days_of_supply(stock: float, daily_demand: float) -> float | None:
     if daily_demand <= 0 or stock > daily_demand * MAX_COVER_DAYS:
         return None
     return stock / daily_demand
+
+
+def stockout_range(stock: float, low_demand: float, high_demand: float) -> tuple:
+    """(earliest, latest) days of supply, from the highest and the lowest daily demand. None beyond the forecast outlook."""
+    within = lambda d: None if d is None or d > NF else d
+    return within(days_of_supply(stock, high_demand)), within(days_of_supply(stock, low_demand))
 
 
 def by_cover(item) -> float:
@@ -37,6 +43,13 @@ def classify(days: float | None, lead_days: float, stock: float, safety: float) 
     if stock < safety:
         return WARNING
     return OK
+
+
+def status_basis(status: str, days: float | None, lead_days: float) -> str | None:
+    """What raised the status in classify(): the expected stock-out date or stock below the safety level."""
+    if status == OK:
+        return None
+    return "expected_date" if days is not None and (status == CRITICAL or days < lead_days + WARNING_LEAD_MARGIN_DAYS) else "safety_stock"
 
 
 def predicted_shortage(daily_demand: float, stock: float, horizon_days: int = SHORTAGE_HORIZON_DAYS) -> int:
@@ -98,6 +111,8 @@ def risk_basis() -> dict:
             "These are rule-based indicators, not probabilities: they say nothing about how likely a shortage is.",
             "The thresholds are documented assumptions of this application, not calibrated against real operations.",
             "Only current stock and the consumption forecast are used; transport already under way and supply that is on order are not modelled.",
+            f"The earliest and latest stock-out assume that use stays at the top or the bottom of its 80% daily forecast range every day. They are not a probability "
+            f"for the date, are not given beyond the {NF}-day forecast, and never change the status, which uses the expected date.",
             "The forecast inherits its own error (see the Demand Forecast page); a more accurate forecast changes these figures.",
         ],
     }

@@ -1,5 +1,30 @@
 // Presentation rules over figures the API already computed. Nothing here recalculates risk, demand or allocation.
+import { NO_STOCKOUT, utcDate } from './format'
 import type { DashboardSummary, InvItem, Status, SupplyPlan } from './types'
+
+/** Earliest, expected and latest stock-out as label and text; empty for an API release without the range. */
+export function stockoutRows(i: InvItem): [string, string][] {
+  if (i.days_earliest === undefined || i.days_latest === undefined) return []
+  const at = (days: number | null, date: string | null | undefined, none: string) => (days === null ? none : `${utcDate(date)} (${days.toFixed(1)} days)`)
+  const beyond = 'Beyond the 30-day forecast'
+  return [
+    ['Earliest stock-out', at(i.days_earliest, i.stockout_earliest, beyond)],
+    ['Expected stock-out', at(i.days_left, i.stockout_date, NO_STOCKOUT)],
+    ['Latest stock-out', at(i.days_latest, i.stockout_latest, beyond)],
+  ]
+}
+
+/** Which figure the status rests on, and whether the earliest date would be too soon for a resupply that the expected date still allows. */
+export function statusReason(i: InvItem): string | null {
+  if (i.status_basis === undefined) return null
+  const label = i.status === 'CRITICAL' ? 'Critical' : i.status === 'WARNING' ? 'Warning' : 'Normal'
+  const why = i.status_basis === 'safety_stock' ? `${label} because stock is below the safety level, not because of a stock-out date.`
+    : i.status_basis === 'expected_date' ? `${label} because of the expected date, not the earliest.`
+      : 'Normal is judged on the expected date, not the earliest.'
+  const lead = i.route_feasible !== false ? i.lead_days : null
+  const onlyEarliestIsLate = lead !== null && i.days_earliest != null && i.days_earliest < lead && (i.days_left === null || i.days_left >= lead)
+  return why + (onlyEarliestIsLate ? ' If use stays at the top of its range, stock runs out before resupply arrives.' : '')
+}
 
 /** The positions that run out first: all that share the lowest cover as displayed (one decimal), so no single one is singled out by a hidden digit.
  *  The top-ranked decision is not always among them: priority also weighs criticality, volume and routes. */
