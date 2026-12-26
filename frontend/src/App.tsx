@@ -6,7 +6,7 @@ import { ThemeProvider, useTheme } from './theme'
 import type { Health, Loc } from './types'
 import { Btn, Loading, ToastProvider, useModal, useToast } from './components/ui'
 import { describeBuild } from './apiBase'
-import { roadLabel, utcDate, weatherLabel } from './format'
+import { disruptionText, roadLabel, utcDate, weatherLabel } from './format'
 import { createPoller, healthSignature } from './polling'
 import { describeService } from './serviceStatus'
 import Login from './pages/Login'
@@ -334,7 +334,7 @@ function Shell() {
 
           {scenarioActive && (
             <div className="bg-warnbg border-b border-wr text-wr px-4 py-1.5 text-sm flex gap-3 items-center flex-wrap" data-testid="scenario-banner">
-              SCENARIO ACTIVE: demand +{Math.round(scenario.demand * 100)}% · weather {weatherLabel(scenario.weather)} · road {roadLabel(scenario.road)} · fleet {Math.round(scenario.vehicles * 100)}%
+              SCENARIO ACTIVE: demand +{Math.round(scenario.demand * 100)}% · weather {weatherLabel(scenario.weather)} · road {roadLabel(scenario.road)} · fleet {Math.round(scenario.vehicles * 100)}%{disruptionText(scenario)}
               <Btn onClick={resetScenario}>Clear</Btn>
             </div>
           )}

@@ -7,6 +7,7 @@ import { planCounts, positionsText, situationText, soonestStockouts, supplyPlan 
 import { UNMET_TEXT } from '../recommend'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
+import ReportButton from '../components/ReportButton'
 import LogisticsMap from '../components/LogisticsMap'
 import { Async, Btn, DataTable, EmptyState, Metric, PageHeader, Panel, Tag } from '../components/ui'
 import { DashboardLegacyFallback } from '../components/DashboardLegacyFallback'
@@ -21,7 +22,7 @@ function heatCellClass(status: string): string {
 const DECISIONS_SHOWN = 6
 
 export default function Dashboard() {
-  const { route, navigate, sq, refreshKey, go, scenarioActive, resetScenario } = useApp()
+  const { route, navigate, sq, refreshKey, go, scenario, scenarioActive, resetScenario } = useApp()
   const summary = useApi<DashboardSummary>('/api/dashboard/summary' + (sq ? sq + '&' : '?') + 'limit=20', refreshKey)
   const [mobileMapOpen, setMobileMapOpen] = useState(false)
   const [showAll, setShowAll] = useState(false)
@@ -56,7 +57,7 @@ export default function Dashboard() {
       <PageHeader
         title="Dashboard"
         subtitle={scenarioActive ? 'What needs a decision under the scenario you applied.' : 'What needs a decision, and what the current plan can and cannot cover.'}
-        action={scenarioActive ? <Btn onClick={resetScenario} data-testid="dash-reset-scenario">Clear scenario</Btn> : undefined}
+        action={<span className="flex flex-wrap gap-2">{scenarioActive && <Btn onClick={resetScenario} data-testid="dash-reset-scenario">Clear scenario</Btn>}<ReportButton scenario={scenario} /></span>}
       />
 
       {summary.error && !summary.data && shouldUseLegacyDashboardFallback(summary.error) ? (
@@ -74,7 +75,7 @@ export default function Dashboard() {
           const plan = data.transport
           const supplies = supplyPlan(data)
           const counts = supplies && planCounts(supplies)
-          const available = data.vehicles.filter(v => v.available).length
+          const available = data.vehicles.filter(v => v.available && v.effective_capacity > 0).length
           const topDecision = data.decisions[0]
           // Ignore ids in the URL that this data set does not contain.
           const selectedLoc = urlLoc && data.locations.some(l => l.id === urlLoc) ? urlLoc : null
@@ -253,15 +254,16 @@ export default function Dashboard() {
                     )}
                   </div>
                   <details className="mt-3 text-sm">
-                    <summary className="cursor-pointer text-tx py-1">Fleet: {available} of {data.vehicles.length} vehicles available</summary>
+                    <summary className="cursor-pointer text-tx py-1">Fleet: {available} of {data.vehicles.length} vehicles available, {data.vehicles.filter(v => v.loaded).length} used in this plan</summary>
                     <div className="mt-2">
-                      <DataTable compact label="Vehicle fleet capacity" head={['Vehicle', 'Depot', 'Carries', 'State']}>
+                      <DataTable compact label="Vehicle fleet capacity" head={['Vehicle', 'Depot', 'Route', 'Loaded', 'Used']}>
                         {data.vehicles.map(v => (
                           <tr key={v.id}>
                             <td title={v.vehicle_type}>{v.id}</td>
                             <td>{v.depot_id}</td>
-                            <td className="tabular-nums">{fx(v.effective_capacity)}</td>
-                            <td><Tag tone={v.available ? 'ok' : 'cr'}>{v.available ? 'Available' : 'Unavailable'}</Tag></td>
+                            <td>{v.route ?? '—'}</td>
+                            <td className="tabular-nums whitespace-nowrap">{fx(v.loaded ?? 0)} of {fx(v.effective_capacity)}</td>
+                            <td>{v.effective_capacity > 0 ? <span className="tabular-nums">{v.used_pct ?? 0}%</span> : <Tag tone="cr">Unavailable</Tag>}</td>
                           </tr>
                         ))}
                       </DataTable>
