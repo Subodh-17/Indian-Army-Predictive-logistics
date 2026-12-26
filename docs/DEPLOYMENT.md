@@ -79,7 +79,7 @@ Deployment checklist for a person with a Render account: create the Blueprint; s
 `/api/health/live` (process), `/api/health/ready` (database + start-up complete; use for probes), `/api/health` (components), `/api/health/detail` (models, data coverage, counters; host name for administrators only). Executed in V7.1 (local stack, API as the data-only role): clean restart keeps users, data and saved scenario runs; with PostgreSQL stopped `ready` returns 503 and data endpoints a generic 503, and everything recovers when PostgreSQL returns, without restarting the API.
 
 ## 7. Not covered
-Backups and restore drills, TLS termination, log shipping, horizontal scaling (limits and lock-outs are per process), zero-downtime migrations.
+Automatic backups (manual ones: section 8.6), TLS termination, log shipping, horizontal scaling (limits and lock-outs are per process), zero-downtime migrations.
 
 ## 8. Hosted release (Vercel, Render, Supabase)
 
@@ -125,3 +125,16 @@ python scripts/smoke_test.py --url https://predictive-logistics-sih-26251.vercel
 * `/api/health` reports the database, start-up and both models. Signed-in users see error counters and the schema version on the System page. Render keeps the structured request log.
 * If the database is briefly unreachable, the API answers 503 and recovers by itself. The web client says what is unavailable and offers a retry.
 * Render's free plan stops the API after about 15 minutes without traffic. The next visitor waits up to a minute. There is one instance and no failover, so expect short outages at each deploy.
+
+### 8.6 Back up and restore
+The free Supabase plan makes no backups, so take one before every database change. `pg_dump` must be version 17 or newer. `$OWNER_URL` is the owner's direct or session-pooler address, not the transaction pooler (port 6543).
+```bash
+pg_dump --format=custom --no-owner --schema=public --schema=app_internal --file=logistics.dump "$OWNER_URL"
+```
+The file holds password hashes and the audit log: keep it private and out of Git. A backup counts only after a test restore into an empty database that is not the live one:
+```bash
+psql "$TEST_URL" -c 'CREATE EXTENSION postgis'
+pg_restore --list logistics.dump | grep -vE ' SCHEMA - public | COMMENT - SCHEMA public ' > logistics.list
+pg_restore --exit-on-error --no-owner --use-list=logistics.list --dbname="$TEST_URL" logistics.dump
+```
+Without the edited list the restore stops at "schema public already exists". The roles named in the grants (`plsd_*`) must exist on the target; migration `0005` creates them. Tried on 2026-12-26 on a local PostgreSQL 18: with the example scenario at schema `0006` all 18 tables had identical content after the restore; at schema `0004`, without data, the same tables, indexes and policies came back. One thing is not carried over: the policy that `0006` puts on `spatial_ref_sys`, the public reference table of PostGIS. It was not run against Supabase.
