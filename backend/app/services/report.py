@@ -56,10 +56,10 @@ def build(res, alloc, sim: dict, vehicles: list, uneven: list, forecast_model: s
         r = plan.get((pr.item.location_id, pr.item.supply_id))
         if r:
             dispatch.append([k, pr.item.location_id, pr.item.supply_id, r.need, r.allocated, r.unmet, legs(r) + (f" (short: {r.unmet_reason.lower()})" if r.unmet else ""), why(r, pr.item)])
-    routes = [[r.id, r.depot_id, r.dest_id, round(r.eta, 1), round(r.risk * 100), (rt.blocked_reason(r, rt.depot_capacity(res.vehicles_eff, r.depot_id)) or "Open").capitalize()] for r in res.routes]
+    routes = [[r.id, r.depot_id, r.dest_id, "—" if (blk := rt.blocked_reason(r, rt.depot_capacity(res.vehicles_eff, r.depot_id))) else round(r.eta, 1), "—" if blk else round(r.risk * 100), (blk or "Open").capitalize()] for r in res.routes]
     changed = "" if p.is_baseline else "<h2>What the disruption changes</h2>" + table(["Measure", "Baseline", "This scenario"], [[l, b[k], a[k]] for l, k in metrics]) + "<ul>" + "".join(f"<li>{escape(x)}</li>" for x in sim["explanation"]) + "</ul>"
     parts = lambda rows: "; ".join(f"{r['location']} {fx(r['quantity'])}" for r in rows)
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Logistics planning report</title><style>{CSS}</style></head><body>
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Logistics planning report</title><style>{CSS}</style></head><body>
 <h1>Logistics planning report</h1><p>Scenario clock: {T0:%d %b %Y %H:%M} UTC</p>
 <p class="note">Fictional scenario with simulated data. Decision support only: a person must review and approve any movement.</p>
 <h2>Scenario</h2><ul>{"".join(f"<li>{escape(x)}</li>" for x in scenario_lines(p))}</ul>{changed}
@@ -67,8 +67,7 @@ def build(res, alloc, sim: dict, vehicles: list, uneven: list, forecast_model: s
 <h2>Replenishment plan, in priority order</h2>{table(["#", "Base", "Supply", "Need", "Planned", "Short", "Delivery", "Why"], dispatch)}
 <h2>Routes</h2>{table(["Route", "Depot", "Base", "ETA (hours)", "Risk (0 to 100)", "State"], routes)}
 <h2>Vehicle use in this plan</h2>{table(["Vehicle", "Depot", "Route", "Can carry", "Loaded", "Used"], [[v["vehicle"], v["depot"], v["route"] or "Not used", v["capacity"], v["loaded"], "Unavailable" if v["used_pct"] is None else f"{v['used_pct']}%"] for v in vehicles])}
-<h2>Uneven stock between bases</h2>{table(["Supply", "Short at", "Spare at", "Share of shortage the spare stock could cover"], [[u["supply"], parts(u["short"]), parts(u["spare"]), f"{u['coverable_pct']}%"] for u in uneven])}
-<p>The data has no roads between bases, so moving spare stock is an option to examine and is not part of the plan above.</p>
+<h2>Uneven stock between bases</h2>{table(["Supply", "Short at", "Spare at", "Share of shortage the spare stock could cover"], [[u["supply"], parts(u["short"]), parts(u["spare"]), f"{u['coverable_pct']}%"] for u in uneven])}{"<p>The data has no roads between bases, so moving spare stock is an option to examine and is not part of the plan above.</p>" if uneven else ""}
 <h2>How the figures were made</h2><ul><li>Demand forecast: {escape(forecast_model)}, adjusted for the scenario. It has not been tested on real demand.</li>
 <li>Status comes from fixed rules on days of supply and resupply time. It is not a probability.</li>
 <li>The plan is a priority heuristic within depot stock and vehicle capacity. One vehicle serves one route. Another plan could sometimes do better.</li>
