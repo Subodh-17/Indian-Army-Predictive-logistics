@@ -232,3 +232,5 @@ def test_anyone_can_preview_a_simulation_and_nothing_is_saved(client, anon_clien
     assert r.json()["run_id"] is None and {**r.json(), "run_id": 0} == {**saved, "run_id": 0}
     assert len(anon_client.get("/api/simulation/runs?limit=100").json()) == min(100, len(runs) + 1), "only the operator's run was stored"
     assert anon_client.get("/api/simulation/preview", params={"demand": 0.9}).status_code == 422
+    for bad in ("demand=nan", "demand=inf", "demand=-0.1", "weather=1.5", "road=2", "vehicles=0.1"):
+        assert anon_client.get(f"/api/simulation/preview?{bad}").status_code == 422, bad

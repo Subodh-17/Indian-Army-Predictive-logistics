@@ -40,7 +40,7 @@ def weekly_profile(base: list) -> list | None:
     n = len(base)
     if n < 49:
         return None
-    seen, cut = _weekday_means(base, 0, n - 21), n - 21
+    seen, cut = _weekday_means(base[:n - 21], 0, n - 21), n - 21
     err_learned = err_curve = 0.0
     for d in range(cut, n - 3):
         around = sum(base[d - 3:d + 4]) / 7

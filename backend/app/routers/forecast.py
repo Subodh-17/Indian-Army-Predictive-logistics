@@ -63,7 +63,7 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
     else:
         method = ("Statistical time-series model (not a trained ML model): weather-adjusted EWMA (alpha 0.2) + damped linear trend (0.5 x recent 7-day slope) + weekly seasonality. Deterministic.")
         caveat = ("The scenario history is generated from the same weather and weekly-seasonality structure this model assumes, so low error is expected and is not "
-                  "evidence of real-world accuracy. On test demand built differently the error over days 1 to 14 rose from 4% to between 4% and 16%.")
+                  "evidence of real-world accuracy. On test demand built differently the error over days 1 to 14 rose from 4% to between 4% and 17%.")
         seasonality = "Weekly cycle removed from history and re-applied to the forecast: a fixed curve (+/-8%), or weekday factors learned from the history when those clearly fit it better."
     preview = repo.ml_preview(db, location, supply, horizon) if fam == "statistical" else None
     return {

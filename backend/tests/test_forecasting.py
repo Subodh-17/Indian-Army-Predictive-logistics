@@ -109,3 +109,30 @@ def test_on_demand_it_did_not_generate_the_forecaster_beats_repeating_last_week(
     for breaks in ({"week"}, {"week", "weather", "outlook", "shift", "spikes"}):
         s = X.score(breaks)
         assert s["statistical"] < s["same day last week"], (breaks, s)
+
+
+def test_weekly_profile_does_not_peek_into_holdout_when_fitting_candidate(monkeypatch):
+    seen_lengths = []
+    orig = F._weekday_means
+
+    def spy(base, start, end):
+        seen_lengths.append((len(base), start, end))
+        return orig(base, start, end)
+
+    monkeypatch.setattr(F, "_weekday_means", spy)
+    week = [1.3, 1.1, 1.0, 1.0, 0.95, 0.65, 1.0]
+    hist = _weekday_history(week)
+    F.weekly_profile(hist)
+    assert seen_lengths[0] == (len(hist) - 21, 0, len(hist) - 21), "candidate factors must only see base[:cut]"
+
+
+def test_committed_forecast_stress_report_matches_current_forecaster():
+    import json
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root / "ml"))
+    import stress_statistical_forecast as X
+    saved = json.loads((root / "ml" / "reports" / "forecast_stress_eval.json").read_text(encoding="utf-8"))
+    got = {name: X.score(b) for name, b in X.CASES.items()}
+    assert got == saved["wape"], "ml/reports/forecast_stress_eval.json is stale; re-run python ml/stress_statistical_forecast.py"

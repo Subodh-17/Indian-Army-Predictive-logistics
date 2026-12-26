@@ -135,7 +135,7 @@ with sync_playwright() as p:
     check('Risk basis', 'trained shortage-onset model is reported as NOT used for these statuses', 'Not used for these statuses' in pg.inner_text('[data-testid=shortage-model-status]'))
     # simulation: viewer can apply but not run/save
     go(pg, 'Simulation')
-    saved = "fetch('/api/simulation/runs?limit=100').then(r => r.json()).then(r => r.length)"
+    saved = "fetch('/api/simulation/runs?limit=100').then(r => r.json()).then(r => [r.length, r.length ? r[0].id : null])"
     n_saved = pg.evaluate(saved); pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('[data-testid=sim-headline]', timeout=20000)
     check('Viewer', 'viewer can run a simulation, which is not saved', pg.evaluate(saved) == n_saved and pg.locator('[data-testid=sim-readonly]').count() == 1)
     pg.fill('#sd', '30') if False else pg.evaluate("() => { const e = document.getElementById('sd'); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, '30'); e.dispatchEvent(new Event('input', {bubbles: true})) }")
