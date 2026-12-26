@@ -1,8 +1,8 @@
 """Decision-support allocation: ranked needs -> feasible routes -> vehicle loads, within real depot stock and vehicle capacity.
 
 First pass: every critical item gets its minimum need before any item gets more. Bases with the fewest open routes go first, because no
-other truck can reach them. The minimum need of a critical item is the quantity that lifts its stock to the resupply time plus 3 days of
-forecast use, never more than its full need (inventory.minimum_qty).
+other truck can reach them. The minimum need of a critical item is the quantity that leaves 3 days of forecast use once
+it arrives, never more than its full need (inventory.minimum_qty).
 Second pass: items are topped up to their full need in priority-score order.
 In both passes the routes to a base are tried in combined-score order, and the depot ships at most its remaining stock of that supply.
 A vehicle serves one route per plan. Vehicles already on the route are filled first; a new one is the smallest that can carry what the

@@ -58,16 +58,17 @@ def predicted_shortage(daily_demand: float, stock: float, horizon_days: int = SH
 
 
 def replenishment_qty(status: str, safety: float, daily_demand: float, lead_days: float, stock: float) -> int:
-    """Quantity to move = safety + demand over (lead + 5 d buffer) - stock, rounded to 50-unit loads."""
+    """Quantity to move = safety + 5 days of demand - what is left when the delivery arrives, rounded to 50-unit loads.
+    Use that could not happen because the stock had run out is not added to the need."""
     if status == OK:
         return 0
-    return max(0, js_round((safety + daily_demand * (lead_days + 5) - stock) / 50) * 50)
+    return max(0, js_round((safety + daily_demand * 5 - max(0, stock - daily_demand * lead_days)) / 50) * 50)
 
 
 def minimum_qty(daily_demand: float, lead_days: float, stock: float, full_qty: int) -> int:
-    """Minimum need of a critical item: the quantity that lifts its stock to the resupply time plus 3 days of forecast use (the
+    """Minimum need of a critical item: the quantity that leaves 3 days of forecast use once it arrives (the
     WARNING cover limit), in 50-unit loads and never more than its full need."""
-    return max(0, min(full_qty, math.ceil((daily_demand * (lead_days + WARNING_LEAD_MARGIN_DAYS) - stock) / 50) * 50))
+    return max(0, min(full_qty, math.ceil((daily_demand * WARNING_LEAD_MARGIN_DAYS - max(0, stock - daily_demand * lead_days)) / 50) * 50))
 
 
 def location_status(n_critical: int, n_warning: int) -> str:
@@ -95,8 +96,8 @@ def risk_basis() -> dict:
         "source": (
             "Days of supply = current stock / mean daily forecast demand over the next %d days "
             "(null when no stock-out falls within %d days). "
-            "Lead time = 1 day + the fastest usable corridor's ETA; it is null when no corridor is usable. "
-            "Status, quantity and priority then still use the theoretical ETA of the fastest closed or unserved corridor, "
+            "Lead time = 1 day + the supply delay of the scenario + the fastest usable corridor's ETA; it is null when no corridor is usable. "
+            "Status, quantity and priority then still use the theoretical ETA of the slowest closed or unserved corridor, "
             "so an item can be NORMAL although nothing can reach the location."
             % (DEMAND_WINDOW_DAYS, MAX_COVER_DAYS)
         ),

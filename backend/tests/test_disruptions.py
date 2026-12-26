@@ -1,0 +1,145 @@
+"""Closed routes, depots out of use, supply delay, uneven stock, vehicle use and the planning report."""
+from dataclasses import replace
+
+import pytest
+
+from app.serializers import route_dict, vehicle_use
+from app.services import engine, report, simulation
+from app.services.allocation import allocate
+from app.services.balance import uneven_stock
+from app.services.domain import Params
+
+
+def plan(snap, p):
+    res = engine.compute(snap, p)
+    return res, allocate(res, snap)
+
+
+def test_a_closed_route_carries_nothing_and_is_reported_closed(snap):
+    res, a = plan(snap, Params(closed_routes=("R03",)))
+    assert "R03" not in {g.route for r in a.rows for g in r.legs} and "R03" in {g.route for r in plan(snap, Params())[1].rows for g in r.legs}
+    d = route_dict(res.route("R03"), res)
+    assert not d["feasible"] and d["blocked_reason"] == "ROUTE CLOSED"
+
+
+def test_the_explanation_of_a_closed_route_matches_the_plan(snap):
+    out = simulation.run(snap, Params(closed_routes=("R03",)))
+    text = " ".join(out["explanation"])
+    assert "Supplies now travel to Base_04 by R08 only" in text and "No usable route is left" not in text
+    assert out["after"]["unmet_items"] < out["before"]["unmet_items"] and "at the cost of the smaller deliveries" in text
+    assert {r["id"] for r in out["routes"] if r["blocked_reason"]} == {"R03"}
+    both = " ".join(simulation.run(snap, Params(closed_routes=("R03", "R08")))["explanation"])
+    assert "No usable route is left to Base_04" in both and "now travel to" not in both
+
+
+def test_losing_a_route_or_depot_never_looks_harmless(snap):
+    base = engine.compute(snap, Params())
+    for p in (Params(closed_routes=("R03",)), Params(closed_routes=("R08",)), Params(closed_depots=("Depot_B",))):
+        out = simulation.run(snap, p)
+        lost = {(x["location"], x["supply"]) for x in out["smaller_deliveries"]}
+        assert ("Base_04", "Water") in lost and "Water to Base_04" in " ".join(out["explanation"])
+        assert all(x["after"] < x["before"] for x in out["smaller_deliveries"])
+    every = tuple(r.id for r in snap.routes)
+    assert engine.compute(snap, Params(closed_routes=every)).risk_index > base.risk_index
+    harsh = dict(demand=.2, weather=.6, road=.5)
+    one, two = (engine.compute(snap, Params(**harsh, closed_routes=r)) for r in (("R03",), ("R03", "R08")))
+    assert two.risk_index >= one.risk_index and two.need >= one.need
+    assert not simulation.run(snap, Params())["smaller_deliveries"]
+
+
+def test_only_bases_that_used_the_closed_route_are_sent_another_way(snap):
+    assert "now travel to" not in " ".join(simulation.run(snap, Params(closed_routes=("R01",)))["explanation"])
+    text = " ".join(simulation.run(snap, Params(weather=.5, closed_routes=("R08",)))["explanation"])
+    assert "R08 loses the most time" not in text and "loses the most time" in text
+
+
+def test_a_long_delay_names_the_needs_that_run_out_first(snap):
+    out = simulation.run(snap, Params(delay_days=3))
+    assert out["after"]["out_before_delivery"] > out["before"]["out_before_delivery"]
+    assert "run out before a delivery can arrive" in " ".join(out["explanation"])
+    cut = simulation.run(snap, Params(delay_days=3, closed_routes=()))["after"]
+    assert cut["unreachable_needs"] == 0
+    cut = simulation.run(snap, Params(delay_days=3, closed_routes=tuple(r.id for r in snap.routes)))
+    assert cut["after"]["out_before_delivery"] == cut["after"]["unreachable_needs"] == cut["after"]["needs"] and "no usable route)" in " ".join(cut["explanation"]) and "d to resupply" not in " ".join(cut["explanation"])
+    late = engine.compute(snap, Params(delay_days=7))
+    for i in late.items:                                                                # nothing is added for use that could not happen
+        assert i.qty <= i.safety + i.dem * 5 + 50
+
+
+def test_a_lost_depot_takes_its_stock_vehicles_and_routes(snap):
+    res, a = plan(snap, Params(closed_depots=("Depot_A",)))
+    assert all(cap == 0 for d, cap in res.vehicles_eff.values() if d == "Depot_A")
+    assert all(g.depot != "Depot_A" for r in a.rows for g in r.legs)
+    assert {route_dict(e, res)["blocked_reason"] for e in res.routes if e.depot_id == "Depot_A"} == {"DEPOT OUT OF USE"}
+    cut_off = [r for r in a.rows if r.prio.item.location_id == "Base_03"]            # Depot_A is its only supplier
+    assert cut_off and all(r.allocated == 0 and r.unmet_reason == "NO FEASIBLE ROUTE" for r in cut_off)
+    assert any("No usable route is left to Base_03" in x for x in simulation.run(snap, Params(closed_depots=("Depot_A",)))["explanation"])
+
+
+def test_a_supply_delay_lengthens_every_lead_time_by_exactly_that_much(snap):
+    base, late = engine.compute(snap, Params()), engine.compute(snap, Params(delay_days=3))
+    assert all(b.lead - a.lead == pytest.approx(3) for a, b in zip(base.items, late.items, strict=True))
+    assert late.n_critical > base.n_critical and late.need > base.need
+
+
+def test_plans_stay_within_vehicle_and_depot_limits_under_disruption(snap):
+    for p in (Params(closed_routes=("R03",)), Params(closed_depots=("Depot_B",)), Params(delay_days=7), Params(.5, 1, 1, .5, ("R01", "R08"), ("Depot_C",), 7)):
+        res, a = plan(snap, p)
+        for v in vehicle_use(a, res):
+            assert v["loaded"] <= v["capacity"] and (v["used_pct"] is None) == (v["capacity"] == 0)
+        assert min(a.depot_stock_after.values()) >= 0
+        assert sum(v["loaded"] for v in vehicle_use(a, res)) == a.used
+
+
+def test_spare_stock_is_only_what_a_base_holds_above_its_own_target(snap):
+    res = engine.compute(snap, Params())
+    rows = uneven_stock(res)
+    assert rows
+    items = {(i.location_id, i.supply_id): i for i in res.items}
+    for r in rows:
+        assert r["coverable"] == min(r["need"], r["spare_total"]) > 0
+        for s in r["spare"]:
+            i = items[s["location"], r["supply"]]
+            left = i.stock - s["quantity"]
+            assert i.status == "NORMAL" and left >= i.safety + i.dem * (i.lead + 5)
+    assert not {s["location"] for r in rows for s in r["spare"]} & {i.location_id for i in res.items if i.supply_id == r["supply"] and i.qty}
+
+
+def test_the_report_holds_the_plan_and_escapes_its_values(snap):
+    bad = replace(snap, routes=[replace(r, id="<b>x</b>") if r.id == "R05" else r for r in snap.routes])
+    p = Params(closed_routes=("R03",), delay_days=2)
+    res, a = plan(bad, p)
+    html = report.build(res, a, simulation.run(bad, p), vehicle_use(a, res), uneven_stock(res), "statistical")
+    assert "<b>x" not in html and "&lt;b&gt;x" in html
+    assert "Closed routes: R03" in html and "Supply delay 2 days" in html and "What the disruption changes" in html
+    for r in a.rows:
+        assert f"<td>{r.prio.item.location_id}</td><td>{r.prio.item.supply_id}</td>" in html
+    assert "available on" not in html                                                  # the plan's own reasons, not the stand-alone advice
+    base_res, base_a = plan(snap, Params())
+    assert "What the disruption changes" not in report.build(base_res, base_a, simulation.run(snap, Params()), [], [], "statistical")
+
+
+# ---------------- API (needs the test database)
+def test_api_applies_disruptions_and_rejects_unknown_ids(anon_client):
+    base = anon_client.get("/api/allocation").json()
+    shut = anon_client.get("/api/allocation", params={"closed_depots": "Depot_A"}).json()
+    again = anon_client.get("/api/allocation").json()
+    assert shut["fleet_capacity"] < base["fleet_capacity"] and again == base            # the cache keeps the two scenarios apart
+    assert base["uneven_stock"] and {v["vehicle"] for v in base["vehicle_use"]} == {f"V00{n}" for n in range(1, 9)}
+    for q in ({"closed_routes": "R99"}, {"closed_depots": "Base_01"}, {"closed_routes": "R01;drop"}, {"delay_days": 8}):
+        assert anon_client.get("/api/allocation", params=q).status_code == 422, q
+        assert anon_client.get("/api/simulation/preview", params=q).status_code == 422, q
+
+
+def test_api_serves_the_report_as_a_download(anon_client):
+    r = anon_client.get("/api/report", params={"closed_routes": "R03"})
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"] and r.headers["content-type"].startswith("text/html")
+    assert "Closed routes: R03" in r.text and "Fictional scenario" in r.text
+
+
+def test_operator_can_save_and_compare_a_disruption(operator_client):
+    ids = [operator_client.post("/api/simulation/run", json=b).json()["run_id"] for b in ({}, {"closed_depots": ["Depot_A"], "delay_days": 1})]
+    out = operator_client.get("/api/simulation/compare", params={"a": ids[0], "b": ids[1]}).json()
+    assert out["same_baseline"] and out["b"]["params"]["closed_depots"] == ["Depot_A"]
+    assert {m["metric"]: m["better"] for m in out["metrics"]}["critical_below_minimum"] == {m["metric"]: m["better"] for m in out["metrics"]}["smaller_deliveries"] == "a"
+    assert operator_client.post("/api/simulation/run", json={"closed_routes": ["R99"]}).status_code == 422

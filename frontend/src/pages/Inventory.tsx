@@ -10,7 +10,7 @@ import { LineChartBox } from '../components/Charts'
 import { formatCover, fx, NO_STOCKOUT, utcDate, utcStamp } from '../format'
 import { barPct, countByStatus, sortInventory, statusReason, stockoutRows, type SortKey } from '../insights'
 import { tone } from '../recommend'
-import type { InvItem, IotEvent, Status } from '../types'
+import type { Allocation, InvItem, IotEvent, Status } from '../types'
 
 interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number | null }
 interface IotResult {
@@ -174,7 +174,7 @@ export default function Inventory() {
                       : `Stock is expected to last ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
                     const leadSentence = feasible
                       ? ` Resupply takes ${cur.lead_days!.toFixed(1)} days${late ? ', so it would arrive too late.' : '.'}`
-                      : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
+                      : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (slowest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
                     return (
                       <p className={`m-0 mb-3 text-base ${late || (!feasible && cur.status !== 'NORMAL') ? 'text-cr' : 'text-tx'}`} data-testid="position-summary">
                         {coverSentence}{leadSentence}
@@ -216,6 +216,8 @@ export default function Inventory() {
         )}
       </Async>
 
+      <UnevenStockPanel />
+
       <RiskBasis refreshKey={refreshKey} />
 
       <GridHalf>
@@ -244,6 +246,35 @@ export default function Inventory() {
       {flow && <IotFlow state={flow} />}
       <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
     </div>
+  )
+}
+
+/** Supplies that run short at one base while another holds more than its own resupply target. */
+function UnevenStockPanel() {
+  const { sq, refreshKey } = useApp()
+  const plan = useApi<Allocation>('/api/allocation' + sq, refreshKey)
+  if (plan.data && !plan.data.uneven_stock) return null        // an older API release does not send it
+  const at = (x: { location: string; quantity: number; days_left: number | null }) => `${x.location}: ${fx(x.quantity)} (${formatCover(x.days_left)} d left)`
+  return (
+    <Panel title="Uneven stock between bases" meta="Supplies that are short at one base while another base has more than it needs to last until resupply.">
+      <Async state={plan} what="stock balance">
+        {d => d.uneven_stock?.length ? (
+          <div data-testid="uneven-stock">
+            <DataTable compact label="Uneven stock between bases" head={['Supply', 'Short at', 'Spare at', 'Spare stock could cover']}>
+              {d.uneven_stock.map(u => (
+                <tr key={u.supply}>
+                  <td>{u.supply}</td>
+                  <td className="tabular-nums">{u.short.map(x => <div key={x.location}>{at(x)}</div>)}</td>
+                  <td className="tabular-nums">{u.spare.map(x => <div key={x.location}>{at(x)}</div>)}</td>
+                  <td className="tabular-nums whitespace-nowrap">{fx(u.coverable)} of {fx(u.need)} ({u.coverable_pct}%)</td>
+                </tr>
+              ))}
+            </DataTable>
+            <p className="m-0 mt-2 text-sm text-soft">Quantities are in scenario units. The data has no roads between bases, so this is an option to examine. The transport plan does not use it.</p>
+          </div>
+        ) : <p className="m-0 text-soft" data-testid="uneven-stock">No base has spare stock of a supply that another base is short of.</p>}
+      </Async>
+    </Panel>
   )
 }
 

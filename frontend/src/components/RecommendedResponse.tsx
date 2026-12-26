@@ -1,7 +1,7 @@
 import { qs, scenarioQs, useApi } from '../api'
 import { formatCover, fx } from '../format'
 import { legsText, UNMET_TEXT } from '../recommend'
-import type { Allocation, Priority, Scenario, SimResult } from '../types'
+import type { Allocation, Priority, SimResult } from '../types'
 import { Card, Tag } from './ui'
 
 type Sev = 'ACT NOW' | 'PLAN' | 'OK'
@@ -11,8 +11,7 @@ const WORSE = { NORMAL: 0, WARNING: 1, CRITICAL: 2 } as const
 
 /** Concise response derived ONLY from the backend simulation result plus the scenario's own /api/priority and /api/allocation output. */
 export default function RecommendedResponse({ res }: { res: SimResult }) {
-  const sc: Scenario = { demand: res.params.demand, weather: res.params.weather, road: res.params.road, vehicles: res.params.vehicles }
-  const q = qs(scenarioQs(sc))
+  const q = qs(scenarioQs(res.params))
   const prio = useApi<Priority[]>(`/api/priority${q}${q ? '&' : '?'}limit=3`)
   const alloc = useApi<Allocation>('/api/allocation' + q)
   const b = res.before, a = res.after
@@ -22,10 +21,13 @@ export default function RecommendedResponse({ res }: { res: SimResult }) {
   if (worsened.length) lines.push({ sev: 'ACT NOW', text: `Escalate attention to ${worsened.map(l => `${l.id} (${l.before.toLowerCase()} → ${l.after.toLowerCase()}, ${formatCover(l.days_after)} d of cover)`).join('; ')}.` })
   else if (critNow.length) lines.push({ sev: 'ACT NOW', text: `Already critical and unchanged: ${critNow.map(l => `${l.id} (${formatCover(l.days_after)} d of cover)`).join('; ')} — keep these first in the dispatch order.` })
   if (a.unmet_items > 0) {
-    const fleet = res.params.vehicles < 1 ? `Restore fleet availability toward 100% (scenario: ${Math.round(res.params.vehicles * 100)}%) or request surge transport` : 'Request surge transport or stage loads from the nearest depot'
+    const cutOff = alloc.data?.rows.some(r => r.unmet_reason === 'NO FEASIBLE ROUTE')
+    const fleet = cutOff ? 'Reopen a route or arrange air supply for the bases that no route reaches' : res.params.vehicles < 1 ? `Restore fleet availability toward 100% (scenario: ${Math.round(res.params.vehicles * 100)}%) or request surge transport` : 'Request surge transport or stage loads from the nearest depot'
     lines.push({ sev: a.unmet_items > b.unmet_items ? 'ACT NOW' : 'PLAN', text: `The plan cannot cover ${a.unmet_items} of ${a.needs} needs in full (was ${b.unmet_items} of ${b.needs}). ${fleet}; defer low-criticality supplies.` })
   }
-  const slow = [...res.routes].sort((x, y) => (y.eta_after - y.eta_before) - (x.eta_after - x.eta_before))[0]
+  const losses = res.smaller_deliveries ?? []
+  if (losses.length) lines.push({ sev: 'ACT NOW', text: `Tell ${[...new Set(losses.map(x => x.location))].join(', ')} that the plan now delivers less: ${losses.map(x => `${x.supply} to ${x.location} ${fx(x.before)} → ${fx(x.after)}`).join('; ')}.` })
+  const slow = res.routes.filter(r => !r.blocked_reason).sort((x, y) => (y.eta_after - y.eta_before) - (x.eta_after - x.eta_before))[0]
   if (slow && slow.eta_after - slow.eta_before >= 0.5) lines.push({ sev: slow.risk_after >= 50 ? 'ACT NOW' : 'PLAN', text: `Plan for ${slow.id} to take ${(slow.eta_after - slow.eta_before).toFixed(1)} h longer (${slow.eta_before.toFixed(1)} → ${slow.eta_after.toFixed(1)} h, route risk ${slow.risk_before} → ${slow.risk_after}); compare alternatives on the Map screen before dispatch.` })
   if (a.mean_route_risk - b.mean_route_risk >= 1) lines.push({ sev: 'PLAN', text: `Mean route risk rose from ${fx(b.mean_route_risk)} to ${fx(a.mean_route_risk)} (0–100): prefer the feasible route with the lowest combined risk/ETA score rather than the shortest one.` })
   if (res.params.vehicles < 1) lines.push({ sev: 'PLAN', text: `Fleet availability is ${Math.round(res.params.vehicles * 100)}%: vehicles can carry ${fx(a.transport_capacity)} scenario units (was ${fx(b.transport_capacity)}); the allocation only assigns vehicles that are available.` })

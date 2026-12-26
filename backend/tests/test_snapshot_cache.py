@@ -344,8 +344,8 @@ def test_version_read_rechecks_if_invalidated_before_lock():
 
     assert ("V_old",) not in cache._snapshots
     assert ("V_new",) in cache._snapshots
-    assert (("V_old",), (0.0, 0.0, 0.0, 1.0)) not in cache._results
-    assert (("V_new",), (0.0, 0.0, 0.0, 1.0)) in cache._results
+    assert (("V_old",), Params()) not in cache._results
+    assert (("V_new",), Params()) in cache._results
 
 # ---------------------------------------------------------------------------- live PostGIS & API integration tests (AC-5)
 def test_consecutive_gets_call_load_snapshot_once_and_reuse_snapshot_across_scenarios(client, monkeypatch):

@@ -177,6 +177,7 @@ jobs:
           set -a; . /tmp/plsd-ci-stack/secrets.env; set +a
           APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_v6_security_workflows.py
           APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_v8_operations.py
+          APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_sih_acceptance.py
       - name: Stop Stack & Print Logs on Failure
         if: always()
         run: |

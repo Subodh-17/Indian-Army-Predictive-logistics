@@ -57,3 +57,9 @@ export const riskLevel = (r: number) => (r < 0.3 ? 'LOW' : r < 0.5 ? 'MODERATE' 
 export const weatherLabel = (v: number) => (v === 0 ? 'Normal' : v < 0.5 ? 'Elevated' : v < 1 ? 'Heavy' : 'Severe')
 export const roadLabel = (v: number) => (v === 0 ? 'Good' : v < 0.5 ? 'Fair' : 'Poor')
 export const statusGlyph = (s: string | null) => (s === 'CRITICAL' ? 'C' : s === 'WARNING' ? 'W' : 'O')
+
+/** The closed routes, depots out of use and supply delay of a scenario, ready to follow the other settings; '' without any. */
+export const disruptionText = (s: { closed_routes?: string[]; closed_depots?: string[]; delay_days?: number }): string =>
+  (s.closed_routes?.length ? ` · closed ${s.closed_routes.join(', ')}` : '')
+  + (s.closed_depots?.length ? ` · out of use ${s.closed_depots.join(', ')}` : '')
+  + (s.delay_days ? ` · supply ${s.delay_days} d late` : '')

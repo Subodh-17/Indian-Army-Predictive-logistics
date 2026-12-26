@@ -1,5 +1,5 @@
 export type Status = 'NORMAL' | 'WARNING' | 'CRITICAL'
-export interface Scenario { demand: number; weather: number; road: number; vehicles: number }
+export interface Scenario { demand: number; weather: number; road: number; vehicles: number; closed_routes?: string[]; closed_depots?: string[]; delay_days?: number }
 export const BASELINE: Scenario = { demand: 0, weather: 0, road: 0, vehicles: 1 }
 
 export interface Health {
@@ -35,7 +35,11 @@ export interface Why {
   location: string; status: Status; weather_index: number; best_route: string | null; best_route_risk_level: string | null; best_route_risk: number | null; summary: string
   items: { supply: string; demand_change_pct: number; stock: number; days_cover: number | null; safety: number; below_safety: boolean; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean }[]
 }
-export interface Vehicle { id: string; depot_id: string; vehicle_type: string; capacity: number; effective_capacity: number; available: boolean }
+export interface Vehicle { id: string; depot_id: string; vehicle_type: string; capacity: number; effective_capacity: number; available: boolean; route?: string | null; loaded?: number; used_pct?: number | null }
+export interface UnevenStock {
+  supply: string; need: number; spare_total: number; coverable: number; coverable_pct: number
+  short: { location: string; status: Status; quantity: number; days_left: number | null }[]; spare: { location: string; quantity: number; days_left: number | null }[]
+}
 export interface Priority {
   rank: number; location: string; supply: string; status: Status; score: number; components: Record<string, number>
   days_cover: number | null; stockout_date: string | null; replenish_qty: number; best_route: string | null; route_feasible: boolean
@@ -51,11 +55,12 @@ export interface BelowMinimum { location: string; supply: string; minimum_need: 
 export interface Allocation {
   label: string; total_need: number; fleet_capacity: number; allocated: number; unmet: number; capacity_left: number; pooled_fleet_deficit: number
   by_supply?: SupplyPlan[]; critical_below_minimum?: BelowMinimum[]
+  uneven_stock?: UnevenStock[]; vehicle_use?: { vehicle: string; depot: string; route: string | null; capacity: number; loaded: number; used_pct: number | null }[]
   unmet_by_reason: Record<string, number>; rows: AllocRow[]; notes: string[]
   depot_stock_used: { depot: string; supply: string; start: number; remaining: number; used: number }[]
 }
 export interface Dashboard {
-  kpis: Record<string, number | string>; scenario_active: boolean; scenario: Record<string, number>
+  kpis: Record<string, number | string>; scenario_active: boolean; scenario: Scenario
   forecast_chart: { date: string; actual: number | null; forecast: number | null }[]
   system_status: { engine: string; ok: boolean; detail: string }[]
   data_coverage: Record<string, number>; pipeline: { stage: string; detail: string }[]
@@ -96,7 +101,7 @@ export interface TransportSummary {
 }
 export interface DashboardSummary {
   kpis: Record<string, number | string>
-  scenario: Record<string, number>
+  scenario: Scenario
   scenario_active: boolean
   freshness: {
     history_through: string | null
@@ -121,8 +126,9 @@ export interface IotEvent {
   source?: 'manual' | 'scanner'; recorded_by?: string | null
 }
 export interface SimResult {
-  params: Record<string, number>; run_id: number | null; before: Record<string, number>; after: Record<string, number>
+  params: Scenario; run_id: number | null; before: Record<string, number>; after: Record<string, number>
   locations: { id: string; before: Status; after: Status; days_before: number | null; days_after: number | null }[]
-  routes: { id: string; eta_before: number; eta_after: number; risk_before: number; risk_after: number }[]
+  routes: { id: string; eta_before: number; eta_after: number; risk_before: number; risk_after: number; blocked_reason?: string }[]
   explanation: string[]
+  smaller_deliveries?: { location: string; supply: string; before: number; after: number }[]
 }
