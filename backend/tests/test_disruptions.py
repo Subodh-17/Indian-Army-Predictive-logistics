@@ -105,6 +105,41 @@ def test_spare_stock_is_only_what_a_base_holds_above_its_own_target(snap):
     assert not {s["location"] for r in rows for s in r["spare"]} & {i.location_id for i in res.items if i.supply_id == r["supply"] and i.qty}
 
 
+def test_a_base_that_no_route_reaches_spares_nothing(snap):
+    givers = lambda res: {(s["location"], r["supply"]) for r in uneven_stock(res) for s in r["spare"]}
+    open_res = engine.compute(snap, Params())
+    base = sorted(givers(open_res))[0][0]
+    cut = engine.compute(snap, Params(closed_routes=tuple(r.id for r in open_res.routes_to(base))))
+    assert any(i.status == "NORMAL" and i.stock > i.safety + i.dem * (i.lead + 5) + 50 for i in cut.items if i.location_id == base)
+    assert base not in {b for b, _ in givers(cut)} and givers(cut)
+
+
+def test_a_route_without_a_vehicle_raises_the_risk_index_like_a_closed_one(snap):
+    depot = "Depot_A"
+    idle = replace(snap, vehicles=[replace(v, available=False) if v.depot_id == depot else v for v in snap.vehicles])
+    none, shut = engine.compute(idle, Params()), engine.compute(snap, Params(closed_depots=(depot,)))
+    assert none.risk_index == shut.risk_index > engine.compute(snap, Params()).risk_index
+
+
+def test_lost_capacity_is_not_blamed_on_fleet_availability_alone(snap):
+    said = lambda **p: [x for x in simulation.run(snap, Params(**p))["explanation"] if "Fleet availability" in x or "out of use" in x]
+    fleet, depot = said(vehicles=.8, closed_depots=("Depot_A",))
+    assert fleet == "Fleet availability 80% reduces what every available vehicle can carry."
+    assert "Depot_A out of use: its stock" in depot and "routes are lost. Together with the lower fleet availability, fleet capacity falls from" in depot
+    assert "in total from" in said(vehicles=.8)[0]
+    assert "Depot_A, Depot_B out of use: their stock" in said(closed_depots=("Depot_A", "Depot_B"))[0] and "lost. Fleet capacity falls" in said(closed_depots=("Depot_A",))[0]
+
+
+def test_the_report_gives_no_arrival_time_for_a_route_that_cannot_be_used(snap):
+    p = Params(closed_routes=("R03",))
+    res, a = plan(snap, p)
+    html = lambda uneven: report.build(res, a, simulation.run(snap, p), vehicle_use(a, res), uneven, "statistical")
+    r = res.route("R03")
+    assert f"<td>R03</td><td>{r.depot_id}</td><td>{r.dest_id}</td><td>—</td><td>—</td><td>Route closed</td>" in html([])
+    assert "default-src 'none'; style-src 'unsafe-inline'" in html([]) and "<script" not in html([])
+    assert "no roads between bases" in html(uneven_stock(res)) and "no roads between bases" not in html([])
+
+
 def test_the_report_holds_the_plan_and_escapes_its_values(snap):
     bad = replace(snap, routes=[replace(r, id="<b>x</b>") if r.id == "R05" else r for r in snap.routes])
     p = Params(closed_routes=("R03",), delay_days=2)

@@ -57,9 +57,11 @@ def run(snap, p: Params, base_params: Params = Params()) -> dict:
     if p.road:
         why.append(f"{road_scenario_label(p.road)} road condition cuts convoy speed, adding {A.mean_delay - B.mean_delay:.1f} h mean ETA and lengthening replenishment lead time.")
     if p.vehicles < 1:
-        why.append(f"Fleet availability {round(p.vehicles * 100)}% reduces what every vehicle can carry, in total from {fx(B.capacity)} to {fx(A.capacity)} scenario units.")
+        why.append(f"Fleet availability {round(p.vehicles * 100)}% reduces what every available vehicle can carry" + ("." if p.closed_depots else f", in total from {fx(B.capacity)} to {fx(A.capacity)} scenario units."))
     if p.closed_depots:
-        why.append(f"{', '.join(p.closed_depots)} out of use: its stock and vehicles are unavailable, so {len([r for r in A.routes if r.depot_id in p.closed_depots])} routes are lost and fleet capacity falls from {fx(B.capacity)} to {fx(A.capacity)} scenario units.")
+        poss = "their" if len(p.closed_depots) > 1 else "its"
+        falls = "Together with the lower fleet availability, fleet capacity falls" if p.vehicles < 1 else "Fleet capacity falls"
+        why.append(f"{', '.join(p.closed_depots)} out of use: {poss} stock and vehicles are unavailable, so {len([r for r in A.routes if r.depot_id in p.closed_depots])} routes are lost. {falls} from {fx(B.capacity)} to {fx(A.capacity)} scenario units.")
     if p.closed_routes:
         why.append(f"Closed by the scenario: {', '.join(p.closed_routes)}.")
     if p.delay_days:

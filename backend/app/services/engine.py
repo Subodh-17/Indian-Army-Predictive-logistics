@@ -141,7 +141,7 @@ def compute(snap: Snapshot, p: Params) -> Result:
     warn = sum(1 for i in items if i.status == "WARNING")
     ar = sum(r.risk for r in routes) / len(routes)
     # For the index a route that cannot be used counts as full risk, and the needs of a base without any route as not carried.
-    index_risk = sum(1.0 if r.closed_reason else r.risk for r in routes) / len(routes)
+    index_risk = sum(1.0 if rt.blocked_reason(r, rt.depot_capacity(veff, r.depot_id)) else r.risk for r in routes) / len(routes)
     cut_off = sum(i.qty for i in items if not i.route_feasible)
     risk = inv.overall_risk_index(crit, warn, N, index_risk, max(deficit, cut_off), need)
     finite_days = [i.days for i in items if i.days is not None]
