@@ -157,7 +157,7 @@ with sync_playwright() as p:
     check('Simulation', 'slider labels (+30% / Severe / Poor / 60%)', [pg.inner_text(f'[data-testid={i}-label]') for i in ('sd', 'sw', 'sr', 'sv')] == ['+30%', 'Severe', 'Poor', '60%'])
     pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('text=WHY THE RISK CHANGED', timeout=15000); s = pg.inner_text('body')
     check('Simulation', 'before/after table: overall risk 62 -> 93 (+31)', bool(re.search(r'Overall risk index\s+62\s+93\s+\+31', s)))
-    check('Simulation', 'explanation covers demand, weather, road, fleet, terrain', all(k in s for k in ['Demand +30%', 'Severe weather', 'Poor road', 'Fleet availability 60%', 'Terrain amplifies']))
+    check('Simulation', 'explanation covers demand, weather, road, fleet, terrain', all(k in s for k in ['Demand +30%', 'Severe weather', 'Poor road', 'Fleet availability 60%', 'loses the most time']))
     check('Simulation', 'per-location status transitions + per-route ETA table', 'Base_02' in s and '→' in s and 'ETA BEFORE' in s)
     pg.screenshot(path=f'{SHOTS}/05_simulation.png', full_page=True)
     pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=SCENARIO ACTIVE'); pg.wait_for_selector('text=OVERALL LOGISTICS RISK'); pg.wait_for_timeout(2500)

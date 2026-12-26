@@ -94,3 +94,27 @@ test('dashboard selection round-trips through the URL', () => {
   assert.equal(r.route, 'R07')
   assert.equal(buildPath({ view: 'dash' }), '/dashboard')
 })
+
+test('closed routes, depots out of use and a supply delay survive a shared link', () => {
+  const { sameScenario } = require(path.join(cacheDir, 'router.js'))
+  const sc = { demand: 0, weather: 0, road: 0, vehicles: 1, delay_days: 3, closed_routes: ['R03', 'R08'], closed_depots: ['Depot_A'] }
+  const url = buildPath({ view: 'dash' }, sc)
+  assert.deepEqual(parseRoute(...url.split('?')).scenario, sc)
+  assert.equal(sameScenario(sc, { ...sc, closed_routes: ['R08', 'R03'] }), true)
+  assert.equal(sameScenario(sc, { ...sc, closed_routes: ['R03'] }), false)
+  assert.equal(encodeScenarioParam({ demand: 0, weather: 0, road: 0, vehicles: 1, closed_routes: [], delay_days: 0 }), undefined)
+  assert.equal(decodeScenarioParam('d0-w0-r0-v1~x<script>'), undefined)
+})
+
+test('fractional, negative, extreme delay_days and duplicate route IDs round-trip cleanly', () => {
+  const base = { demand: 0, weather: 0, road: 0, vehicles: 1 }
+  const enc = encodeScenarioParam({ ...base, delay_days: 1.5, closed_routes: ['R03', 'R01', 'R03'] })
+  assert.equal(enc, 'd0-w0-r0-v1~t1.5~xR01,R03')
+  const dec = decodeScenarioParam(enc)
+  assert.equal(dec?.delay_days, 1.5)
+  assert.deepEqual(dec?.closed_routes, ['R01', 'R03'])
+  assert.equal(encodeScenarioParam({ ...base, delay_days: -2 }), undefined)
+  assert.equal(encodeScenarioParam({ ...base, delay_days: 99 }), 'd0-w0-r0-v1~t7')
+  assert.equal(decodeScenarioParam('d0-w0-r0-v1~t7.99'), undefined)
+  assert.deepEqual(decodeScenarioParam('d0-w0-r0-v1~xR03,R03,R01')?.closed_routes, ['R03', 'R01'])
+})

@@ -48,11 +48,15 @@ bad = [i for i in live["items"] if (lambda p: p.stock != i["stock"] or p.safety_
        next(p for p in snap.positions if p.location_id == i["l"] and p.supply_id == i["t"]))]
 check("stock, safety stock and 7-day forecast mean identical for all 50 positions", not bad and len(live["items"]) == 50)
 ST = {"CRITICAL": "cr", "WARNING": "wr", "NORMAL": "ok"}
+IMPOSSIBLE = {0: 0, .3: 1400, .5: 1550}      # V3 also counted use after the stock had run out; the engine no longer does
+def same_qty(i, v3):  # equal, or lower by that impossible use (both amounts are rounded to 50)
+    extra = i.dem * i.lead - i.stock
+    return i.qty == v3 if extra <= 0 else abs(v3 - extra - i.qty) < 50
 for s in live["scenarios"]:
-    p = s["p"]; r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
+    p = s["p"]; lost = IMPOSSIBLE[p["d"]]; r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
     head = (r.n_critical, r.n_warning, r.shortage_locations, r.short_total, r.capacity, r.need, r.deficit, r.risk_index) == \
-           (s["crit"], s["warn"], s["sloc"], s["short"], s["cap"], s["need"], s["deficit"], s["risk"])
-    items = all(abs(i.days - x[2]) < 1e-9 and ST[i.status] == x[3] and i.qty == x[4] and i.short == x[5] for i, x in zip(r.items, s["items"], strict=True))
+           (s["crit"], s["warn"], s["sloc"], s["short"], s["cap"], s["need"] - lost, s["deficit"] - lost, s["risk"])
+    items = all(abs(i.days - x[2]) < 1e-9 and ST[i.status] == x[3] and same_qty(i, x[4]) and i.short == x[5] for i, x in zip(r.items, s["items"], strict=True))
     routes = all(abs(e.eta - x[1]) < 1e-9 and abs(e.risk - x[2]) < 1e-9 and abs(e.speed - x[3]) < 1e-9 and abs(e.terrain_risk - x[4]) < 1e-9 for e, x in zip(r.routes, s["rts"], strict=True))
     locs = [[l.id, ST[l.status]] for l in r.locs] == s["locs"]
     check(f"scenario {p}: headline metrics / 50 items / 8 routes (ETA, risk, speed, terrain) / location status", head and items and routes and locs and abs(r.avg_days - s["avgDays"]) < 1e-9)

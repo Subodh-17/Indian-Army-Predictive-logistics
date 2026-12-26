@@ -41,7 +41,7 @@ def why_at_risk(result, loc_id) -> dict | None:
     lead_txt = (
         f"a {t.lead:.1f} day replenishment lead time"
         if t.route_feasible and br is not None
-        else f"no achievable replenishment lead time (fastest closed or unserved corridor: {t.lead:.1f} d)"
+        else f"no achievable replenishment lead time (slowest closed or unserved corridor: {t.lead:.1f} d)"
     )
     route_txt = f"route risk {T.risk_level(br.risk)}" if br else "no usable route"
     return {
