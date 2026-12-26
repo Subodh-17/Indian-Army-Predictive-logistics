@@ -21,13 +21,14 @@ def test_effective_capacity_scales_with_availability_and_skips_unavailable(snap)
 
 
 # ---------------- v3 parity (golden values produced by running the original v3 JavaScript)
-@pytest.mark.parametrize("k", range(3))
-def test_engine_matches_v3_golden_scenarios(snap, k):
+# v3 also counted use that cannot happen because the stock has already run out (`impossible` units); the engine no longer does.
+@pytest.mark.parametrize("k, impossible", [(0, 0), (1, 1400), (2, 1550)])
+def test_engine_matches_v3_golden_scenarios(snap, k, impossible):
     s = GOLD["scenarios"][k]
     p = s["p"]
     r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
     assert (r.n_critical, r.n_warning, r.shortage_locations, r.capacity, r.need, r.deficit, r.risk_index, r.short_total) == \
-           (s["crit"], s["warn"], s["sloc"], s["cap"], s["need"], s["deficit"], s["risk"], s["short"])
+           (s["crit"], s["warn"], s["sloc"], s["cap"], s["need"] - impossible, s["deficit"] - impossible, s["risk"], s["short"])
     assert r.avg_route_risk == pytest.approx(s["ar"], abs=1e-9) and r.mean_delay == pytest.approx(s["delay"], abs=1e-9)
 
 
@@ -115,7 +116,97 @@ def test_unserved_need_only_when_serving_depots_are_exhausted(snap):
             assert left_by_depot.get(d, 0) == 0, f"{row.prio.item.location_id} left short while {d} still has capacity"
 
 
+def _routes_per_vehicle(a):
+    out = {}
+    for row in a.rows:
+        for g in row.legs:
+            out.setdefault(g.vehicle, set()).add(g.route)
+    return out
+
+
+def test_every_critical_item_gets_its_minimum_in_the_seeded_scenario(snap):
+    """Base_03 is reachable only from Depot_A, whose vehicles the top-ranked Water at Base_04 used to take completely."""
+    a = allocate(engine.compute(snap, Params()), snap)
+    crit = {(x.prio.item.location_id, x.prio.item.supply_id): x for x in a.rows if x.prio.item.status == "CRITICAL"}
+    assert len(crit) == 8 and a.rows[0] is crit[("Base_04", "Water")]
+    assert all(x.minimum > 0 and x.allocated >= x.minimum and x.legs for x in crit.values())
+    assert {k[1] for k in crit if k[0] == "Base_03"} == {"Comms", "Engineering", "Shelter"}
+    assert {g.depot for g in crit[("Base_04", "Water")].legs} == {"Depot_A", "Depot_B"}
+    assert a.used == 33300
+
+
+def test_a_higher_ranked_critical_item_cannot_starve_another(snap):
+    """Only Depot_A has vehicles: the top-ranked need alone is larger than all of them, yet Base_03 is still served."""
+    import dataclasses
+    s = dataclasses.replace(snap, vehicles=[v for v in snap.vehicles if v.depot_id == "Depot_A"])
+    r = engine.compute(s, Params())
+    a = allocate(r, s)
+    assert a.rows[0].prio.item.location_id == "Base_04" and a.rows[0].need > r.capacity
+    assert all(x.legs and x.minimum_unmet == 0 for x in a.rows if x.prio.item.location_id == "Base_03" and x.prio.item.status == "CRITICAL")
+
+
+def test_minimum_need_lifts_stock_to_lead_time_plus_three_days_and_never_exceeds_the_need():
+    from app.services.inventory import minimum_qty
+    assert minimum_qty(100, 1.2, 150, 900) == 300          # 100 x (1.2 + 3) - 150 = 270, in 50-unit loads
+    assert minimum_qty(100, 1.2, 150, 250) == 250
+    assert minimum_qty(10, 1.0, 500, 100) == 0             # floored at zero, never negative
+
+
+@pytest.mark.parametrize("stock", [0.5, 100.5])
+def test_allocation_handles_fractional_depot_stock_without_looping(snap, stock):
+    """LOG-01: fractional depot stock below 1 unit previously caused an infinite loop after int() truncation."""
+    s = Snapshot(snap.locations, snap.supplies, snap.routes, snap.vehicles, snap.positions, dict(snap.depot_stock), snap.weather)
+    for d in ("Depot_A", "Depot_B", "Depot_C"):
+        s.depot_stock[(d, "Water")] = stock
+    r = engine.compute(s, Params())
+    a = allocate(r, s)
+    shipped = {}
+    for row in a.rows:
+        for g in row.legs:
+            assert g.quantity > 0
+            if row.prio.item.supply_id == "Water":
+                shipped[g.depot] = shipped.get(g.depot, 0) + g.quantity
+    assert all(v <= int(stock) for v in shipped.values())
+    assert all(a.depot_stock_after[k] >= 0 for k in a.depot_stock_after)
+    water_rows = [x for x in a.rows if x.prio.item.supply_id == "Water"]
+    assert any(x.unmet and x.unmet_reason == "DEPOT STOCK" for x in water_rows)
+
+
+@pytest.mark.parametrize("d", (0, .2, .5))
+@pytest.mark.parametrize("w", (0, .6, 1))
+@pytest.mark.parametrize("v", (1, .9, .75, .5))
+def test_a_vehicle_serves_one_route_per_plan(snap, d, w, v):
+    a = allocate(engine.compute(snap, Params(demand=d, weather=w, vehicles=v)), snap)
+    assert all(len(routes) == 1 for routes in _routes_per_vehicle(a).values())
+    assert all(len({g.vehicle for g in x.legs}) == len(x.legs) for x in a.rows)      # one leg per vehicle, also when both passes load it
+
+
+def test_genuine_shortage_names_the_unmet_critical_items_and_the_reason(snap):
+    """With one small vehicle left at Depot_A, the minimums of the critical items cannot all be carried."""
+    import dataclasses
+    from app.serializers import below_minimum
+    r = engine.compute(snap, Params())
+    s = dataclasses.replace(snap, vehicles=[dataclasses.replace(v, available=v.id == "V003", capacity=500) for v in snap.vehicles])
+    a = allocate(engine.compute(s, Params()), s)
+    short = below_minimum(a)
+    assert a.used == 500 and len(short) == 8
+    assert all(x["minimum_unmet"] == x["minimum_need"] - x["allocated"] > 0 and x["unmet_reason"] == "VEHICLE CAPACITY" for x in short)
+    empty = dataclasses.replace(snap, depot_stock={k: 0 if k[1] == "Comms" else v for k, v in snap.depot_stock.items()})
+    assert [(x["location"], x["supply"], x["unmet_reason"]) for x in below_minimum(allocate(r, empty))] == [("Base_03", "Comms", "DEPOT STOCK")]
+    assert below_minimum(allocate(r, snap)) == []
+
+
 # ---------------- simulation
+def test_displayed_scenario_figures_do_not_add_different_supplies(snap):
+    from app.routers.simulation import HIGHER_IS_BETTER, LABELS
+    r = simulation.run(snap, Params(.2, .6, .5, .5))
+    mixed = {"expected_shortage_units", "transport_need", "capacity_deficit", "allocated_units", "unmet_after_allocation"}
+    assert not mixed & set(LABELS) and HIGHER_IS_BETTER <= set(LABELS) and set(LABELS) <= set(r["after"])
+    why = " ".join(r["explanation"])
+    assert all(f"{r['after'][k]:,.0f}" not in why for k in mixed - {"allocated_units"})      # that one equals the fleet capacity here
+    assert r["after"]["unmet_items"] > r["before"]["unmet_items"] and f"to {r['after']['unmet_items']} of {r['after']['needs']}" in why
+
+
 def test_baseline_simulation_has_no_change(snap):
     out = simulation.run(snap, Params())
     assert out["before"] == out["after"]
@@ -131,7 +222,7 @@ def test_simulation_worsens_every_risk_metric_under_stress(snap):
     assert a["capacity_deficit"] > b["capacity_deficit"] and a["unmet_after_allocation"] > b["unmet_after_allocation"]
     assert a["overall_risk_index"] > b["overall_risk_index"] and a["expected_shortage_units"] > b["expected_shortage_units"]
     text = " ".join(out["explanation"])
-    for needle in ("Demand +30%", "Severe weather", "Poor road", "Fleet availability 60%", "Terrain amplifies"):
+    for needle in ("Demand +30%", "Severe weather", "Poor road", "Fleet availability 60%", "loses the most time"):
         assert needle in text
     assert any(l["before"] != l["after"] for l in out["locations"])
 

@@ -37,8 +37,6 @@ def test_forecast_horizons_and_filters(client):
     a = client.get("/api/forecast", params={"location": "Base_04", "supply": "Medical"}).json()
     b = client.get("/api/forecast").json()
     assert a["totals"]["d14"] < b["totals"]["d14"]
-    ch = client.get("/api/forecast/challenger").json()
-    assert ch["statistical_mape"] < ch["rf_mape"]        # the v3 finding is reproduced
 
 
 def test_route_comparison_selects_with_reason(client):
@@ -223,3 +221,16 @@ def test_scenario_date_and_forecast_age_are_separate_facts(client):
     f = client.get("/api/dashboard/summary").json()["freshness"]
     assert f["scenario_now"] == client.get("/api/health").json()["scenario_now"] == "2026-06-19T06:00:00+00:00"
     assert abs(datetime.now(timezone.utc) - datetime.fromisoformat(f["forecasts_generated_at"])) < timedelta(hours=1)       # real time, not scenario time
+
+
+def test_anyone_can_preview_a_simulation_and_nothing_is_saved(client, anon_client):
+    q = {"demand": 0.3, "weather": 1, "road": 1, "vehicles": 0.6}
+    runs = anon_client.get("/api/simulation/runs?limit=100").json()
+    r = anon_client.get("/api/simulation/preview", params=q)
+    assert r.status_code == 200, r.text
+    saved = client.post("/api/simulation/run", json={"demand_increase": 0.3, "weather_severity": 1, "road_degradation": 1, "vehicle_availability": 0.6}).json()
+    assert r.json()["run_id"] is None and {**r.json(), "run_id": 0} == {**saved, "run_id": 0}
+    assert len(anon_client.get("/api/simulation/runs?limit=100").json()) == min(100, len(runs) + 1), "only the operator's run was stored"
+    assert anon_client.get("/api/simulation/preview", params={"demand": 0.9}).status_code == 422
+    for bad in ("demand=nan", "demand=inf", "demand=-0.1", "weather=1.5", "road=2", "vehicles=0.1"):
+        assert anon_client.get(f"/api/simulation/preview?{bad}").status_code == 422, bad

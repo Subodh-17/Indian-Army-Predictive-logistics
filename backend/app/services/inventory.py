@@ -1,7 +1,9 @@
 """Inventory calculations: days of supply, shortage prediction, GREEN/YELLOW/RED (NORMAL/WARNING/CRITICAL) risk."""
 from __future__ import annotations
 
-from .domain import CRITICAL, OK, WARNING, js_round
+import math
+
+from .domain import CRITICAL, NF, OK, WARNING, js_round
 
 # Single source of truth for the risk rules: used by classify()/predicted_shortage() below AND by the /api/inventory/risk-basis explanation.
 CRITICAL_MIN_DAYS = 3.0           # cover below this many days is CRITICAL
@@ -17,6 +19,12 @@ def days_of_supply(stock: float, daily_demand: float) -> float | None:
     if daily_demand <= 0 or stock > daily_demand * MAX_COVER_DAYS:
         return None
     return stock / daily_demand
+
+
+def stockout_range(stock: float, low_demand: float, high_demand: float) -> tuple:
+    """(earliest, latest) days of supply, from the highest and the lowest daily demand. None beyond the forecast outlook."""
+    within = lambda d: None if d is None or d > NF else d
+    return within(days_of_supply(stock, high_demand)), within(days_of_supply(stock, low_demand))
 
 
 def by_cover(item) -> float:
@@ -37,16 +45,30 @@ def classify(days: float | None, lead_days: float, stock: float, safety: float) 
     return OK
 
 
+def status_basis(status: str, days: float | None, lead_days: float) -> str | None:
+    """What raised the status in classify(): the expected stock-out date or stock below the safety level."""
+    if status == OK:
+        return None
+    return "expected_date" if days is not None and (status == CRITICAL or days < lead_days + WARNING_LEAD_MARGIN_DAYS) else "safety_stock"
+
+
 def predicted_shortage(daily_demand: float, stock: float, horizon_days: int = SHORTAGE_HORIZON_DAYS) -> int:
     """Units short over the horizon: max(0, demand x horizon - stock)."""
     return max(0, js_round(daily_demand * horizon_days - stock))
 
 
 def replenishment_qty(status: str, safety: float, daily_demand: float, lead_days: float, stock: float) -> int:
-    """Quantity to move = safety + demand over (lead + 5 d buffer) - stock, rounded to 50-unit loads."""
+    """Quantity to move = safety + 5 days of demand - what is left when the delivery arrives, rounded to 50-unit loads.
+    Use that could not happen because the stock had run out is not added to the need."""
     if status == OK:
         return 0
-    return max(0, js_round((safety + daily_demand * (lead_days + 5) - stock) / 50) * 50)
+    return max(0, js_round((safety + daily_demand * 5 - max(0, stock - daily_demand * lead_days)) / 50) * 50)
+
+
+def minimum_qty(daily_demand: float, lead_days: float, stock: float, full_qty: int) -> int:
+    """Minimum need of a critical item: the quantity that leaves 3 days of forecast use once it arrives (the
+    WARNING cover limit), in 50-unit loads and never more than its full need."""
+    return max(0, min(full_qty, math.ceil((daily_demand * WARNING_LEAD_MARGIN_DAYS - max(0, stock - daily_demand * lead_days)) / 50) * 50))
 
 
 def location_status(n_critical: int, n_warning: int) -> str:
@@ -74,8 +96,8 @@ def risk_basis() -> dict:
         "source": (
             "Days of supply = current stock / mean daily forecast demand over the next %d days "
             "(null when no stock-out falls within %d days). "
-            "Lead time = 1 day + the fastest usable corridor's ETA; it is null when no corridor is usable. "
-            "Status, quantity and priority then still use the theoretical ETA of the fastest closed or unserved corridor, "
+            "Lead time = 1 day + the supply delay of the scenario + the fastest usable corridor's ETA; it is null when no corridor is usable. "
+            "Status, quantity and priority then still use the theoretical ETA of the slowest closed or unserved corridor, "
             "so an item can be NORMAL although nothing can reach the location."
             % (DEMAND_WINDOW_DAYS, MAX_COVER_DAYS)
         ),
@@ -85,11 +107,13 @@ def risk_basis() -> dict:
             "WARNING": f"days of supply < lead time + {WARNING_LEAD_MARGIN_DAYS:g} days OR stock below safety stock",
             "NORMAL": "none of the above",
         },
-        "predicted_shortage": f"max(0, mean daily demand x {SHORTAGE_HORIZON_DAYS} - current stock), in units",
+        "predicted_shortage": f"max(0, mean daily demand x {SHORTAGE_HORIZON_DAYS} - current stock), in scenario units of that supply",
         "limitations": [
             "These are rule-based indicators, not probabilities: they say nothing about how likely a shortage is.",
             "The thresholds are documented assumptions of this application, not calibrated against real operations.",
             "Only current stock and the consumption forecast are used; transport already under way and supply that is on order are not modelled.",
+            f"The earliest and latest stock-out assume that use stays at the top or the bottom of its 80% daily forecast range every day. They are not a probability "
+            f"for the date, are not given beyond the {NF}-day forecast, and never change the status, which uses the expected date.",
             "The forecast inherits its own error (see the Demand Forecast page); a more accurate forecast changes these figures.",
         ],
     }

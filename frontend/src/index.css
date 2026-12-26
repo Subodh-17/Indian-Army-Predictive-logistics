@@ -62,7 +62,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   outline: 2px solid rgb(var(--ac));
   outline-offset: 2px;
 }
-input[type=range] { @apply w-full; accent-color: rgb(var(--ac)); }
+input[type=range] { @apply w-full h-6; accent-color: rgb(var(--ac)); }
 
 /* ---- Skeleton shimmer ---- */
 @keyframes shimmer {

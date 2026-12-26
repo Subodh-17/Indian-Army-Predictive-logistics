@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { ASLEEP_MESSAGE, hostErrorCode, isBackendErrorBody } from './serviceStatus'
 import type { Scenario } from './types'
 
@@ -23,7 +23,7 @@ const PUBLIC = ['/api/auth/login', '/api/auth/session', '/api/health']
 const responseCache = new Map<string, { data: unknown; storedAt: number }>()
 export const invalidateApiCache = () => { responseCache.clear() }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, read: (r: Response) => Promise<unknown> = r => r.json()): Promise<T> {
   let res: Response
   const controller = new AbortController()
   let timedOut = false
@@ -73,10 +73,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (res.status === 401 && !PUBLIC.includes(path.split('?')[0])) onUnauthorized?.()
     throw new ApiError(res.status, code, msg)
   }
-  return res.json() as Promise<T>
+  return read(res) as Promise<T>
 }
 
 export const get = <T,>(path: string, signal?: AbortSignal) => request<T>(path, signal ? { signal } : undefined)
+/** Fetch a file from the API and hand it to the browser as a download. */
+export async function download(path: string, filename: string): Promise<void> {
+  const url = URL.createObjectURL(await request<Blob>(path, undefined, r => r.blob()))
+  const a = document.createElement('a')
+  a.href = url; a.download = filename; a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
 export const post = <T,>(path: string, body?: unknown) => {
   invalidateApiCache()
   return request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
@@ -92,7 +99,8 @@ export const qs = (o: Record<string, string | number | undefined | null>) => {
   const s = p.toString()
   return s ? '?' + s : ''
 }
-export const scenarioQs = (s: Scenario) => ({ demand: s.demand, weather: s.weather, road: s.road, vehicles: s.vehicles })
+export const scenarioQs = (s: Scenario) => ({ demand: s.demand, weather: s.weather, road: s.road, vehicles: s.vehicles,
+  closed_routes: s.closed_routes?.join(','), closed_depots: s.closed_depots?.join(','), delay_days: s.delay_days || undefined })
 
 export interface ApiState<T> {
   data: T | null
@@ -110,16 +118,15 @@ const track = (d: 1 | -1) => { inFlight += d; flightListeners.forEach(f => f()) 
 const subscribeFlight = (f: () => void) => { flightListeners.add(f); return () => { flightListeners.delete(f) } }
 export const useIsFetching = () => useSyncExternalStore(subscribeFlight, () => inFlight > 0)
 
-/** Fetch `path` with bounded in-memory SWR caching + >3s waking indicator (spec §6). */
+/** Fetch `path` with bounded in-memory SWR caching + >3s waking indicator (spec §6).
+ *  Data and errors are kept with the path they answer, so after a change of selection the old answer is never returned for the new path. */
 export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   const cached = path ? (responseCache.get(path) as { data: T; storedAt: number } | undefined) : undefined
-  const [data, setData] = useState<T | null>(cached?.data ?? null)
-  const [error, setError] = useState<ApiError | null>(null)
+  const [answer, setAnswer] = useState<{ path: string; data: T; at: number } | null>(null)
+  const [failure, setFailure] = useState<{ path: string; error: ApiError } | null>(null)
   const [loading, setLoading] = useState(path !== null)
   const [waking, setWaking] = useState(false)
-  const [lastOkAt, setLastOkAt] = useState<number | null>(cached?.storedAt ?? null)
   const [tick, setTick] = useState(0)
-  const dataPath = useRef(cached ? path : null)     // which path `data` belongs to
 
   useEffect(() => {
     if (path === null) {
@@ -128,11 +135,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
       return
     }
     const existing = tick === 0 ? responseCache.get(path) : undefined      // a refresh clears the cache, so a hit is never older than the last change
-    if (existing) {
-      dataPath.current = path
-      setData(existing.data as T)
-      setLastOkAt(existing.storedAt)
-    }
+    if (existing) setAnswer({ path, data: existing.data as T, at: existing.storedAt })
     const controller = new AbortController()
     let alive = true
     setLoading(true)
@@ -150,15 +153,12 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
           if (oldest !== undefined) responseCache.delete(oldest)
           else break
         }
-        dataPath.current = path
-        setData(d)
-        setError(null)
-        setLastOkAt(now)
+        setAnswer({ path, data: d, at: now })
+        setFailure(null)
       })
       .catch(e => {
         if (!alive || (e instanceof ApiError && e.code === 'ABORTED')) return
-        if (dataPath.current !== path) setData(null)      // never show another selection's figures next to this error
-        setError(e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)))
+        setFailure({ path, error: e instanceof ApiError ? e : new ApiError(0, 'UNKNOWN', String(e)) })
       })
       .finally(() => {
         window.clearTimeout(wakeTimer)
@@ -169,7 +169,10 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
   }, [path, refreshKey, tick])
 
   const reload = useCallback(() => setTick(t => t + 1), [])
-  return { data, error, loading, waking, lastOkAt, reload }
+  const own = answer?.path === path ? answer : null
+  const error = failure?.path === path ? failure.error : null
+  const data = own ? own.data : cached?.data ?? null
+  return { data, error, loading: loading || (path !== null && !own && !error), waking, lastOkAt: own ? own.at : cached?.storedAt ?? null, reload }
 }
 
 export const DEFAULT_LOCS = ['Base_01', 'Base_02', 'Base_03', 'Base_04', 'Base_05']

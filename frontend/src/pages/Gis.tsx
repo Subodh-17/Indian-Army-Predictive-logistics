@@ -100,15 +100,13 @@ export default function Gis() {
                 <>
                   <Card
                     title={`${l.id} status`}
-                    action={<Btn onClick={() => go('fc', { loc: l.id })}>Open forecast</Btn>}
+                    action={<Btn onClick={() => go('fc', { loc: l.id, sup: l.min_supply ?? undefined })}>Open forecast</Btn>}
                   >
                     <div className="mb-2"><StatusTag s={l.status} /></div>
                     <KV
                       rows={[
                         ['Positions', `${l.n_critical} critical · ${l.n_warning} warning · ${l.n_normal} normal`],
                         ['Runs out first', l.min_supply && l.min_days !== null ? `${l.min_supply}, in ${l.min_days.toFixed(1)} days` : NO_STOCKOUT],
-                        ['Short in 14 days', `${fx(l.short_units)} units`],
-                        ['Use per day', `${fx(l.demand_per_day)} units`],
                       ]}
                     />
                     <DataTable compact label="Location supply status" head={['Supply', 'Days left', 'Status']}>
@@ -146,7 +144,7 @@ export default function Gis() {
                 ['Effective speed', `${activeRoute.effective_speed_kmh.toFixed(0)} km/h (nominal ${activeRoute.nominal_speed_kmh})`],
                 ['Road condition', activeRoute.road_label],
                 ['Weather risk', activeRoute.weather_level],
-                ['Vehicle capacity', `${fx(activeRoute.vehicle_capacity)} units at ${activeRoute.depot}`],
+                ['Vehicle capacity', `${fx(activeRoute.vehicle_capacity)} scenario units at ${activeRoute.depot}`],
                 ['Route risk', <span style={{ color: riskColor(activeRoute.risk) }}>{Math.round(activeRoute.risk * 100)} / 100</span>],
                 ['PostGIS polyline length', activeRoute.geo_length_km ? `${activeRoute.geo_length_km} km (straight-line, on the spheroid)` : '—'],
               ]}

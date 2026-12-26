@@ -1,4 +1,4 @@
-# Predictive Logistics & Forward Supply Chain (SIH PS 26251)
+# Predictive Logistics & Forward Supply Chain
 # Illustrative scenario: fictional locations and simulated telemetry, not operational records. Decision support only.
 #
 #   python scripts/generate_env.py      # writes .env with freshly generated secrets (never overwrites an existing .env)

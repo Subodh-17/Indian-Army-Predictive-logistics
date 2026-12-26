@@ -1,6 +1,6 @@
 # Predictive Logistics
 
-**Smart India Hackathon, problem statement 26251: Indian Army, Predictive Logistics & Forward Supply Chain**
+**Forward Supply Chain & Resupply Planning**
 
 [Live application](https://predictive-logistics-sih-26251.vercel.app) · [Deployment guide](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Limitations](docs/LIMITATIONS_AND_ASSUMPTIONS.md)
 
@@ -22,16 +22,16 @@ reasons behind each answer.
 
 | Page | What you can do |
 |---|---|
-| **Dashboard** | See critical bases, the first stock-out, the 14-day shortfall and a ranked list of decisions with the planned dispatch for each |
+| **Dashboard** | See critical bases, the first stock-out, how many stock positions are at risk and a ranked list of decisions with the planned dispatch for each |
 | **Map** | Compare the routes to a base by time, risk, terrain, weather and vehicle capacity, with the reason for the choice |
-| **Inventory** | Filter and search stock positions, see days left against resupply time, and record simulated RFID scans |
-| **Forecast** | Read 7, 14 or 30-day demand per base and supply, with an 80% interval, measured error and the model that produced it |
-| **Simulation** | Test higher demand, worse weather, damaged roads or a smaller fleet, compare before and after, and save runs |
+| **Inventory** | Filter and search stock positions, see days left against resupply time, see supplies that are short at one base while another holds more than it needs, and record simulated RFID scans |
+| **Forecast** | Read 7, 14 or 30-day demand for one supply at one or all bases, with an 80% interval, the measured error and the model that produced it |
+| **Simulation** | Test higher demand, worse weather, damaged roads, a smaller fleet, closed routes, a closed depot or late deliveries; compare before and after, save runs, and download a planning report |
 | **Models** | See how the trained models performed, on which data, and why one is or is not in use |
 | **System** | Check the running versions, the database, start-up, data coverage and error counters |
 | **Users** | Manage accounts and roles (administrators only) |
 
-Anyone can read every page without signing in, except Users. Changing data needs the operator role; managing accounts needs the
+Anyone can read every page without signing in, except Users. A simulation can be tried without an account too; its result is not saved. Changing data needs the operator role; managing accounts needs the
 administrator role.
 
 <details>
@@ -65,7 +65,7 @@ The original hackathon screens are in [docs/screenshots/sih_original](docs/scree
 
 * The backend does all calculations. The web client only displays API results.
 * `backend/app/services` holds pure functions without database access, so they are tested directly.
-* Every scenario-aware endpoint accepts `demand`, `weather`, `road` and `vehicles`, so one screen can show a disruption without saving it.
+* Every scenario-aware endpoint accepts `demand`, `weather`, `road`, `vehicles`, `closed_routes`, `closed_depots` and `delay_days`, so one screen can show a disruption without saving it.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Tables and columns: [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md).
 
@@ -75,7 +75,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Tables and columns: [
 |---|---|
 | Web client | React 18, TypeScript, Vite 7, Tailwind CSS 3, Recharts 2, Leaflet with OpenStreetMap tiles |
 | API | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2, psycopg 3 |
-| Models | LightGBM, scikit-learn, NumPy |
+| Models | LightGBM, NumPy (scikit-learn for training) |
 | Database | PostgreSQL 17 + PostGIS on the live site and in CI; Docker Compose uses 16 |
 | Delivery | GitHub Actions, Vercel, Render, Supabase; Docker Compose and nginx for self-hosting |
 
@@ -139,9 +139,11 @@ Every variable: [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The web client n
 | `GET /api/inventory`, `/api/inventory/projection`, `/api/alerts` | Stock positions, 14-day projection, alerts |
 | `GET /api/forecast`; `POST /api/forecast/recompute` | Demand forecast; compute it again |
 | `GET /api/routes`, `/api/routes/compare`, `/api/vehicles` | Routes, comparison for one base, fleet |
-| `GET /api/priority`, `/api/allocation`, `/api/insights` | Ranked needs, dispatch plan, recommendations |
+| `GET /api/priority`, `/api/allocation`, `/api/insights` | Ranked needs, dispatch plan with vehicle use and uneven stock, recommendations |
+| `GET /api/report` | Planning report for the current settings, as one printable HTML file |
 | `POST /api/simulation/run`; `GET /api/simulation/runs`, `/api/simulation/compare` | Run, list and compare simulations |
-| `GET /api/iot/events`; `POST /api/iot/update`, `/api/iot/reset` | Simulated scans; reset the stock |
+| `GET /api/inventory/stock`; `POST /api/inventory/entries` | What every base and depot holds; enter a delivery, issue or count |
+| `GET /api/iot/events`; `POST /api/iot/update`, `/api/iot/reset` | Stock events and simulated scans; reset the stock |
 | `GET /api/ml/models`, `/api/ml/evaluation`; `POST /api/ml/shortage-risk` | Model registry, evaluation, benchmark-format scoring |
 | `POST /api/auth/login`, `/api/auth/logout`; `GET /api/users`, `/api/audit-log` | Sessions, accounts, audit trail |
 | `GET /api/health`, `/api/health/live`, `/api/health/ready`, `/api/health/detail` | Service health |
@@ -150,10 +152,10 @@ Interactive documentation is at `/docs` in development and off in production.
 
 ## How the numbers are made
 
-* **Forecast:** a statistical model removes weather and weekly effects, smooths the history, adds a damped trend and puts the effects back. A LightGBM model was trained as well. On this scenario the statistical model is better (4.00% against 4.34% error over days 1 to 14), so it stays in use.
+* **Forecast:** a statistical model removes weather and weekly effects, smooths the history, adds a damped trend and puts the effects back. A LightGBM model was trained as well. On this scenario the statistical model is better (4.00% against 4.34% error over days 1 to 14), so it stays in use. That 4% is a best case, because the scenario is built from the same formula. On test demand built differently the error is 4% to 17% (`python ml/stress_statistical_forecast.py`).
 * **Days of supply:** stock divided by forecast daily demand. Critical means under 3 days, or less than one day more than the resupply time.
 * **Route choice:** the lowest sum of route risk, travel time and a penalty for too little vehicle capacity. Closed routes are never chosen.
-* **Priority and allocation:** a weighted score ranks the needs. Dispatches then go out in that order, within real depot stock and vehicle capacity, and the plan states what it cannot cover and why.
+* **Priority and allocation:** a weighted score ranks the needs. The plan first gives every critical item its minimum need, then tops up the rest in priority order. The minimum need of a critical item is the quantity that leaves 3 days of forecast use once it arrives, never more than its full need. Each vehicle serves one route per plan, dispatches stay within depot stock and vehicle capacity, and the plan states what it cannot cover and why.
 
 The recommendations are rules, not machine learning. The weights and thresholds are documented assumptions: [docs/LIMITATIONS_AND_ASSUMPTIONS.md](docs/LIMITATIONS_AND_ASSUMPTIONS.md).
 Model results: [ml/reports/EVALUATION_REPORT.md](ml/reports/EVALUATION_REPORT.md). The trained models use ISOMORPH, a simulator-generated benchmark (CC-BY-4.0), so their scores say nothing about real operations.
@@ -196,7 +198,7 @@ ruff check backend                       # pip install ruff
 | `backend/tests` | Calculations, API, sign-in and roles, migrations and rollback, row-level security, configuration |
 | `ml/tests` | Data splits, leakage and metrics of the training code (needs `ml/requirements-ml.txt`) |
 | `frontend/tests` | Routing, polling, formatting and error handling |
-| `tests/e2e` | The running application in a real browser: `e2e_v6_security_workflows.py`, `e2e_v7_workflows.py`, `e2e_v71_gis_resilience.py`, `e2e_v8_operations.py` |
+| `tests/e2e` | The running application in a real browser: `e2e_v6_security_workflows.py`, `e2e_v7_workflows.py`, `e2e_v71_gis_resilience.py`, `e2e_v8_operations.py`, `e2e_sih_acceptance.py` |
 
 The browser suites need a running stack and an administrator account:
 ```bash
@@ -219,7 +221,7 @@ Because the API is released by hand, it can be older than the web client. The Sy
 * All data is simulated. The forecast error is flattering because the model and the generated data share assumptions.
 * The live site runs on free plans with one API instance. After about 15 minutes without visitors, the first request can take up to a minute. There is no uptime guarantee.
 * The live database is a demonstration database without the restricted roles and row-level security of migrations `0005` and `0006`. Do not put real data in it.
-* Distances are fixed scenario values, not taken from a road network, and allocation follows the priority order without searching for the best possible plan.
+* Distances are fixed scenario values, not taken from a road network, and allocation follows fixed rules without searching for the best possible plan. Uneven stock is reported, but moves between bases are not planned, because the scenario has no routes between bases.
 * Rate limits and sign-in lock-outs are kept in one process, so the API must run as a single instance.
 * There is no multi-factor sign-in and no real sensor hardware.
 
@@ -233,7 +235,7 @@ ml/              model training, evaluation, trained artefacts, data and model c
 tests/e2e/       browser tests
 scripts/         local stack, smoke test, environment generator, release packaging
 iot-simulator/   simulated RFID scanner client
-docs/            documentation; docs/reports and docs/audits are historical
+docs/            documentation; docs/history holds old reports
 legacy/          the original prototype, kept for comparison tests
 ```
 

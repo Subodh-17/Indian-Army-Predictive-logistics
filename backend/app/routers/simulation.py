@@ -8,6 +8,7 @@ from ..database import get_db
 from ..schemas import ScenarioIn
 from ..services import simulation as sim, snapshot_cache
 from ..services.domain import Params
+from .common import check_ids, id_tuple, scenario
 
 router = APIRouter(prefix="/api/simulation", tags=["what-if-simulation"])
 
@@ -17,7 +18,9 @@ def run(body: ScenarioIn, request: Request, p: auth.Principal = Depends(auth.ope
     """Recalculate shortage locations, inventory risk, ETA, route risk, transport capacity, allocation and recommendations
     for a scenario; returns before/after metrics and explanations. The run is stored in simulation_runs."""
     snap = snapshot_cache.get_snapshot(db)
-    prm = Params(body.demand_increase, body.weather_severity, body.road_degradation, body.vehicle_availability)
+    prm = Params(body.demand_increase, body.weather_severity, body.road_degradation, body.vehicle_availability,
+                 id_tuple(body.closed_routes), id_tuple(body.closed_depots), body.delay_days)
+    check_ids(snap, prm)
     out = sim.run(snap, prm)
     # Only `simulation_runs` is written, which the cached Snapshot never reads, so the cache stays warm.
     out["run_id"] = repo.save_simulation(db, out)
@@ -25,16 +28,26 @@ def run(body: ScenarioIn, request: Request, p: auth.Principal = Depends(auth.ope
     return out
 
 
+@router.get("/preview")
+def preview(prm: Params = Depends(scenario), db: Session = Depends(get_db)):
+    """The same calculation as /run for anyone, without storing anything (`run_id` is null)."""
+    snap = snapshot_cache.get_snapshot(db)
+    check_ids(snap, prm)
+    return {**sim.run(snap, prm), "run_id": None}
+
+
 @router.get("/runs")
 def runs(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     return repo.list_simulations(db, limit)
 
 
-HIGHER_IS_BETTER = {"mean_days_cover", "allocated_units", "transport_capacity"}
+HIGHER_IS_BETTER = {"mean_days_cover", "transport_capacity"}
+# Only figures that do not add quantities of different supplies together.
 LABELS = {"critical_items": "Critical items", "warning_items": "Warning items", "shortage_locations": "Locations at shortage risk", "overall_risk_index": "Overall risk index",
-          "mean_days_cover": "Mean days of supply", "expected_shortage_units": "Expected shortage (units, 14 d)", "transport_need": "Transport need (units)",
-          "transport_capacity": "Transport capacity (units)", "capacity_deficit": "Capacity deficit (units)", "allocated_units": "Units allocated",
-          "unmet_after_allocation": "Unmet after allocation (units)", "mean_route_risk": "Mean route risk", "mean_eta_delay_h": "Mean ETA delay (h)", "weather_index": "Weather index"}
+          "mean_days_cover": "Mean days of supply", "transport_capacity": "Fleet capacity (scenario units)",
+          "unmet_items": "Needs not fully covered", "critical_below_minimum": "Critical items below minimum",
+          "smaller_deliveries": "Deliveries smaller than in the baseline plan", "out_before_delivery": "Needs that run out before a delivery arrives",
+          "unreachable_needs": "Needs that no route can reach", "mean_route_risk": "Mean route risk", "mean_eta_delay_h": "Mean ETA delay (h)", "weather_index": "Weather index"}
 
 
 @router.get("/compare")
@@ -61,5 +74,5 @@ def compare(a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = 
     same = ra["before"] == rb["before"]
     return {"a": {"id": a, "created_at": ra["created_at"], "params": ra["params"]}, "b": {"id": b, "created_at": rb["created_at"], "params": rb["params"]},
             "same_baseline": same, "metrics": metrics,
-            "note": "Both runs start from the same baseline state; differences are caused by the scenario settings." if same else
-                    "WARNING: the baseline state differed between the two runs (stock or events changed in between), so differences mix scenario effects and baseline changes."}
+            "note": "Both runs start from the same baseline state; differences are caused by the scenario settings. Critical items and the risk index measure days of stock and routes; they do not show how much is delivered." if same else
+                    "WARNING: the baseline state differed between the two runs (stock, events or the planning rules changed in between), so differences mix scenario effects and baseline changes."}

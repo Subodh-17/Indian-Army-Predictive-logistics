@@ -226,12 +226,17 @@ def _user_dict(u: m.UserRow) -> dict:
             "created_at": u.created_at.isoformat() if u.created_at else None, "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
 
 
-def _set_session(response: Response, user: m.UserRow) -> dict:
+def _set_session(request: Request, response: Response, user: m.UserRow) -> dict:
     s = config.settings
     token, claims = sec.issue_token(s.jwt_secret, user_id=user.id, role=user.role, token_version=user.token_version, minutes=s.access_token_minutes)
     response.set_cookie(COOKIE_NAME, token, max_age=s.access_token_minutes * 60, httponly=True, secure=s.cookie_secure, samesite="strict", path="/")
-    return {"user": _user_dict(user), "csrf_token": sec.csrf_token(s.jwt_secret, claims.jti), "access_token": token, "token_type": "bearer",
-            "expires_at": datetime.fromtimestamp(claims.expires_at, timezone.utc).isoformat(timespec="seconds")}
+    out = {"user": _user_dict(user), "csrf_token": sec.csrf_token(s.jwt_secret, claims.jti),
+           "expires_at": datetime.fromtimestamp(claims.expires_at, timezone.utc).isoformat(timespec="seconds")}
+    # Command-line clients need the token itself. Browsers always send Origin on a POST and page scripts cannot remove it, so there the
+    # token stays in the HttpOnly cookie, out of reach of an injected script.
+    if "origin" not in request.headers:
+        out |= {"access_token": token, "token_type": "bearer"}
+    return out
 
 
 def _policy(password: str, username: str) -> None:
@@ -398,7 +403,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     metrics.inc("logins")
     audit(updated_user.username, "login", "success", ip=ip, db=db)
     response.headers["Cache-Control"] = "no-store"
-    return _set_session(response, updated_user)
+    return _set_session(request, response, updated_user)
 
 
 @router.get("/session")
@@ -477,7 +482,7 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
     db.refresh(locked)          # before the commit: a later revocation must not end up in the token issued below (S-01)
     db.commit()
     audit(p.username, "change_password", "success", ip=ip, db=db)
-    return _set_session(response, locked)          # the current browser keeps a valid session; every other session is revoked
+    return _set_session(request, response, locked)          # the current browser keeps a valid session; every other session is revoked
 
 
 @users_router.get("/users")

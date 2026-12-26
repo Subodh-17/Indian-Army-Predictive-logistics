@@ -324,40 +324,6 @@ export function Async<T>({
   )
 }
 
-export const CONFIDENCE_NOTE = 'Heuristic confidence index derived from historical backtest error; not a probability of forecast correctness.'
-
-export function InfoTip({ text, label = 'More information' }: { text: string; label?: string }) {
-  return (
-    <span className="relative inline-block group align-middle ml-1.5 font-sans font-normal">
-      <span
-        tabIndex={0}
-        role="img"
-        aria-label={`${label}: ${text}`}
-        data-testid="info-tip"
-        className="inline-flex items-center justify-center w-4 h-4 border border-mu/70 text-mu rounded-full text-xs font-mono leading-none cursor-help hover:border-ac hover:text-ac"
-      >
-        i
-      </span>
-      <span
-        role="tooltip"
-        className="hidden group-hover:block group-focus-within:block absolute z-[1100] left-0 top-full mt-1.5 w-64 max-w-[calc(100vw-3rem)] border border-ac bg-pn text-tx text-xs leading-snug p-2.5 rounded"
-      >
-        {text}
-      </span>
-    </span>
-  )
-}
-
-const CONF_TONE = { ok: 'text-ok', wr: 'text-wr', cr: 'text-cr' }
-export function ConfidenceIndex({ value, label, level, className = '' }: { value: number; label: string; level: 'ok' | 'wr' | 'cr'; className?: string }) {
-  return (
-    <span className={className}>
-      <span className={CONF_TONE[level]} data-testid="confidence-index">Confidence Index: {value}/100 — {label}</span>
-      <InfoTip text={CONFIDENCE_NOTE} label="About the confidence index" />
-    </span>
-  )
-}
-
 export const act = (fn: () => void) => ({
   onClick: fn,
   tabIndex: 0,

@@ -135,7 +135,9 @@ with sync_playwright() as p:
     check('Risk basis', 'trained shortage-onset model is reported as NOT used for these statuses', 'Not used for these statuses' in pg.inner_text('[data-testid=shortage-model-status]'))
     # simulation: viewer can apply but not run/save
     go(pg, 'Simulation')
-    check('Viewer', 'run simulation is disabled with an explanation', pg.locator('button:has-text("RUN SIMULATION")').is_disabled() and pg.locator('[data-testid=sim-readonly]').count() == 1)
+    saved = "fetch('/api/simulation/runs?limit=100').then(r => r.json()).then(r => [r.length, r.length ? r[0].id : null])"
+    n_saved = pg.evaluate(saved); pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('[data-testid=sim-headline]', timeout=20000)
+    check('Viewer', 'viewer can run a simulation, which is not saved', pg.evaluate(saved) == n_saved and pg.locator('[data-testid=sim-readonly]').count() == 1)
     pg.fill('#sd', '30') if False else pg.evaluate("() => { const e = document.getElementById('sd'); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, '30'); e.dispatchEvent(new Event('input', {bubbles: true})) }")
     pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=SCENARIO ACTIVE', timeout=15000)
     check('Viewer', 'viewer can apply a scenario to every screen (read-only calculation)', True)
@@ -189,6 +191,25 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     sign_in(pg, names['operator']); go(pg, 'Inventory')
     check('Operator', 'scanner controls are available, reset inventory is not', pg.locator('button:has-text("SEND SCAN")').count() == 1 and pg.locator('button:has-text("RESET INVENTORY")').count() == 0)
+    form = pg.locator('[data-testid=stock-form]'); preview = pg.locator('[data-testid=stock-preview]'); save_btn = form.locator('button[type=submit]')
+    check('Stock entry', 'nothing is filled in beforehand and an empty entry cannot be saved', form.locator('select').nth(1).input_value() == '' and form.locator('input').first.input_value() == '' and save_btn.is_disabled())
+    form.locator('select').nth(0).select_option('ISSUE'); form.locator('select').nth(1).select_option('Depot_A'); form.locator('select').nth(2).select_option('Water'); form.locator('input').first.fill('999999')
+    check('Stock entry', 'issuing more than is held is refused with the quantity held', 'are held here' in preview.inner_text() and save_btn.is_disabled(), preview.inner_text())
+    form.locator('select').nth(0).select_option('COUNT'); form.locator('select').nth(1).select_option('Base_01'); form.locator('input').first.fill('0')
+    check('Stock entry', 'counting zero needs a second confirmation', save_btn.is_disabled() and form.locator('input[type=checkbox]').count() == 1)
+    form.locator('input').first.fill('500')
+    # the reply to the first save is lost after the server has stored it, so the operator saves again
+    lost = []
+    def lose_first_reply(route):
+        if lost: route.continue_(); return
+        lost.append(route.fetch().status); route.abort()
+    pg.route('**/api/inventory/entries', lose_first_reply)
+    n0 = len(http('/api/iot/events?limit=200'))
+    save_btn.click(); pg.wait_for_selector('text=will not be counted twice', timeout=20000)
+    save_btn.click(); pg.wait_for_selector('[data-testid=stock-saved]', timeout=20000)
+    done = pg.inner_text('[data-testid=stock-saved]'); evs = http('/api/iot/events?limit=200'); pg.unroute('**/api/inventory/entries')
+    check('Stock entry', 'an entry sent twice is stored once and signed', lost == [200] and 'Already saved' in done and names['operator'] in done and len(evs) == n0 + 1
+          and (evs[0]['stock_after'], evs[0]['recorded_by'], evs[0]['source']) == (500, names['operator'], 'manual'), done)
     pg.click('button:has-text("SEND SCAN")'); pg.wait_for_selector('[data-testid=iot-result]', timeout=20000)
     check('Operator', 'sending a scan updates stock and shows the recalculated impact', 'stock' in pg.inner_text('[data-testid=iot-result]'))
     go(pg, 'Simulation')

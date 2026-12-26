@@ -10,6 +10,12 @@ class IotError(ValueError):
     pass
 
 
+class InsufficientStock(IotError):
+    def __init__(self, held: float):
+        super().__init__(f"Only {held:,.1f}".removesuffix(".0") + " scenario units are held here, so this issue was not saved.")
+        self.held = held
+
+
 @dataclass
 class Applied:
     before: float
@@ -18,8 +24,8 @@ class Applied:
     clipped: bool
 
 
-def apply_event(stock: float, event_type: str, quantity: float) -> Applied:
-    """RECEIVE adds, ISSUE subtracts (never below zero), COUNT sets stock to the scanned count."""
+def apply_event(stock: float, event_type: str, quantity: float, allow_clip: bool = True) -> Applied:
+    """RECEIVE adds, ISSUE subtracts, COUNT sets stock to the count. An ISSUE above the stock is cut to zero, or refused without allow_clip."""
     if event_type not in EVENT_TYPES:
         raise IotError(f"unknown event_type {event_type!r}; expected one of {EVENT_TYPES}")
     if quantity < 0 or (event_type != "COUNT" and quantity == 0):
@@ -30,6 +36,8 @@ def apply_event(stock: float, event_type: str, quantity: float) -> Applied:
     elif event_type == "ISSUE":
         after = stock - quantity
         if after < 0:
+            if not allow_clip:
+                raise InsufficientStock(stock)
             after, clipped = 0.0, True
     else:
         after = float(quantity)

@@ -73,3 +73,66 @@ def test_backtest_handles_all_zero_and_empty_series():
     assert bt_zero.mape == 0.0 and bt_zero.cv == 0.0 and bt_zero.rmse == pytest.approx(5.0)
     bt_empty = F.backtest([], [], window=10)
     assert bt_empty == F.Backtest(0.0, 0.0, 0.0, 100.0)
+
+
+def _weekday_history(factors, days=110, base=1000.0, shift=0):
+    return [base * factors[(d + shift) % 7] * (1 + 0.03 * math.sin(d * 12.9898)) for d in range(days)]
+
+
+def test_a_weekly_pattern_that_differs_from_the_built_in_curve_is_learned():
+    week = [1.3, 1.1, 1.0, 1.0, 0.95, 0.65, 1.0]
+    hist = _weekday_history(week)
+    _, fut = F.fit_and_forecast(hist, 0.0, [0.0] * 140)
+    err = sum(abs(v - 1000 * week[(110 + k) % 7]) for k, v in enumerate(fut[:14])) / 14000
+    assert err < 0.04, err
+    assert F.weekly_profile(hist[:48]) is None, "too little history: keep the built-in curve"
+
+
+def test_the_scenario_and_one_off_spikes_keep_the_built_in_curve():
+    from app import seed_data as SD
+    ds, sens = SD.build_dataset(), {n: s for n, _, s in SD.SUPPLY_ROWS}
+    for (loc, sup), h in ds["history"].items():
+        dry = [v / F.weather_adj(sens[sup], ds["weather"][d]) for d, v in enumerate(h)]
+        assert F.weekly_profile(dry) is None, (loc, sup)
+    curve = [1000 * F.weekly_season(d) * (1 + 0.03 * math.sin(d * 12.9898)) for d in range(110)]
+    for d in (30, 61, 97):
+        curve[d] *= 3
+    assert F.weekly_profile(curve) is None
+    assert F.weekly_profile([0.0] * 110) is None
+
+
+def test_on_demand_it_did_not_generate_the_forecaster_beats_repeating_last_week():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ml"))
+    import stress_statistical_forecast as X
+    for breaks in ({"week"}, {"week", "weather", "outlook", "shift", "spikes"}):
+        s = X.score(breaks)
+        assert s["statistical"] < s["same day last week"], (breaks, s)
+
+
+def test_weekly_profile_does_not_peek_into_holdout_when_fitting_candidate(monkeypatch):
+    seen_lengths = []
+    orig = F._weekday_means
+
+    def spy(base, start, end):
+        seen_lengths.append((len(base), start, end))
+        return orig(base, start, end)
+
+    monkeypatch.setattr(F, "_weekday_means", spy)
+    week = [1.3, 1.1, 1.0, 1.0, 0.95, 0.65, 1.0]
+    hist = _weekday_history(week)
+    F.weekly_profile(hist)
+    assert seen_lengths[0] == (len(hist) - 21, 0, len(hist) - 21), "candidate factors must only see base[:cut]"
+
+
+def test_committed_forecast_stress_report_matches_current_forecaster():
+    import json
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root / "ml"))
+    import stress_statistical_forecast as X
+    saved = json.loads((root / "ml" / "reports" / "forecast_stress_eval.json").read_text(encoding="utf-8"))
+    got = {name: X.score(b) for name, b in X.CASES.items()}
+    assert got == saved["wape"], "ml/reports/forecast_stress_eval.json is stale; re-run python ml/stress_statistical_forecast.py"
