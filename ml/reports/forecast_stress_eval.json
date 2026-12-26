@@ -8,7 +8,7 @@
       "mean of last 28 days": 0.0682
     },
     "different weekly pattern": {
-      "statistical": 0.0414,
+      "statistical": 0.0421,
       "same day last week": 0.0543,
       "mean of last 28 days": 0.1092
     },
@@ -33,7 +33,7 @@
       "mean of last 28 days": 0.0968
     },
     "all of these together": {
-      "statistical": 0.1621,
+      "statistical": 0.1665,
       "same day last week": 0.1675,
       "mean of last 28 days": 0.2113
     }
