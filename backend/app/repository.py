@@ -7,7 +7,8 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import and_, delete, func, insert, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, models as m
@@ -50,10 +51,17 @@ def load_snapshot(db: Session) -> Snapshot:
                 db.scalars(select(m.VehicleRow).order_by(m.VehicleRow.id))]
     weather = list(db.scalars(select(m.WeatherRow.severity_index).order_by(m.WeatherRow.day_index)))
 
-    fut = defaultdict(list)
-    for loc, sup, val in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.value)
+    fut, band = defaultdict(list), defaultdict(list)
+    for loc, sup, val, lo, hi in db.execute(select(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.value, m.ForecastRow.lo, m.ForecastRow.hi)
                                     .where(m.ForecastRow.kind == "FORECAST").order_by(m.ForecastRow.location_id, m.ForecastRow.supply_id, m.ForecastRow.day_index)):
         fut[(loc, sup)].append(val)
+        band[(loc, sup)].append((lo, hi))
+    # Only the trained model stores a range. For the statistical model it comes from the 60-day error, as on the forecast page.
+    rmse = {(l, s): float(e) for l, s, e in db.execute(
+        select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, func.sqrt(func.avg(func.power(m.ConsumptionRow.quantity - m.ForecastRow.value, 2))))
+        .join(m.ForecastRow, and_(m.ForecastRow.location_id == m.ConsumptionRow.location_id, m.ForecastRow.supply_id == m.ConsumptionRow.supply_id,
+                                  m.ForecastRow.day_index == m.ConsumptionRow.day_index, m.ForecastRow.kind == "FIT"))
+        .where(m.ConsumptionRow.day_index >= ND - 60).group_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id))}
     hist7 = {(l, s): float(a) for l, s, a in db.execute(
         select(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id, func.avg(m.ConsumptionRow.quantity))
         .where(m.ConsumptionRow.day_index >= ND - 7).group_by(m.ConsumptionRow.location_id, m.ConsumptionRow.supply_id))}
@@ -70,7 +78,11 @@ def load_snapshot(db: Session) -> Snapshot:
                 f = fut.get((l.id, s.id))
                 if not f or len(f) < NF:
                     raise NotReadyError("forecasts missing - call ensure_forecasts() first")
-                positions.append(Position(l.id, s.id, float(row.stock), float(row.safety_stock), F.mean_first(f), tuple(f), hist7.get((l.id, s.id), 0.0)))
+                b = band[(l.id, s.id)]
+                if any(x is None for day in b for x in day):
+                    b = F.interval_band(f, rmse.get((l.id, s.id), 0.0))
+                positions.append(Position(l.id, s.id, float(row.stock), float(row.safety_stock), F.mean_first(f), tuple(f), hist7.get((l.id, s.id), 0.0),
+                                          F.mean_range(f, b)))
     if not positions or len(weather) < ND + NF:
         raise NotReadyError("database is not seeded")
     return Snapshot(locs, sups, routes, vehicles, positions, depot_stock, weather)
@@ -286,6 +298,15 @@ class Duplicate(Exception):
     """An event with the same idempotency key was already applied."""
 
 
+def _is_duplicate_event_id(exc: IntegrityError) -> bool:
+    orig = getattr(exc, "orig", None)
+    diag = getattr(orig, "diag", None)
+    if getattr(diag, "constraint_name", None) == "iot_events_event_id_uq":
+        return True
+    msg = str(exc)
+    return "iot_events_event_id_uq" in msg or "UNIQUE constraint failed: iot_events.event_id" in msg
+
+
 def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     row = db.execute(select(m.InventoryRow).where(m.InventoryRow.location_id == ev["location_id"], m.InventoryRow.supply_id == ev["supply_id"])
                      .with_for_update()).scalar_one_or_none()
@@ -295,13 +316,24 @@ def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     if key:                                   # checked while holding the inventory row lock, so concurrent duplicates are serialised
         if db.scalar(select(func.count()).select_from(m.IotEventRow).where(m.IotEventRow.event_id == key)):
             raise Duplicate(key)
-    applied = iot_svc.apply_event(float(row.stock), ev["event_type"], float(ev["quantity"]))
-    row.stock = applied.after
-    row.updated_at = datetime.now(timezone.utc)
+    manual = ev.get("source") == "manual"
+    applied = iot_svc.apply_event(float(row.stock), ev["event_type"], float(ev["quantity"]), allow_clip=not manual)
     rec = m.IotEventRow(device_id=ev["device_id"], tag_id=ev["tag_id"], event_type=ev["event_type"], location_id=ev["location_id"],
                         supply_id=ev["supply_id"], quantity=ev["quantity"], stock_before=applied.before, stock_after=applied.after,
-                        simulated=True, event_id=key or None, payload={"clipped_at_zero": applied.clipped, "note": ev.get("note")})
-    db.add(rec)
+                        simulated=True, event_id=key or None, payload={"clipped_at_zero": applied.clipped, "note": ev.get("note"),
+                                                              **({"source": "manual", "recorded_by": ev["recorded_by"]} if manual else {})})
+    try:
+        # Cross-location duplicate event_ids bypass the inventory row lock and hit iot_events_event_id_uq.
+        # A savepoint lets us convert that IntegrityError into Duplicate without aborting the caller's transaction.
+        with db.begin_nested():
+            db.add(rec)
+            db.flush()
+    except IntegrityError as e:
+        if key and _is_duplicate_event_id(e):
+            raise Duplicate(key) from e
+        raise
+    row.stock = applied.after
+    row.updated_at = datetime.now(timezone.utc)
     if commit:
         db.commit()
         snapshot_cache.invalidate()
@@ -311,10 +343,24 @@ def apply_iot_event(db: Session, ev: dict, commit: bool = True) -> dict:
     return {"id": rec.id, "applied": applied, "event_time": rec.event_time.isoformat()}
 
 
-def list_iot_events(db: Session, limit: int = 50) -> list:
+def find_stock_entry(db: Session, key: str) -> m.IotEventRow | None:
+    return db.scalar(select(m.IotEventRow).where(m.IotEventRow.event_id == key))
+
+
+def list_stock(db: Session) -> list:
+    """What every depot and base holds now."""
+    return [{"location": loc, "kind": kind, "supply": sup, "stock": float(stock)} for loc, kind, sup, stock in db.execute(
+        select(m.LocationRow.id, m.LocationRow.kind, m.InventoryRow.supply_id, m.InventoryRow.stock)
+        .join(m.InventoryRow, m.InventoryRow.location_id == m.LocationRow.id).join(m.SupplyRow, m.SupplyRow.id == m.InventoryRow.supply_id)
+        .order_by(m.LocationRow.kind.desc(), m.LocationRow.sort_order, m.SupplyRow.sort_order))]
+
+
+def list_iot_events(db: Session, limit: int = 50, with_names: bool = False) -> list:
+    """Newest first. `with_names` adds who entered a manual change; signed-out visitors must not get it."""
     return [{"id": e.id, "event_time": e.event_time.isoformat(), "device_id": e.device_id, "tag_id": e.tag_id, "event_type": e.event_type,
              "location_id": e.location_id, "supply_id": e.supply_id, "quantity": float(e.quantity), "stock_before": float(e.stock_before),
-             "stock_after": float(e.stock_after), "simulated": e.simulated, "clipped_at_zero": bool((e.payload or {}).get("clipped_at_zero"))}
+             "stock_after": float(e.stock_after), "simulated": e.simulated, "clipped_at_zero": bool((e.payload or {}).get("clipped_at_zero")),
+             "source": (e.payload or {}).get("source") or "scanner", "recorded_by": (e.payload or {}).get("recorded_by") if with_names else None}
             for e in db.scalars(select(m.IotEventRow).order_by(m.IotEventRow.id.desc()).limit(limit))]
 
 

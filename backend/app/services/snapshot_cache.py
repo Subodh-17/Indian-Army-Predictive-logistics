@@ -60,10 +60,6 @@ def _default_compute(snap: Snapshot, params: Params) -> engine.Result:
     return engine.compute(snap, params)
 
 
-def _params_key(p: Params) -> tuple[float, float, float, float]:
-    return (float(p.demand), float(p.weather), float(p.road), float(p.vehicles))
-
-
 @dataclass(frozen=True)
 class _SnapEntry:
     snap: Snapshot
@@ -197,7 +193,7 @@ class SnapshotCache:
         """Return cached `(Snapshot, engine.Result)` for the current DB version and scenario `params`."""
         p = Params() if params is None else params
         ver_gen, ver = self._read_version(db)
-        key = (ver, _params_key(p))
+        key = (ver, p)
 
         while True:
             is_leader = False
@@ -227,7 +223,7 @@ class SnapshotCache:
 
             if stale_ver:
                 ver_gen, ver = self._read_version(db)
-                key = (ver, _params_key(p))
+                key = (ver, p)
                 continue
 
             if not is_leader:

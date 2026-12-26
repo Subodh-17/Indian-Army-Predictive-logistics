@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from .services import routing as rt, terrain as T
-from .services.domain import T0
+from .services.domain import ND, T0, day_date
 from .services.explain import best_route
-from .services.inventory import MAX_COVER_DAYS
+from .services.inventory import MAX_COVER_DAYS, status_basis
 from .services.recommendation import recommend
 
 
@@ -16,6 +16,10 @@ def _cover(days, nd: int = 2) -> float | None:
     return None if days is None else round(days, nd)
 
 
+def _date_in(days) -> str | None:
+    return None if days is None else iso_date(day_date(ND + days))
+
+
 def item_dict(i) -> dict:
     return {"location": i.location_id, "supply": i.supply_id, "stock": round(i.stock, 1), "safety_stock": round(i.safety, 1),
             "daily_use": round(i.dem, 2), "days_left": _cover(i.days, 2), "shortage_14d": i.short, "status": i.status,
@@ -23,6 +27,9 @@ def item_dict(i) -> dict:
             "theoretical_lead_days": round(i.lead, 2),
             "route_feasible": i.route_feasible,
             "stockout_date": iso_date(i.stockout_date), "replenish_qty": i.qty,
+            "days_earliest": _cover(i.earliest), "days_latest": _cover(i.latest),
+            "stockout_earliest": _date_in(i.earliest), "stockout_latest": _date_in(i.latest),
+            "status_basis": status_basis(i.status, i.days, i.lead),
             "below_safety": i.stock < i.safety}
 
 
@@ -39,15 +46,14 @@ def alert_dict(i) -> dict:
 
 def route_dict(ev, res, geo_len=None) -> dict:
     cap = sum(c for d, c in res.vehicles_eff.values() if d == ev.depot_id)
-    r = ev.route
+    r, blocked = ev.route, rt.blocked_reason(ev, cap)
     return {"id": r.id, "depot": r.depot_id, "destination": r.dest_id, "distance_km": r.distance_km, "geo_length_km": geo_len,
             "road_condition": round(ev.road, 3), "road_label": T.road_label(ev.road),
             "terrain": {"type": r.terrain_type, "difficulty": r.terrain_difficulty, "elevation_band": r.elevation_band,
                         "elevation_label": r.elevation_label, "risk": round(ev.terrain_risk, 4)},
             "nominal_speed_kmh": r.nominal_speed, "effective_speed_kmh": round(ev.speed, 2), "eta_h": round(ev.eta, 2),
             "delay_h": round(ev.delay, 2), "weather_risk": round(ev.weather_risk, 3), "weather_level": T.risk_level(ev.weather_risk),
-            "risk": round(ev.risk, 4), "risk_level": T.risk_level(ev.risk), "vehicle_capacity": cap, "feasible": cap > 0 and ev.weather_risk < rt.CLOSURE_WEATHER_RISK,
-            "blocked_reason": "ROUTE CLOSED" if ev.weather_risk >= rt.CLOSURE_WEATHER_RISK else "NO AVAILABLE VEHICLE" if cap <= 0 else "",
+            "risk": round(ev.risk, 4), "risk_level": T.risk_level(ev.risk), "vehicle_capacity": cap, "feasible": not blocked, "blocked_reason": blocked,
             "coordinates": [[a, b] for a, b in r.coords]}
 
 
@@ -81,6 +87,37 @@ def location_dict(loc, res, snap) -> dict:
                  "demand_per_day": round(ls.dem, 1), "best_route": br.id if br else None,
                  "best_route_risk": round(br.risk, 3) if br else None})
     return base
+
+
+def supply_plan(alloc) -> list:
+    """Need and planned quantity per supply: quantities of different supplies are never added together."""
+    out: dict = {}
+    for r in alloc.rows:
+        s = out.setdefault(r.prio.item.supply_id, {"supply": r.prio.item.supply_id, "need": 0, "allocated": 0, "unmet": 0, "items": 0, "items_full": 0, "items_partial": 0})
+        s["need"] += r.need
+        s["allocated"] += r.allocated
+        s["unmet"] += r.unmet
+        s["items"] += 1
+        s["items_full"] += r.unmet == 0
+        s["items_partial"] += r.status == "PARTIAL"
+    return sorted(out.values(), key=lambda s: s["supply"])
+
+
+def vehicle_use(alloc, res) -> list:
+    """How full each vehicle leaves in this plan. used_pct is None for a vehicle that cannot be used."""
+    legs = [g for r in alloc.rows for g in r.legs]
+    out = []
+    for vid, (depot, cap) in res.vehicles_eff.items():
+        mine = [g for g in legs if g.vehicle == vid]
+        loaded = sum(g.quantity for g in mine)
+        out.append({"vehicle": vid, "depot": depot, "route": mine[0].route if mine else None, "capacity": cap, "loaded": loaded, "used_pct": round(100 * loaded / cap) if cap else None})
+    return out
+
+
+def below_minimum(alloc) -> list:
+    """Critical items the plan cannot bring to their minimum need, with the reason."""
+    return [{"location": r.prio.item.location_id, "supply": r.prio.item.supply_id, "minimum_need": r.minimum, "allocated": r.allocated,
+             "minimum_unmet": r.minimum_unmet, "unmet_reason": r.unmet_reason} for r in alloc.rows if r.minimum_unmet]
 
 
 def sim_iso(minutes_before: int) -> str:

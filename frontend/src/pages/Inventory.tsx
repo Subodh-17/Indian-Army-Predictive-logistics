@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ApiError, get, post, useApi, useCatalog } from '../api'
 import IotFlow, { type FlowState } from '../components/IotFlow'
+import StockEntry from '../components/StockEntry'
 import { useApp } from '../state'
 import { useAuth } from '../auth'
 import { usePalette } from '../theme'
 import { Async, Btn, act, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, GridHalf, KV, Meter, PageHeader, Panel, SearchInput, StatusTag, Tag, useToast } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
-import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
-import { barPct, countByStatus, sortInventory, type SortKey } from '../insights'
+import { formatCover, fx, NO_STOCKOUT, utcDate, utcStamp } from '../format'
+import { barPct, countByStatus, sortInventory, statusReason, stockoutRows, type SortKey } from '../insights'
 import { tone } from '../recommend'
-import type { InvItem, IotEvent, Status } from '../types'
+import type { Allocation, InvItem, IotEvent, Status } from '../types'
 
 interface Proj { days: number[]; projected_stock: number[]; safety_stock: number; days_left: number | null }
 interface IotResult {
@@ -152,7 +153,7 @@ export default function Inventory() {
                         {formatCover(i.days_left)} days left ·{' '}
                         {i.route_feasible !== false && i.lead_days !== null
                           ? `resupply takes ${i.lead_days.toFixed(1)} d`
-                          : `no usable route${i.theoretical_lead_days != null ? ` (theoretical ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} units in stock
+                          : `no usable route${i.theoretical_lead_days != null ? ` (theoretical ETA ${i.theoretical_lead_days.toFixed(1)} d)` : ''}`}{' '}· {fx(i.stock)} scenario units in stock
                       </span>
                     </button>
                   ))}
@@ -170,10 +171,10 @@ export default function Inventory() {
                     const late = !unbounded && feasible && cur.days_left! < cur.lead_days!
                     const coverSentence = unbounded
                       ? `${NO_STOCKOUT} at the forecast demand.`
-                      : `Stock lasts ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
+                      : `Stock is expected to last ${cur.days_left!.toFixed(1)} days, until ${utcDate(cur.stockout_date)}.`
                     const leadSentence = feasible
                       ? ` Resupply takes ${cur.lead_days!.toFixed(1)} days${late ? ', so it would arrive too late.' : '.'}`
-                      : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (fastest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
+                      : ` No usable route can resupply this base${cur.theoretical_lead_days != null ? ` (slowest closed or unserved corridor: ${cur.theoretical_lead_days.toFixed(1)} days in theory).` : '.'}`
                     return (
                       <p className={`m-0 mb-3 text-base ${late || (!feasible && cur.status !== 'NORMAL') ? 'text-cr' : 'text-tx'}`} data-testid="position-summary">
                         {coverSentence}{leadSentence}
@@ -191,12 +192,18 @@ export default function Inventory() {
                       />
                     )}
                   </Async>
+                  {statusReason(cur) && (
+                    <p className="m-0 mt-3 text-sm text-soft" data-testid="stockout-range">
+                      {statusReason(cur)} Earliest and latest assume that use stays at the top or the bottom of its forecast range every day.
+                    </p>
+                  )}
                   <div className="mt-3"><KV rows={[
-                    ['In stock', `${fx(cur.stock)} units`],
-                    ['Safety stock', `${fx(cur.safety_stock)} units${cur.below_safety ? ' (stock is below it)' : ''}`],
-                    ['Use per day', `${fx(cur.daily_use)} units`],
-                    ['Short in 14 days', `${fx(cur.shortage_14d)} units`],
-                    ['Suggested resupply', `${fx(cur.replenish_qty)} units`],
+                    ...stockoutRows(cur),
+                    ['In stock', `${fx(cur.stock)} scenario units`],
+                    ['Safety stock', `${fx(cur.safety_stock)} scenario units${cur.below_safety ? ' (stock is below it)' : ''}`],
+                    ['Use per day', `${fx(cur.daily_use)} scenario units`],
+                    ['Short in 14 days', `${fx(cur.shortage_14d)} scenario units`],
+                    ['Suggested resupply', `${fx(cur.replenish_qty)} scenario units`],
                   ]} /></div>
                   <div className="flex flex-wrap gap-2 mt-3">
                     <Btn onClick={() => go('fc', { loc: cur.location, sup: cur.supply })}>Open forecast</Btn>
@@ -209,35 +216,65 @@ export default function Inventory() {
         )}
       </Async>
 
+      <UnevenStockPanel />
+
       <RiskBasis refreshKey={refreshKey} />
 
-      {flow && <IotFlow state={flow} />}
-
       <GridHalf>
-        <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
-        <Card title="Latest simulated scans">
-          <Async state={events} what="IoT events">
+        <StockEntry refreshKey={refreshKey} onSaved={refresh} />
+        <Card title="Latest stock events">
+          <Async state={events} what="stock events">
             {ev => (
-              <DataTable compact label="Recent simulated telemetry events" head={['ID', 'Device', 'Type', 'Location', 'Supply', 'Qty', 'Stock']}>
+              <DataTable compact label="Latest stock events" head={['Time', 'Recorded by', 'Type', 'Place and supply', 'Stock']}>
                 {ev.map(e => (
                   <tr key={e.id}>
-                    <td className="font-mono">{e.id}</td>
-                    <td className="font-mono">{e.device_id}</td>
+                    <td className="font-mono">{utcStamp(e.event_time)}</td>
+                    <td>{e.source === 'manual' ? e.recorded_by ?? 'A signed-in operator' : <><span className="font-mono">{e.device_id}</span> (simulated)</>}</td>
                     <td>{e.event_type}</td>
-                    <td className="font-mono">{e.location_id}</td>
-                    <td>{e.supply_id}</td>
-                    <td className="font-mono tabular-nums">{fx(e.quantity)}</td>
-                    <td className="font-mono tabular-nums">{fx(e.stock_before)} → {fx(e.stock_after)}</td>
+                    <td>{e.location_id} · {e.supply_id}</td>
+                    <td className="font-mono tabular-nums whitespace-nowrap">{fx(e.stock_before)} → {fx(e.stock_after)}</td>
                   </tr>
                 ))}
-                {!ev.length && <tr><td colSpan={7}>No scans recorded yet.</td></tr>}
+                {!ev.length && <tr><td colSpan={5}>No stock events yet.</td></tr>}
               </DataTable>
             )}
           </Async>
-          <div className="text-xs text-mu mt-2"><Tag tone="wr">SIMULATED</Tag> Events come from a software simulator, not hardware.</div>
+          <div className="text-xs text-mu mt-2"><Tag tone="wr">EXERCISE</Tag> Entered by an operator or made by the scanner simulator. No hardware is connected.</div>
         </Card>
       </GridHalf>
+
+      {flow && <IotFlow state={flow} />}
+      <IotControls onDone={refresh} onFlow={setFlow} locs={LOCS} sups={SUPS} />
     </div>
+  )
+}
+
+/** Supplies that run short at one base while another holds more than its own resupply target. */
+function UnevenStockPanel() {
+  const { sq, refreshKey } = useApp()
+  const plan = useApi<Allocation>('/api/allocation' + sq, refreshKey)
+  if (plan.data && !plan.data.uneven_stock) return null        // an older API release does not send it
+  const at = (x: { location: string; quantity: number; days_left: number | null }) => `${x.location}: ${fx(x.quantity)} (${formatCover(x.days_left)} d left)`
+  return (
+    <Panel title="Uneven stock between bases" meta="Supplies that are short at one base while another base has more than it needs to last until resupply.">
+      <Async state={plan} what="stock balance">
+        {d => d.uneven_stock?.length ? (
+          <div data-testid="uneven-stock">
+            <DataTable compact label="Uneven stock between bases" head={['Supply', 'Short at', 'Spare at', 'Spare stock could cover']}>
+              {d.uneven_stock.map(u => (
+                <tr key={u.supply}>
+                  <td>{u.supply}</td>
+                  <td className="tabular-nums">{u.short.map(x => <div key={x.location}>{at(x)}</div>)}</td>
+                  <td className="tabular-nums">{u.spare.map(x => <div key={x.location}>{at(x)}</div>)}</td>
+                  <td className="tabular-nums whitespace-nowrap">{fx(u.coverable)} of {fx(u.need)} ({u.coverable_pct}%)</td>
+                </tr>
+              ))}
+            </DataTable>
+            <p className="m-0 mt-2 text-sm text-soft">Quantities are in scenario units. The data has no roads between bases, so this is an option to examine. The transport plan does not use it.</p>
+          </div>
+        ) : <p className="m-0 text-soft" data-testid="uneven-stock">No base has spare stock of a supply that another base is short of.</p>}
+      </Async>
+    </Panel>
   )
 }
 

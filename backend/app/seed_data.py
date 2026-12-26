@@ -137,9 +137,10 @@ def snapshot_from_dataset(ds: dict | None = None, stock_override: dict | None = 
     positions = []
     for (b, t), x in ds["history"].items():
         s = next(q for q in sup if q.id == t)
-        _, fut = F.fit_and_forecast(x, s.sensitivity, W)
+        fit, fut = F.fit_and_forecast(x, s.sensitivity, W)
         stock, safety = ds["stocks"][(b, t)]
         if stock_override and (b, t) in stock_override:
             stock = stock_override[(b, t)]
-        positions.append(Position(b, t, stock, safety, F.mean_first(fut), tuple(fut), sum(x[-7:]) / 7))
+        positions.append(Position(b, t, stock, safety, F.mean_first(fut), tuple(fut), sum(x[-7:]) / 7,
+                                  F.mean_range(fut, F.interval_band(fut, F.backtest(x, fit).rmse))))
     return Snapshot(locations(), sup, routes(), vehicles(), positions, dict(ds["depot_stock"]), W)

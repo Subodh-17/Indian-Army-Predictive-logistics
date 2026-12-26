@@ -23,8 +23,7 @@ import numpy as np
 
 import common as C
 from app import seed_data as SD
-from app.ml import baselines as B, features as F, metrics as M
-from app.ml.artifacts import sha256_file
+from app.ml import baselines as B, metrics as M
 from app.ml.forecaster import MLForecaster
 from app.services.forecasting import fit_and_forecast, weather_adj
 

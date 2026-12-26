@@ -94,7 +94,7 @@ r2 = call("POST", "/api/simulation/run", {"weather_severity": 1.0, "demand_incre
 c = call("GET", f"/api/simulation/compare?a={r1}&b={r2}")
 check(c["same_baseline"], c["note"])
 for m in c["metrics"]:
-    if m["metric"] in ("critical_items", "overall_risk_index", "unmet_after_allocation", "mean_eta_delay_h", "transport_capacity"):
+    if m["metric"] in ("critical_items", "overall_risk_index", "unmet_items", "mean_eta_delay_h", "transport_capacity"):
         print(f"   {m['label']:34s} A={m['a']:<10} B={m['b']:<10} B-A={m['delta']:+}  better: {m['better']}")
 check(next(m for m in c["metrics"] if m["metric"] == "overall_risk_index")["b"] >= next(m for m in c["metrics"] if m["metric"] == "overall_risk_index")["a"], "the harsher scenario does not lower overall risk")
 storm = call("GET", f"/api/routes/compare?destination={top['location']}&weather=1")

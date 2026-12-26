@@ -22,7 +22,7 @@ PURPOSE = {
     "forecasts": "Stored forecast rows (value and 80% interval) per series and day, with the model that produced them.",
     "alerts": "Baseline alert table derived from inventory and forecasts.", "priority_scores": "Baseline priority scores and their components.",
     "allocations": "Baseline allocation plan rows (need, quantity, unmet, binding constraint).",
-    "iot_events": "Ledger of simulated RFID/ESP32 inventory events (stock before/after). Optional `event_id` is an idempotency key.",
+    "iot_events": "Ledger of stock changes in the exercise scenario (stock before/after): scanner simulation and manual entries. `payload` holds `source` and `recorded_by` for a manual entry. `event_id` is an idempotency key.",
     "simulation_runs": "Saved What-If runs: parameters, before/after metrics, explanation.", "users": "Accounts (scrypt hashes only), role, active flag, token version.",
     "audit_log": "Security-relevant events; never contains passwords or tokens.", "schema_migrations": "Applied migrations with checksums.",
 }

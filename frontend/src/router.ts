@@ -30,26 +30,40 @@ export function sameScenario(a: Scenario, b: Scenario): boolean {
   return Math.abs(a.demand - b.demand) < 1e-6 &&
     Math.abs(a.weather - b.weather) < 1e-6 &&
     Math.abs(a.road - b.road) < 1e-6 &&
-    Math.abs(a.vehicles - b.vehicles) < 1e-6
+    Math.abs(a.vehicles - b.vehicles) < 1e-6 &&
+    (a.delay_days ?? 0) === (b.delay_days ?? 0) &&
+    idList(a.closed_routes) === idList(b.closed_routes) &&
+    idList(a.closed_depots) === idList(b.closed_depots)
 }
 
+const idList = (ids?: string[]) => [...new Set(ids ?? [])].sort().join(',')
+/** Closed routes, depots out of use and supply delay: scenario parts that an API release before this one does not know. */
+export const hasDisruption = (s: Scenario) => Boolean(s.closed_routes?.length || s.closed_depots?.length || s.delay_days)
+
 export function encodeScenarioParam(s: Scenario): string | undefined {
-  if (sameScenario(s, BASELINE)) return undefined
   const r = (n: number) => Number(n.toFixed(2))
+  const delay = r(clamp(s.delay_days ?? 0, 0, 7))
+  if (sameScenario({ ...s, delay_days: delay > 0 ? delay : undefined }, BASELINE)) return undefined
   return `d${r(clamp(s.demand, 0, 0.5))}-w${r(clamp(s.weather, 0, 1))}-r${r(clamp(s.road, 0, 1))}-v${r(clamp(s.vehicles, 0.5, 1))}`
+    + (delay > 0 ? `~t${delay}` : '') + (s.closed_routes?.length ? `~x${idList(s.closed_routes)}` : '') + (s.closed_depots?.length ? `~y${idList(s.closed_depots)}` : '')
 }
 
 export function decodeScenarioParam(raw: string | null): Scenario | undefined {
   if (!raw) return undefined
-  const m = /^d([0-9.]+)-w([0-9.]+)-r([0-9.]+)-v([0-9.]+)$/.exec(raw.trim())
+  const m = /^d([0-9.]+)-w([0-9.]+)-r([0-9.]+)-v([0-9.]+)(?:~t([0-6](?:\.\d{1,2})?|7(?:\.0{1,2})?))?(?:~x([A-Za-z0-9_.,-]{1,400}))?(?:~y([A-Za-z0-9_.,-]{1,200}))?$/.exec(raw.trim())
   if (!m) return undefined
   const d = Number(m[1]), w = Number(m[2]), r = Number(m[3]), v = Number(m[4])
   if (![d, w, r, v].every(Number.isFinite)) return undefined
+  const closedRoutes = m[6] ? [...new Set(m[6].split(',').filter(Boolean))] : []
+  const closedDepots = m[7] ? [...new Set(m[7].split(',').filter(Boolean))] : []
   return {
     demand: clamp(d, 0, 0.5),
     weather: clamp(w, 0, 1),
     road: clamp(r, 0, 1),
     vehicles: clamp(v, 0.5, 1),
+    ...(m[5] && Number(m[5]) > 0 && { delay_days: Number(m[5]) }),
+    ...(closedRoutes.length > 0 && { closed_routes: closedRoutes }),
+    ...(closedDepots.length > 0 && { closed_depots: closedDepots }),
   }
 }
 

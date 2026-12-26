@@ -4,7 +4,8 @@ Combined route score (lower is better) = route risk (0..1) + ETA / 24 h + capaci
 Route risk already contains distance, road condition, weather and terrain; ETA uses terrain/road/weather
 adjusted effective speed; the capacity penalty (0..0.2) grows when the serving depot's available vehicle
 capacity cannot carry the quantity that needs to move. A route is feasible only if (1) its depot has at
-least one available vehicle and (2) the corridor is not closed (weather risk below CLOSURE_WEATHER_RISK).
+least one available vehicle and (2) the corridor is not closed, by weather (risk of CLOSURE_WEATHER_RISK or more) or by the scenario
+(the route itself or its depot is out of use).
 NOT modelled: convoy escort or fuel limits, bridge load limits, time windows, driver hours, enemy action,
 per-vehicle cargo compatibility. A feasible route is therefore "feasible under these constraints", not a guarantee.
 """
@@ -31,6 +32,7 @@ class RouteEval:
     eta: float
     delay: float
     risk: float
+    closed_reason: str = ""     # '' | 'ROUTE CLOSED' | 'DEPOT OUT OF USE'
 
     @property
     def id(self): return self.route.id
@@ -47,11 +49,17 @@ def evaluate_route(route: Route, weather: float, params: Params) -> RouteEval:
     v = T.effective_speed(route.nominal_speed, road, tr, wr)
     eta = route.distance_km / v
     return RouteEval(route, road, tr, wr, v, eta, eta - route.distance_km / route.nominal_speed,
-                     T.route_risk(road, wr, tr, route.distance_km))
+                     T.route_risk(road, wr, tr, route.distance_km),
+                     "DEPOT OUT OF USE" if route.depot_id in params.closed_depots
+                     else "ROUTE CLOSED" if route.id in params.closed_routes or wr >= CLOSURE_WEATHER_RISK else "")
 
 
 def depot_capacity(vehicles_eff: dict, depot_id: str) -> int:
     return sum(c for (d, c) in vehicles_eff.values() if d == depot_id)
+
+
+def blocked_reason(ev: RouteEval, capacity: float) -> str:
+    return ev.closed_reason or ("NO AVAILABLE VEHICLE" if capacity <= 0 else "")
 
 
 def score_route(ev: RouteEval, capacity: float, required: float = 0.0) -> float:
@@ -69,8 +77,7 @@ def rank_routes(evals: list, vehicles_eff: dict, dest_id: str, required: float =
         if ev.dest_id != dest_id:
             continue
         cap = depot_capacity(vehicles_eff, ev.depot_id)
-        closed = ev.weather_risk >= CLOSURE_WEATHER_RISK
-        reason = "ROUTE CLOSED" if closed else "NO AVAILABLE VEHICLE" if cap <= 0 else ""
+        reason = blocked_reason(ev, cap)
         rows.append({"ev": ev, "capacity": cap, "score": score_route(ev, cap, required), "feasible": not reason, "blocked_reason": reason})
     rows.sort(key=lambda r: (not r["feasible"], r["score"]))
     return rows

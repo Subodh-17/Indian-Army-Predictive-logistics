@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import HTMLResponse
 
 from .. import repository as repo
 from ..schemas import PriorityOut
-from ..serializers import insight_dict, iso_date, item_dict, location_dict, route_dict
-from ..services import forecasting as F, model_service as ms, snapshot_cache
+from ..serializers import below_minimum, insight_dict, iso_date, item_dict, location_dict, route_dict, supply_plan, vehicle_use
+from ..services import model_service as ms, report, simulation, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
+from ..services.balance import uneven_stock
 from ..services.domain import ND, NF, T0, Params, day_date
 from ..services.explain import why_at_risk
 from ..services.inventory import by_cover, risk_band
@@ -36,7 +38,7 @@ def priority_weights():
 
 @router.get("/allocation")
 def allocation(c: Ctx = Depends()):
-    """Decision-support allocation respecting actual depot stock and effective vehicle capacity."""
+    """Dispatch plan: minimum need of every critical item first, then top-up by priority; within depot stock, vehicle capacity and one route per vehicle."""
     a = allocate(c.res, c.snap)
     reasons: dict = {}
     for r in a.rows:
@@ -49,20 +51,32 @@ def allocation(c: Ctx = Depends()):
         "label": "Decision-Support Allocation \u2014 Illustrative Scenario",
         "total_need": c.res.need, "fleet_capacity": c.res.capacity, "allocated": a.used, "unmet": a.unmet, "capacity_left": a.capacity_left,
         "pooled_fleet_deficit": c.res.deficit, "unmet_by_reason": reasons,
+        "by_supply": supply_plan(a), "critical_below_minimum": below_minimum(a),
         "rows": [{"rank": k, "location": r.prio.item.location_id, "supply": r.prio.item.supply_id, "score": r.prio.score,
                   "safety_deficit": r.safety_deficit,
                   "lead_days": round(r.prio.item.lead, 2) if r.prio.item.route_feasible else None,
                   "theoretical_lead_days": round(r.prio.item.lead, 2),
                   "route_feasible": r.prio.item.route_feasible,
-                  "need": r.need, "allocated": r.allocated,
+                  "need": r.need, "allocated": r.allocated, "minimum_need": r.minimum, "minimum_unmet": r.minimum_unmet,
                   "unmet": r.unmet, "status": r.status, "unmet_reason": r.unmet_reason,
                   "legs": [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in r.legs]}
                  for k, r in enumerate(a.rows, 1)],
+        "vehicle_use": vehicle_use(a, c.res), "uneven_stock": uneven_stock(c.res),
         "depot_stock_used": sorted(depot, key=lambda d: -d["used"]),
-        "notes": ["Allocation never exceeds effective vehicle capacity or the serving depot's stock of that supply.",
-                  "Unmet can exceed the pooled fleet deficit because each vehicle can only serve routes from its own depot.",
+        "notes": ["Every critical item first gets its minimum need: the quantity that leaves 3 days of forecast use once it arrives. The rest is topped up in priority order.",
+                  "A vehicle serves one route per plan.",
+                  "Allocation never exceeds effective vehicle capacity or the serving depot's stock of that supply.",
+                  "A need can stay unmet while a vehicle has space left, because each vehicle serves one route from its own depot.",
                   "The AI Logistics Insight is a stand-alone recommendation per item that assumes full vehicle availability; the plan resolves vehicle contention across all items, so the assigned vehicle can differ."],
     }
+
+
+@router.get("/report", response_class=HTMLResponse)
+def planning_report(c: Ctx = Depends()):
+    """The planning report for the current scenario as one printable HTML file."""
+    a, mf = allocate(c.res, c.snap), ms.resolve_forecast()
+    html = report.build(c.res, a, simulation.run(c.snap, c.p), vehicle_use(a, c.res), uneven_stock(c.res), f"{mf.family.replace('_', ' ')} method ({mf.model_id})")
+    return HTMLResponse(html, headers={"Content-Disposition": 'attachment; filename="logistics-planning-report.html"'})
 
 
 @router.get("/insights")
@@ -111,14 +125,13 @@ def dashboard(c: Ctx = Depends()):
     chart[-1]["forecast"] = s["actual"][-1]
     chart += [{"date": day_date(ND + k).date().isoformat(), "actual": None, "forecast": sum(i.fut[k] * i.scale for i in res.items)} for k in range(14)]
     h = repo.health(db)
-    bt = F.backtest(s["actual"], s["fit"])
     n_rec = h["counts"]["consumption"]
     base_res = res if res.params.is_baseline else snapshot_cache.get_or_load(db, Params())[1]
     at_risk = [i for i in res.items if i.status != "NORMAL"]
     return {
         "kpis": _kpis_dict(snap, res),
         "forecast_chart": chart, "scenario": res.params.as_dict(), "scenario_active": not res.params.is_baseline,
-        "system_status": st.engine_status(snap, res, base_res, n_rec, bt.mape, len(snap.positions)),
+        "system_status": st.engine_status(snap, res, base_res, n_rec, len(snap.positions)),
         "data_coverage": {"historical_days": ND, "forward_locations": len(snap.forward), "supply_types": len(snap.supplies), "historical_records": n_rec,
                           "depots": len(snap.depots), "routes": len(snap.routes), "vehicles": len(snap.vehicles)},
         "pipeline": [{"stage": "Consumption", "detail": f"{n_rec:,} records"}, {"stage": "Inventory", "detail": f"{len(res.items)} positions"},
@@ -159,6 +172,8 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "allocated": arow.allocated if arow else 0,
             "unmet": arow.unmet if arow else p.item.qty,
             "unmet_reason": arow.unmet_reason if arow else "",
+            "minimum_need": arow.minimum if arow else 0,
+            "minimum_unmet": arow.minimum_unmet if arow else 0,
             "legs": legs,
             "depot": (legs[0]["depot"] if legs else (rinfo["depot"] if rinfo else ins["source"])),
             "route_id": route_id,
@@ -170,6 +185,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "components": {ck: round(cv, 3) for ck, cv in p.components.items()},
         })
 
+    use = {u["vehicle"]: u for u in vehicle_use(alloc, res)}
     mf = ms.resolve_forecast()
     fmeta = repo.forecast_meta(db)
     return {
@@ -190,6 +206,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
                 "capacity": v.capacity,
                 "effective_capacity": res.vehicles_eff[v.id][1],
                 "available": v.available,
+                **{k: use[v.id][k] for k in ("route", "loaded", "used_pct")},
             }
             for v in snap.vehicles
         ],
@@ -200,6 +217,8 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "total_need_units": res.need,
             "unmet_units": alloc.unmet,
             "capacity_left_units": alloc.capacity_left,
+            "by_supply": supply_plan(alloc),
+            "critical_below_minimum": below_minimum(alloc),
         },
         "recent_events": repo.list_iot_events(db, 10),
     }

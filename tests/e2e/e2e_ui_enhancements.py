@@ -170,7 +170,7 @@ with sync_playwright() as p:
 
     # =============================================================== FORECAST
     go('Forecast'); pg.wait_for_selector('[data-testid=model-roles]'); pg.wait_for_timeout(1500)
-    fr = pg.inner_text('[data-testid=model-roles]'); ch_ = api('/api/forecast/challenger'); fc_ = api('/api/forecast?horizon=14')
+    fr = pg.inner_text('[data-testid=model-roles]'); fc_ = api('/api/forecast?horizon=14')
     check('Forecast', 'three distinct model cards: active model / trained model / scenario holdout', all(x in fr for x in ['ACTIVE FORECAST MODEL', 'TRAINED MODEL', 'HOLDOUT ON THIS SCENARIO']))
     check('Forecast', 'roles are explicit: active model drives the application; trained model is opt-in and its promotion status is shown', 'DRIVES THE APPLICATION' in fr and 'OPT-IN' in fr and 'NOT PROMOTED' in fr)
     mt = pg.inner_text('[data-testid=model-metrics]')
