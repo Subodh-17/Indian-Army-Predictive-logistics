@@ -21,13 +21,14 @@ def test_effective_capacity_scales_with_availability_and_skips_unavailable(snap)
 
 
 # ---------------- v3 parity (golden values produced by running the original v3 JavaScript)
-@pytest.mark.parametrize("k", range(3))
-def test_engine_matches_v3_golden_scenarios(snap, k):
+# v3 also counted use that cannot happen because the stock has already run out (`impossible` units); the engine no longer does.
+@pytest.mark.parametrize("k, impossible", [(0, 0), (1, 1400), (2, 1550)])
+def test_engine_matches_v3_golden_scenarios(snap, k, impossible):
     s = GOLD["scenarios"][k]
     p = s["p"]
     r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
     assert (r.n_critical, r.n_warning, r.shortage_locations, r.capacity, r.need, r.deficit, r.risk_index, r.short_total) == \
-           (s["crit"], s["warn"], s["sloc"], s["cap"], s["need"], s["deficit"], s["risk"], s["short"])
+           (s["crit"], s["warn"], s["sloc"], s["cap"], s["need"] - impossible, s["deficit"] - impossible, s["risk"], s["short"])
     assert r.avg_route_risk == pytest.approx(s["ar"], abs=1e-9) and r.mean_delay == pytest.approx(s["delay"], abs=1e-9)
 
 
@@ -221,7 +222,7 @@ def test_simulation_worsens_every_risk_metric_under_stress(snap):
     assert a["capacity_deficit"] > b["capacity_deficit"] and a["unmet_after_allocation"] > b["unmet_after_allocation"]
     assert a["overall_risk_index"] > b["overall_risk_index"] and a["expected_shortage_units"] > b["expected_shortage_units"]
     text = " ".join(out["explanation"])
-    for needle in ("Demand +30%", "Severe weather", "Poor road", "Fleet availability 60%", "Terrain amplifies"):
+    for needle in ("Demand +30%", "Severe weather", "Poor road", "Fleet availability 60%", "loses the most time"):
         assert needle in text
     assert any(l["before"] != l["after"] for l in out["locations"])
 

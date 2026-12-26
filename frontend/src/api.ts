@@ -23,7 +23,7 @@ const PUBLIC = ['/api/auth/login', '/api/auth/session', '/api/health']
 const responseCache = new Map<string, { data: unknown; storedAt: number }>()
 export const invalidateApiCache = () => { responseCache.clear() }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, read: (r: Response) => Promise<unknown> = r => r.json()): Promise<T> {
   let res: Response
   const controller = new AbortController()
   let timedOut = false
@@ -73,10 +73,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (res.status === 401 && !PUBLIC.includes(path.split('?')[0])) onUnauthorized?.()
     throw new ApiError(res.status, code, msg)
   }
-  return res.json() as Promise<T>
+  return read(res) as Promise<T>
 }
 
 export const get = <T,>(path: string, signal?: AbortSignal) => request<T>(path, signal ? { signal } : undefined)
+/** Fetch a file from the API and hand it to the browser as a download. */
+export async function download(path: string, filename: string): Promise<void> {
+  const url = URL.createObjectURL(await request<Blob>(path, undefined, r => r.blob()))
+  const a = document.createElement('a')
+  a.href = url; a.download = filename; a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
 export const post = <T,>(path: string, body?: unknown) => {
   invalidateApiCache()
   return request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
@@ -92,7 +99,8 @@ export const qs = (o: Record<string, string | number | undefined | null>) => {
   const s = p.toString()
   return s ? '?' + s : ''
 }
-export const scenarioQs = (s: Scenario) => ({ demand: s.demand, weather: s.weather, road: s.road, vehicles: s.vehicles })
+export const scenarioQs = (s: Scenario) => ({ demand: s.demand, weather: s.weather, road: s.road, vehicles: s.vehicles,
+  closed_routes: s.closed_routes?.join(','), closed_depots: s.closed_depots?.join(','), delay_days: s.delay_days || undefined })
 
 export interface ApiState<T> {
   data: T | null

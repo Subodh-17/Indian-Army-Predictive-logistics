@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import HTMLResponse
 
 from .. import repository as repo
 from ..schemas import PriorityOut
-from ..serializers import below_minimum, insight_dict, iso_date, item_dict, location_dict, route_dict, supply_plan
-from ..services import model_service as ms, snapshot_cache
+from ..serializers import below_minimum, insight_dict, iso_date, item_dict, location_dict, route_dict, supply_plan, vehicle_use
+from ..services import model_service as ms, report, simulation, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
+from ..services.balance import uneven_stock
 from ..services.domain import ND, NF, T0, Params, day_date
 from ..services.explain import why_at_risk
 from ..services.inventory import by_cover, risk_band
@@ -59,13 +61,22 @@ def allocation(c: Ctx = Depends()):
                   "unmet": r.unmet, "status": r.status, "unmet_reason": r.unmet_reason,
                   "legs": [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in r.legs]}
                  for k, r in enumerate(a.rows, 1)],
+        "vehicle_use": vehicle_use(a, c.res), "uneven_stock": uneven_stock(c.res),
         "depot_stock_used": sorted(depot, key=lambda d: -d["used"]),
-        "notes": ["Every critical item first gets its minimum need: the quantity that lifts its stock to the resupply time plus 3 days of forecast use. The rest is topped up in priority order.",
+        "notes": ["Every critical item first gets its minimum need: the quantity that leaves 3 days of forecast use once it arrives. The rest is topped up in priority order.",
                   "A vehicle serves one route per plan.",
                   "Allocation never exceeds effective vehicle capacity or the serving depot's stock of that supply.",
                   "A need can stay unmet while a vehicle has space left, because each vehicle serves one route from its own depot.",
                   "The AI Logistics Insight is a stand-alone recommendation per item that assumes full vehicle availability; the plan resolves vehicle contention across all items, so the assigned vehicle can differ."],
     }
+
+
+@router.get("/report", response_class=HTMLResponse)
+def planning_report(c: Ctx = Depends()):
+    """The planning report for the current scenario as one printable HTML file."""
+    a, mf = allocate(c.res, c.snap), ms.resolve_forecast()
+    html = report.build(c.res, a, simulation.run(c.snap, c.p), vehicle_use(a, c.res), uneven_stock(c.res), f"{mf.family.replace('_', ' ')} method ({mf.model_id})")
+    return HTMLResponse(html, headers={"Content-Disposition": 'attachment; filename="logistics-planning-report.html"'})
 
 
 @router.get("/insights")
@@ -174,6 +185,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
             "components": {ck: round(cv, 3) for ck, cv in p.components.items()},
         })
 
+    use = {u["vehicle"]: u for u in vehicle_use(alloc, res)}
     mf = ms.resolve_forecast()
     fmeta = repo.forecast_meta(db)
     return {
@@ -194,6 +206,7 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
                 "capacity": v.capacity,
                 "effective_capacity": res.vehicles_eff[v.id][1],
                 "available": v.available,
+                **{k: use[v.id][k] for k in ("route", "loaded", "used_pct")},
             }
             for v in snap.vehicles
         ],

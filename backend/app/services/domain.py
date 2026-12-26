@@ -110,18 +110,23 @@ class Snapshot:
 
 @dataclass(frozen=True)
 class Params:
-    """What-if scenario. demand: +0..0.5, weather: 0..1, road: 0..1, vehicles: availability 0.5..1."""
+    """What-if scenario. demand: +0..0.5, weather: 0..1, road: 0..1, vehicles: availability 0.5..1; closed_routes and closed_depots:
+    sorted ids that cannot be used; delay_days: extra days before any resupply arrives, 0..7."""
     demand: float = 0.0
     weather: float = 0.0
     road: float = 0.0
     vehicles: float = 1.0
+    closed_routes: tuple = ()
+    closed_depots: tuple = ()
+    delay_days: float = 0.0
 
     @property
     def is_baseline(self) -> bool:
-        return self.demand == 0 and self.weather == 0 and self.road == 0 and self.vehicles == 1
+        return self == Params()
 
     def as_dict(self) -> dict:
-        return {"demand": self.demand, "weather": self.weather, "road": self.road, "vehicles": self.vehicles}
+        return {"demand": self.demand, "weather": self.weather, "road": self.road, "vehicles": self.vehicles,
+                "closed_routes": list(self.closed_routes), "closed_depots": list(self.closed_depots), "delay_days": self.delay_days}
 
 
 # status codes

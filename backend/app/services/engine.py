@@ -86,7 +86,7 @@ def compute(snap: Snapshot, p: Params) -> Result:
     dm = lambda s: (1 + p.demand) * (1 + s * 0.6 * (w - wn))
 
     routes = [rt.evaluate_route(r, w, p) for r in snap.routes]
-    veff = {v.id: (v.depot_id, js_round(v.capacity * p.vehicles) if v.available else 0) for v in snap.vehicles}
+    veff = {v.id: (v.depot_id, js_round(v.capacity * p.vehicles) if v.available and v.depot_id not in p.closed_depots else 0) for v in snap.vehicles}
     cap = sum(c for _, c in veff.values())
 
     lead = {}
@@ -95,12 +95,13 @@ def compute(snap: Snapshot, p: Params) -> Result:
         dest_routes = [r for r in routes if r.dest_id == loc.id]
         open_etas = [
             r.eta for r in dest_routes
-            if rt.depot_capacity(veff, r.depot_id) > 0 and r.weather_risk < rt.CLOSURE_WEATHER_RISK
+            if not rt.blocked_reason(r, rt.depot_capacity(veff, r.depot_id))
         ]
         all_etas = [r.eta for r in dest_routes]
         loc_feasible[loc.id] = bool(open_etas)
-        etas = open_etas or all_etas
-        lead[loc.id] = 1 + (min(etas) if etas else 0) / 24
+        # A base without a usable route keeps its slowest one, so that closing one more route never makes its stock look safer.
+        eta = min(open_etas) if open_etas else max(all_etas, default=0)
+        lead[loc.id] = 1 + p.delay_days + eta / 24
 
     items = []
     for ps in snap.positions:
@@ -139,7 +140,10 @@ def compute(snap: Snapshot, p: Params) -> Result:
     crit = sum(1 for i in items if i.status == "CRITICAL")
     warn = sum(1 for i in items if i.status == "WARNING")
     ar = sum(r.risk for r in routes) / len(routes)
-    risk = inv.overall_risk_index(crit, warn, N, ar, deficit, need)
+    # For the index a route that cannot be used counts as full risk, and the needs of a base without any route as not carried.
+    index_risk = sum(1.0 if r.closed_reason else r.risk for r in routes) / len(routes)
+    cut_off = sum(i.qty for i in items if not i.route_feasible)
+    risk = inv.overall_risk_index(crit, warn, N, index_risk, max(deficit, cut_off), need)
     finite_days = [i.days for i in items if i.days is not None]
     avg_days = (sum(finite_days) / len(finite_days)) if finite_days else None
     return Result(p, w, wn, items, locs, routes, veff, cap, need, deficit, crit, warn, ar, risk,

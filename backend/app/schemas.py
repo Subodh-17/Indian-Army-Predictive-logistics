@@ -1,9 +1,12 @@
 """Pydantic request / response models."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+ScenarioId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,40}$")]
 
 
 class ScenarioIn(BaseModel):
@@ -13,6 +16,9 @@ class ScenarioIn(BaseModel):
     weather_severity: float = Field(0.0, ge=0.0, le=1.0, description="0 normal .. 1 severe")
     road_degradation: float = Field(0.0, ge=0.0, le=1.0, description="0 good .. 1 poor")
     vehicle_availability: float = Field(1.0, ge=0.5, le=1.0, description="share of fleet capacity available, 0.5..1")
+    closed_routes: list[ScenarioId] = Field([], max_length=20, description="routes that cannot be used")
+    closed_depots: list[ScenarioId] = Field([], max_length=5, description="depots out of use: no stock, no vehicles")
+    delay_days: float = Field(0.0, ge=0.0, le=7.0, description="extra days before any resupply arrives, 0..7")
 
 
 class IotUpdateIn(BaseModel):

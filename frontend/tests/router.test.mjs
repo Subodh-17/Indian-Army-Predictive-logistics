@@ -94,3 +94,14 @@ test('dashboard selection round-trips through the URL', () => {
   assert.equal(r.route, 'R07')
   assert.equal(buildPath({ view: 'dash' }), '/dashboard')
 })
+
+test('closed routes, depots out of use and a supply delay survive a shared link', () => {
+  const { sameScenario } = require(path.join(cacheDir, 'router.js'))
+  const sc = { demand: 0, weather: 0, road: 0, vehicles: 1, delay_days: 3, closed_routes: ['R03', 'R08'], closed_depots: ['Depot_A'] }
+  const url = buildPath({ view: 'dash' }, sc)
+  assert.deepEqual(parseRoute(...url.split('?')).scenario, sc)
+  assert.equal(sameScenario(sc, { ...sc, closed_routes: ['R08', 'R03'] }), true)
+  assert.equal(sameScenario(sc, { ...sc, closed_routes: ['R03'] }), false)
+  assert.equal(encodeScenarioParam({ demand: 0, weather: 0, road: 0, vehicles: 1, closed_routes: [], delay_days: 0 }), undefined)
+  assert.equal(decodeScenarioParam('d0-w0-r0-v1~x<script>'), undefined)
+})
