@@ -6,7 +6,7 @@ import { hasDisruption, sameScenario } from '../router'
 import { BASELINE, type Route, type Scenario, type SimResult } from '../types'
 import { Btn, Card, DataTable, ErrorBox, Grid2, Loading, Note, PageHeader, StatusTag, useToast } from '../components/ui'
 import ReportButton from '../components/ReportButton'
-import { disruptionText, formatCover, fx, roadLabel, weatherLabel } from '../format'
+import { disruptionText, formatCover, fx, metricValue, roadLabel, weatherLabel } from '../format'
 import { VEHICLE_SLIDER, sliderToVehicles, vehiclesToSlider } from '../simulationControls'
 import RecommendedResponse from '../components/RecommendedResponse'
 
@@ -48,9 +48,9 @@ function CompareRuns({ tick }: { tick: number }) {
                 {cmp.data.metrics.map(m => (
                   <tr key={m.metric}>
                     <td>{m.label}</td>
-                    <td className="font-mono tabular-nums">{fx(m.a)}</td>
-                    <td className="font-mono tabular-nums">{fx(m.b)}</td>
-                    <td className="font-mono tabular-nums">{m.delta > 0 ? '+' : ''}{fx(m.delta)}{m.delta_pct !== null ? ` (${m.delta_pct > 0 ? '+' : ''}${m.delta_pct}%)` : ''}</td>
+                    <td className="font-mono tabular-nums">{metricValue(m.metric, m.a)}</td>
+                    <td className="font-mono tabular-nums">{metricValue(m.metric, m.b)}</td>
+                    <td className="font-mono tabular-nums">{m.delta > 0 ? '+' : ''}{metricValue(m.metric, m.delta)}{m.delta_pct !== null ? ` (${m.delta_pct > 0 ? '+' : ''}${m.delta_pct}%)` : ''}</td>
                     <td>{m.better === 'same' ? '—' : m.better.toUpperCase()}</td>
                   </tr>
                 ))}

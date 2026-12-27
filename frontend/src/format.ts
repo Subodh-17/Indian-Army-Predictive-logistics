@@ -3,6 +3,10 @@ export const fx = (v: number | null | undefined, d = 0) =>
     ? '—'
     : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
 
+/** Decimals of a scenario metric: days, hours, risk and the weather index differ by less than one between two runs; the rest are counts. */
+const METRIC_DECIMALS: Record<string, number> = { mean_days_cover: 1, mean_route_risk: 1, mean_eta_delay_h: 1, weather_index: 2 }
+export const metricValue = (metric: string, v: number | null | undefined) => fx(v, METRIC_DECIMALS[metric] ?? 0)
+
 export const dd = (iso: string | null | undefined) => {
   if (!iso) return '—'
   const d = new Date(iso + (iso.length === 10 ? 'T00:00:00Z' : ''))
