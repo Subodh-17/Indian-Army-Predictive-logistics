@@ -1,5 +1,6 @@
 import json
 import pathlib
+from dataclasses import replace
 
 import pytest
 
@@ -21,15 +22,31 @@ def test_effective_capacity_scales_with_availability_and_skips_unavailable(snap)
 
 
 # ---------------- v3 parity (golden values produced by running the original v3 JavaScript)
-# v3 also counted use that cannot happen because the stock has already run out (`impossible` units); the engine no longer does.
-@pytest.mark.parametrize("k, impossible", [(0, 0), (1, 1400), (2, 1550)])
-def test_engine_matches_v3_golden_scenarios(snap, k, impossible):
+# v3 is still the reference without a weather setting. Its other two scenarios added the weather change to a forecast that already
+# contained the outlook, so their demand was too high; the engine's own numbers are pinned here instead (routes and capacity still match v3).
+@pytest.mark.parametrize("k, plan", [(0, None), (1, (11, 5, 4, 68050, 90, 241937)), (2, (16, 4, 4, 95000, 100, 287213))])
+def test_engine_matches_v3_golden_scenarios(snap, k, plan):
     s = GOLD["scenarios"][k]
     p = s["p"]
     r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
-    assert (r.n_critical, r.n_warning, r.shortage_locations, r.capacity, r.need, r.deficit, r.risk_index, r.short_total) == \
-           (s["crit"], s["warn"], s["sloc"], s["cap"], s["need"] - impossible, s["deficit"] - impossible, s["risk"], s["short"])
+    assert (r.n_critical, r.n_warning, r.shortage_locations, r.need, r.risk_index, r.short_total) == \
+           (plan or (s["crit"], s["warn"], s["sloc"], s["need"], s["risk"], s["short"]))
+    assert r.capacity == s["cap"] and r.deficit == r.need - r.capacity
     assert r.avg_route_risk == pytest.approx(s["ar"], abs=1e-9) and r.mean_delay == pytest.approx(s["delay"], abs=1e-9)
+
+
+def test_weather_setting_is_counted_once(snap):
+    """The forecast already holds each day's outlook; the setting may only add the step from that day to the scenario."""
+    s = replace(snap, weather=[0.5] * len(snap.weather))
+    # sensitivity 1: (1 + .6 * .9) / (1 + .6 * .5) at the top setting, half the step in between
+    assert engine.weather_scale(s, (100.0,) * 30, 1.0, 1.0) == pytest.approx(1.54 / 1.30)
+    assert engine.weather_scale(s, (100.0,) * 30, 1.0, 0.5) == pytest.approx(1.42 / 1.30)
+    assert engine.weather_scale(s, (100.0,) * 30, 0.0, 1.0) == 1.0 and engine.weather_scale(s, (0.0,) * 30, 1.0, 1.0) == 1.0
+    assert engine.weather_scale(snap, snap.positions[0].fut, 1.0, 0.0) == 1.0
+    # a day already worse than the top setting stays as it is: a storm never lowers demand
+    assert engine.weather_scale(replace(snap, weather=[0.97] * len(snap.weather)), (100.0,) * 30, 1.0, 1.0) == 1.0
+    lift = [engine.compute(snap, Params(weather=w)).items[2].scale for w in (0, .25, .5, .75, 1)]
+    assert lift == sorted(lift) and lift[-1] < 1.1      # the outlook averages 0.63, so 0.9 is a small step
 
 
 def test_baseline_headline_case_matches_v3(snap):
@@ -289,7 +306,7 @@ def test_closed_corridor_is_never_offered_as_the_best_route(snap):
     why = why_at_risk(r, "Base_05")
     assert why["best_route"] is None and "no usable route" in why["summary"]
     item = next(i for i in r.items if i.location_id == "Base_05" and i.status != "NORMAL")
-    assert "route closed" in insight_dict(item, r)["reason"].lower()
+    assert "route closed" in insight_dict(item, r, allocate(r, snap))["reason"].lower()
 
 
 def test_best_route_on_the_map_is_the_route_the_selection_picks(snap):
@@ -321,7 +338,7 @@ def test_zero_forecast_demand_does_not_break_the_engine(snap):
     assert r.unbounded_items == 1
     _json.dumps(item_dict(i), allow_nan=False)
     _json.dumps(alert_dict(i), allow_nan=False)
-    _json.dumps(insight_dict(i, r), allow_nan=False)
+    _json.dumps(insight_dict(i, r, allocate(r, idle)), allow_nan=False)
     sim = simulation.run(idle, Params(demand=0.2))
     assert sim["before"]["unbounded_cover_items"] == 1
     assert sim["before"]["mean_days_cover"] == pytest.approx(r.avg_days, abs=0.02)
@@ -382,10 +399,12 @@ def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
     import dataclasses
     from app.services.recommendation import recommend
     ps = dataclasses.replace(snap.positions[0], f7=0.0, stock=snap.positions[0].safety_stock * 0.5)
-    r = engine.compute(dataclasses.replace(snap, positions=[ps, *snap.positions[1:]]), Params())
-    assert r.items[0].status == "WARNING" and "exceeds" not in recommend(r, r.items[0])["reason"]
+    changed = dataclasses.replace(snap, positions=[ps, *snap.positions[1:]])
+    r = engine.compute(changed, Params())
+    a = allocate(r, changed)
+    assert r.items[0].status == "WARNING" and "exceeds" not in recommend(r, r.items[0], a.row_for(r.items[0]))["reason"]
     short = next(i for i in r.items if i.short > 0)
-    assert "exceeds available inventory" in recommend(r, short)["reason"]
+    assert "exceeds available inventory" in recommend(r, short, a.row_for(short))["reason"]
 
 
 def test_statistical_forecast_is_never_negative():

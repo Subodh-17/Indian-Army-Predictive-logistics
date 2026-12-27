@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { useApi } from '../api'
 import { useApp } from '../state'
-import { Async, Btn, Card, DataTable, ErrorBox, KV, LevelTag, Note, PageHeader, StatusTag, act } from '../components/ui'
+import { Async, Btn, Card, DataTable, ErrorBox, KV, LevelTag, Note, PageHeader, StatusTag, Tag, act } from '../components/ui'
 import LogisticsMap from '../components/LogisticsMap'
 import { InsightPanel, WhyAtRisk } from '../components/Panels'
 import RouteSelection, { type Compare } from '../components/RouteSelection'
 import type { MapFocus } from '../components/LogisticsMap'
-import { formatCover, fx, NO_STOCKOUT, riskColor, statusGlyph } from '../format'
+import { blockedText, formatCover, fx, NO_STOCKOUT, riskColor, statusGlyph } from '../format'
 import type { InvItem, Insight, Loc, Route, Why } from '../types'
 
 interface LocDetail { location: Loc; items: InvItem[]; why_at_risk: Why | null; insight: Insight | null; routes_to: Route[] }
@@ -20,7 +20,7 @@ export default function Gis() {
   const cmp = useApi<Compare>(dest ? '/api/routes/compare' + (sq ? sq + '&' : '?') + 'destination=' + dest : null, refreshKey)
   const selRoute = cmp.data?.routes.find(r => r.id === cmp.data?.selected)
   const focus: MapFocus | undefined = cmp.data && selRoute
-    ? { selected: cmp.data.selected, alternatives: cmp.data.routes.filter(r => r.id !== cmp.data?.selected).map(r => r.id), source: selRoute.depot, dest: cmp.data.destination }
+    ? { selected: cmp.data.selected, alternatives: cmp.data.routes.filter(r => r.feasible && r.id !== cmp.data?.selected).map(r => r.id), source: selRoute.depot, dest: cmp.data.destination }
     : undefined
   const activeRoute = sel.kind === 'rt' ? routes.data?.find(r => r.id === sel.id) : undefined
 
@@ -64,7 +64,7 @@ export default function Gis() {
         <Card title="Network map" meta="All places, roads and terrain are fictional">
           {selRoute && cmp.data && (
             <div data-testid="route-banner" className="mb-2.5 text-sm text-soft tabular-nums">
-              <b className="text-tx">{selRoute.id}</b> {selRoute.depot} to {selRoute.destination}: {fx(selRoute.distance_km)} km, {selRoute.eta_h.toFixed(1)} h, {selRoute.risk_level.toLowerCase()} risk{focus && focus.alternatives.length > 0 ? ` · dashed: ${focus.alternatives.join(', ')}` : ' · only corridor'}
+              <b className="text-tx">{selRoute.id}</b> {selRoute.depot} to {selRoute.destination}: {fx(selRoute.distance_km)} km, {selRoute.eta_h.toFixed(1)} h, {selRoute.risk_level.toLowerCase()} risk{focus && focus.alternatives.length > 0 ? ` · dashed: ${focus.alternatives.join(', ')}` : ' · only open corridor'}{cmp.data.routes.filter(r => !r.feasible).map(r => ` · ${r.id} ${blockedText(r)}`).join('')}
             </div>
           )}
           <Async state={locs} what="locations">
@@ -121,7 +121,7 @@ export default function Gis() {
                   </Card>
                   <div className="grid gap-4 min-w-0">
 {d.why_at_risk && <Card title="Why it is at risk"><WhyAtRisk why={d.why_at_risk} /></Card>}
-                  <Card title="Suggested resupply (rule-based)" accent><InsightPanel i={d.insight} /></Card>
+                  <Card title="Most urgent supply in the dispatch plan" accent><InsightPanel i={d.insight} /></Card>
 </div>
                 </>
               )
@@ -131,7 +131,7 @@ export default function Gis() {
 
         {sel.kind === 'rt' && activeRoute && (
           <Card title={`${activeRoute.id} in detail`}>
-            <div className="mb-2"><LevelTag level={activeRoute.risk_level} /></div>
+            <div className="mb-2 flex flex-wrap items-center gap-2">{!activeRoute.feasible && <Tag tone="cr">Cannot be used: {blockedText(activeRoute)}</Tag>}<LevelTag level={activeRoute.risk_level} /></div>
             <KV
               rows={[
                 ['Corridor', `${activeRoute.depot} → ${activeRoute.destination}`],
@@ -170,7 +170,7 @@ export default function Gis() {
                   <td>{r.terrain.type} · {Math.round(r.terrain.risk * 100)}</td>
                   <td>{r.weather_level}</td>
                   <td className="font-mono tabular-nums">{fx(r.vehicle_capacity)}</td>
-                  <td><LevelTag level={r.risk_level} /></td>
+                  <td>{r.feasible ? <LevelTag level={r.risk_level} /> : <Tag tone="cr">{blockedText(r)}</Tag>}</td>
                 </tr>
               ))}
             </DataTable>

@@ -3,7 +3,7 @@ import { useApi } from '../api'
 import { useApp } from '../state'
 import type { DashboardSummary, InvItem } from '../types'
 import { formatCover, fx, NO_STOCKOUT, statusGlyph, utcDate, utcStamp } from '../format'
-import { planCounts, positionsText, situationText, soonestStockouts, supplyPlan } from '../insights'
+import { cutOffText, planCounts, positionsText, situationText, soonestStockouts, supplyPlan } from '../insights'
 import { UNMET_TEXT } from '../recommend'
 import { DecisionCard } from '../components/DecisionCard'
 import { FreshnessStamp } from '../components/FreshnessStamp'
@@ -75,6 +75,7 @@ export default function Dashboard() {
           const plan = data.transport
           const supplies = supplyPlan(data)
           const counts = supplies && planCounts(supplies)
+          const cutOff = cutOffText(data)
           const available = data.vehicles.filter(v => v.available && v.effective_capacity > 0).length
           const topDecision = data.decisions[0]
           // Ignore ids in the URL that this data set does not contain.
@@ -90,6 +91,7 @@ export default function Dashboard() {
 
           return (
             <div className="space-y-4">
+              {cutOff && <div role="alert" data-testid="cut-off" className="border border-cr/60 bg-errbg text-errtx px-4 py-2.5 rounded font-semibold">{cutOff}</div>}
               <section aria-label="Situation" data-testid="situation">
                 <p className="m-0 text-md leading-relaxed text-tx max-w-[90ch]">{situationText(data).join(' ')}</p>
                 <div className="mt-1.5"><FreshnessStamp historyThrough={data.freshness.history_through} forecastsGeneratedAt={data.freshness.forecasts_generated_at} scenarioNow={data.freshness.scenario_now} /></div>
