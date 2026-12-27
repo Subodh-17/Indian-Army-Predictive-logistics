@@ -8,6 +8,7 @@ from app.services import engine, report, simulation
 from app.services.allocation import allocate
 from app.services.balance import uneven_stock
 from app.services.domain import Params
+from app.services.status import engine_status
 
 
 def plan(snap, p):
@@ -213,3 +214,15 @@ def test_the_map_the_dashboard_and_the_plan_give_the_same_dispatch(client):
             assert set(client.get(f"/api/routes/compare{qs}{'&' if qs else '?'}destination=Base_0{n}").json()["plan_routes"]) == used
         for i in filter(None, seen):
             assert i["legs"] == rows[i["location"], i["supply"]]["legs"] and i["allocated"] == rows[i["location"], i["supply"]]["allocated"]
+
+
+def test_the_explanation_names_the_route_that_the_weather_closes(snap):
+    said = lambda **k: [x for x in simulation.run(snap, Params(**k))["explanation"] if x.startswith("Closed by the weather")]
+    assert said(weather=1.0) == ["Closed by the weather: R07."]
+    assert said() == said(weather=1.0, closed_routes=("R07",)) == []                    # named once, under the cause the user chose
+
+
+def test_a_cut_off_base_is_not_reported_as_a_failed_engine(snap):
+    base, cut = engine.compute(snap, Params()), engine.compute(snap, Params(closed_depots=("Depot_A",)))
+    row = next(e for e in engine_status(snap, cut, base, 0, 0) if e["engine"] == "Recommendation Engine")
+    assert row["ok"] and row["detail"].endswith("without a usable route")
