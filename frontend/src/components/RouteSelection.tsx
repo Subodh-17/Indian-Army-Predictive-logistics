@@ -2,7 +2,7 @@ import { fx } from '../format'
 import type { Route } from '../types'
 import { Card, DataTable, LevelTag, Tag } from './ui'
 
-export interface Compare { destination: string; required_units: number; routes: Route[]; selected: string | null; reason: string; formula: string }
+export interface Compare { destination: string; required_units: number; routes: Route[]; selected: string | null; reason: string; formula: string; plan_routes?: string[] }
 
 /** Why the optimiser chose a route: source → destination, the criteria, and a per-alternative "why not". Differences are shown, never recomputed. */
 export function whyNot(r: Route, sel: Route | undefined): string {
@@ -52,17 +52,23 @@ export default function RouteSelection({ data, onPick }: { data: Compare; onPick
       {sel ? (
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mb-1.5 text-md" data-testid="route-selected">
           <b>{sel.id}</b><span>{sel.depot} <span aria-hidden className="text-mu">→</span><span className="sr-only"> to </span> {sel.destination}</span>
-          <Tag tone="ok">Selected</Tag><LevelTag level={sel.risk_level} />
+          <Tag tone="ok">Best route</Tag><LevelTag level={sel.risk_level} />
         </div>
       ) : <div role="alert" className="text-cr mb-2 font-semibold" data-testid="no-feasible-route">{data.reason}</div>}
       {sel && <p className="m-0 mb-3 text-sm text-soft" data-testid="route-reason">{data.reason}</p>}
+      {sel && data.plan_routes && (
+        <p className="m-0 mb-3 text-sm text-tx" data-testid="route-plan">
+          {!data.plan_routes.length ? 'The dispatch plan sends nothing to this base.'
+            : `The dispatch plan sends by ${data.plan_routes.join(' and ')}${data.plan_routes.includes(sel.id) ? '.' : ', not by the best route: vehicles and depot stock are shared with other bases.'}`}
+        </p>
+      )}
       <div className="max-md:[&_td]:whitespace-normal max-md:[&_th]:whitespace-normal max-md:[&_td]:px-2 max-md:[&_th]:px-2">
       <DataTable compact label={`Routes to ${data.destination} compared`} head={['', ...data.routes.map(r => (
         <button key={r.id} type="button" onClick={() => onPick(r)} className="bg-transparent border-0 p-0 min-h-[24px] text-sm font-semibold text-tx underline decoration-ln hover:text-act cursor-pointer max-md:min-h-[44px]">{r.id} from {r.depot}</button>
       ))]}>
         <tr>
           <td className="text-mu">Verdict</td>
-          {data.routes.map(r => <td key={r.id}>{r.id === data.selected ? <b className="text-ok">Selected</b> : r.decision === 'ROUTE CLOSED' ? <b className="text-cr">Closed</b> : r.decision === 'DEPOT OUT OF USE' ? <b className="text-cr">Depot out of use</b> : r.decision === 'NO VEHICLE' ? <b className="text-cr">No vehicle</b> : 'Alternative'}</td>)}
+          {data.routes.map(r => <td key={r.id}>{r.id === data.selected ? <b className="text-ok">Best route</b> : r.decision === 'ROUTE CLOSED' ? <b className="text-cr">Closed</b> : r.decision === 'DEPOT OUT OF USE' ? <b className="text-cr">Depot out of use</b> : r.decision === 'NO VEHICLE' ? <b className="text-cr">No vehicle</b> : 'Alternative'}</td>)}
         </tr>
         {CRITERIA.map(c => {
           const b = best(c)

@@ -57,8 +57,14 @@ def route_dict(ev, res, geo_len=None) -> dict:
             "coordinates": [[a, b] for a, b in r.coords]}
 
 
-def insight_dict(i, res) -> dict:
-    rec = recommend(res, i)
+def legs_dict(row) -> list:
+    return [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in (row.legs if row else [])]
+
+
+def insight_dict(i, res, alloc) -> dict:
+    """Advice for one item, always the same vehicles, routes and quantities as the dispatch plan `alloc`."""
+    row = alloc.row_for(i)
+    rec = recommend(res, i, row)
     headline = (
         f"{i.location_id} is not projected to run out of {i.supply_id} within {MAX_COVER_DAYS} days."
         if i.days is None
@@ -72,6 +78,7 @@ def insight_dict(i, res) -> dict:
             "theoretical_lead_days": round(i.lead, 1),
             "route_feasible": i.route_feasible,
             "replenish_qty": i.qty,
+            "allocated": row.allocated if row else 0, "unmet": row.unmet if row else 0, "legs": legs_dict(row),
             "source": rec["source"], "vehicle": rec["vehicle"], "route": rec["route"], "reason": rec["reason"]}
 
 
