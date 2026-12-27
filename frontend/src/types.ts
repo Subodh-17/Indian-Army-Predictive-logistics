@@ -30,6 +30,7 @@ export interface Insight {
   location: string; supply: string; days_cover: number | null; status: Status; headline: string; predicted_demand_14d: number; stock: number
   safety_stock: number; stockout_date: string | null; lead_days: number | null; theoretical_lead_days?: number | null; route_feasible?: boolean; replenish_qty: number; source: string | null; vehicle: string | null
   route: string | null; reason: string
+  allocated?: number; unmet?: number; legs?: { vehicle: string; route: string; depot: string; quantity: number }[]      // the dispatch plan's row; absent on older API releases
 }
 export interface Why {
   location: string; status: Status; weather_index: number; best_route: string | null; best_route_risk_level: string | null; best_route_risk: number | null; summary: string

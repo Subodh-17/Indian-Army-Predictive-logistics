@@ -178,3 +178,38 @@ def test_operator_can_save_and_compare_a_disruption(operator_client):
     assert out["same_baseline"] and out["b"]["params"]["closed_depots"] == ["Depot_A"]
     assert {m["metric"]: m["better"] for m in out["metrics"]}["critical_below_minimum"] == {m["metric"]: m["better"] for m in out["metrics"]}["smaller_deliveries"] == "a"
     assert operator_client.post("/api/simulation/run", json={"closed_routes": ["R99"]}).status_code == 422
+
+
+# ---------------- one plan on every screen
+def test_the_advice_for_an_item_is_what_the_dispatch_plan_does(snap):
+    from app.serializers import insight_dict, legs_dict
+    sent = unsent = 0
+    for p in (Params(), Params(demand=.5), Params(vehicles=.5), Params(weather=1), Params(road=1), Params(closed_routes=("R07",)), Params(closed_depots=("Depot_A",)), Params(.5, 1, 1, .5)):
+        res, a = plan(snap, p)
+        rows = {(r.prio.item.location_id, r.prio.item.supply_id): r for r in a.rows}
+        for i in res.items:
+            d, row = insight_dict(i, res, a), rows.get((i.location_id, i.supply_id))
+            assert d["legs"] == legs_dict(row) and d["allocated"] == (row.allocated if row else 0) and d["unmet"] == (row.unmet if row else 0)
+            if d["legs"]:
+                sent += 1
+                assert (d["source"], d["vehicle"], d["route"]) in {(g["depot"], g["vehicle"], g["route"]) for g in d["legs"]}
+                assert all(g["vehicle"] in d["reason"] and g["route"] in d["reason"] for g in d["legs"]) and f"sends {row.allocated:,} of {row.need:,}" in d["reason"]
+            else:
+                unsent += row is not None
+                assert d["source"] is d["vehicle"] is d["route"] is None and not any(v.id in d["reason"] for v in snap.vehicles)
+    assert sent and unsent
+
+
+def test_the_map_the_dashboard_and_the_plan_give_the_same_dispatch(client):
+    for qs in ("", "?closed_routes=R07", "?vehicles=0.5"):
+        rows = {(r["location"], r["supply"]): r for r in client.get("/api/allocation" + qs).json()["rows"]}
+        for d in client.get("/api/dashboard/summary" + qs + ("&" if qs else "?") + "limit=20").json()["decisions"]:
+            assert d["legs"] == rows[d["location"], d["supply"]]["legs"]
+        seen = [client.get(f"/api/locations/Base_0{n}{qs}").json()["insight"] for n in range(1, 6)]
+        seen += client.get("/api/insights" + qs).json()["dispatch"]
+        assert any(seen)
+        for n in range(1, 6):
+            used = {g["route"] for (base, _), r in rows.items() if base == f"Base_0{n}" for g in r["legs"]}
+            assert set(client.get(f"/api/routes/compare{qs}{'&' if qs else '?'}destination=Base_0{n}").json()["plan_routes"]) == used
+        for i in filter(None, seen):
+            assert i["legs"] == rows[i["location"], i["supply"]]["legs"] and i["allocated"] == rows[i["location"], i["supply"]]["allocated"]

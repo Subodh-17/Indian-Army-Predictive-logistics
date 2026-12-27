@@ -12,7 +12,7 @@ const pkgFile = path.join(cacheDir, 'package.json')
 if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const { stockoutRows, statusReason, soonestStockouts, situationText, supplyPlan, planCounts, sortInventory, countByStatus, barPct } = require(path.join(cacheDir, 'insights.js'))
+const { cutOffText, stockoutRows, statusReason, soonestStockouts, situationText, supplyPlan, planCounts, sortInventory, countByStatus, barPct } = require(path.join(cacheDir, 'insights.js'))
 
 const row = (location, supply, days_left, status = 'CRITICAL', stock = 100) => ({ location, supply, days_left, status, stock })
 const items = [row('Base_04', 'Water', 1.67), row('Base_03', 'Engineering', 1.5, 'CRITICAL', 900), row('Base_01', 'Food', 20, 'NORMAL', 50)]
@@ -36,6 +36,14 @@ test('the situation text states only what the figures say', () => {
   const calm = situationText({ locations: locations.slice(3), inventory_matrix: items.slice(2), transport, decisions: [] })
   assert.deepEqual(calm, ['None of the 1 forward bases is critical.'])
   assert.match(situationText({ locations, inventory_matrix: items, transport, decisions: decisions.slice(0, 1) })[2], /covers every supply need in full \(1\)/)
+})
+
+test('a base that no open route reaches is named with the state of its routes', () => {
+  const rt = (id, destination, blocked_reason = '') => ({ id, destination, feasible: !blocked_reason, blocked_reason })
+  assert.equal(cutOffText({ locations, routes: [rt('R01', 'Base_01'), rt('R02', 'Base_03'), rt('R03', 'Base_04', 'ROUTE CLOSED'), rt('R08', 'Base_04')] }), null)
+  assert.equal(cutOffText({ locations, routes: [rt('R01', 'Base_01'), rt('R02', 'Base_03'), rt('R03', 'Base_04', 'ROUTE CLOSED'), rt('R08', 'Base_04', 'DEPOT OUT OF USE')] }),
+    'Base_04 (R03 closed, R08 depot out of use) is cut off: no usable route, so nothing can be delivered there.')
+  assert.match(cutOffText({ locations, routes: [rt('R01', 'Base_01', 'NO AVAILABLE VEHICLE'), rt('R03', 'Base_04')] }), /^Base_03 \(no route\) and Base_01 \(R01 no vehicle\) are cut off/)
 })
 
 test('quantities are kept per supply and never added across supplies', () => {

@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse
 
 from .. import repository as repo
 from ..schemas import PriorityOut
-from ..serializers import below_minimum, insight_dict, iso_date, item_dict, location_dict, route_dict, supply_plan, vehicle_use
+from ..serializers import below_minimum, insight_dict, iso_date, item_dict, legs_dict, location_dict, route_dict, supply_plan, vehicle_use
 from ..services import model_service as ms, report, simulation, snapshot_cache
 from ..services import status as st
 from ..services.allocation import allocate
@@ -59,15 +59,14 @@ def allocation(c: Ctx = Depends()):
                   "route_feasible": r.prio.item.route_feasible,
                   "need": r.need, "allocated": r.allocated, "minimum_need": r.minimum, "minimum_unmet": r.minimum_unmet,
                   "unmet": r.unmet, "status": r.status, "unmet_reason": r.unmet_reason,
-                  "legs": [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in r.legs]}
+                  "legs": legs_dict(r)}
                  for k, r in enumerate(a.rows, 1)],
         "vehicle_use": vehicle_use(a, c.res), "uneven_stock": uneven_stock(c.res),
         "depot_stock_used": sorted(depot, key=lambda d: -d["used"]),
         "notes": ["Every critical item first gets its minimum need: the quantity that leaves 3 days of forecast use once it arrives. The rest is topped up in priority order.",
                   "A vehicle serves one route per plan.",
                   "Allocation never exceeds effective vehicle capacity or the serving depot's stock of that supply.",
-                  "A need can stay unmet while a vehicle has space left, because each vehicle serves one route from its own depot.",
-                  "The AI Logistics Insight is a stand-alone recommendation per item that assumes full vehicle availability; the plan resolves vehicle contention across all items, so the assigned vehicle can differ."],
+                  "A need can stay unmet while a vehicle has space left, because each vehicle serves one route from its own depot."],
     }
 
 
@@ -82,13 +81,14 @@ def planning_report(c: Ctx = Depends()):
 @router.get("/insights")
 def insights(c: Ctx = Depends()):
     """AI Logistics Insight (deterministic rule-based engine), prioritised dispatch list and 'Why at risk' explanations."""
+    alloc = allocate(c.res, c.snap)
     at_risk = sorted([i for i in c.res.items if i.status != "NORMAL"], key=by_cover)
     crit = [i for i in at_risk if i.status == "CRITICAL"]
     top = (crit or at_risk or [None])[0]
     return {
         "engine": "deterministic rule-based recommendation engine; no external AI model is used",
-        "top": insight_dict(top, c.res) if top else None,
-        "dispatch": [insight_dict(i, c.res) for i in at_risk[:5]],
+        "top": insight_dict(top, c.res, alloc) if top else None,
+        "dispatch": [insight_dict(i, c.res, alloc) for i in at_risk[:5]],
         "why_at_risk": [w for w in (why_at_risk(c.res, l.id) for l in c.res.locs if l.status != "NORMAL") if w],
         "at_risk_count": len(at_risk),
     }
@@ -148,18 +148,17 @@ def dashboard_summary(limit: int = Query(7, ge=1, le=20), c: Ctx = Depends()):
     """Consolidated dashboard payload from a single cached snapshot: decisions, map overlay, risk matrix, transport, recent events and freshness."""
     res, snap, db = c.res, c.snap, c.db
     alloc = allocate(res, snap)
-    alloc_by_key = {(r.prio.item.location_id, r.prio.item.supply_id): r for r in alloc.rows}
     lens = repo.route_geo_lengths(db)
     routes_list = [route_dict(e, res, lens.get(e.id)) for e in res.routes]
     routes_by_id = {r["id"]: r for r in routes_list}
 
     decisions = []
     for k, p in enumerate(prioritise(res)[:limit], 1):
-        arow = alloc_by_key.get((p.item.location_id, p.item.supply_id))
-        legs = [{"vehicle": g.vehicle, "route": g.route, "depot": g.depot, "quantity": g.quantity} for g in (arow.legs if arow else [])]
+        arow = alloc.row_for(p.item)
+        legs = legs_dict(arow)
         route_id = legs[0]["route"] if legs else p.best_route if p.route_feasible else None     # never propose a closed corridor
         rinfo = routes_by_id.get(route_id) if route_id else None
-        ins = insight_dict(p.item, res)
+        ins = insight_dict(p.item, res, alloc)
         decisions.append({
             "rank": k,
             "location": p.item.location_id,
