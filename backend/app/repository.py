@@ -250,10 +250,6 @@ def forecast_meta(db: Session, location: str | None = None, supply: str | None =
 
 
 # ---------------------------------------------------------------- derived tables
-def scenario_key(p: Params) -> str:
-    return "baseline" if p.is_baseline else f"d{p.demand}-w{p.weather}-r{p.road}-v{p.vehicles}"
-
-
 def persist_baseline(db: Session, snap: Snapshot | None = None, commit: bool = True) -> None:
     """Refresh the baseline snapshot rows in alerts, priority_scores and allocations from the current inventory."""
     from .services.priority import prioritise
