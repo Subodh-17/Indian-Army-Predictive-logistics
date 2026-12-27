@@ -109,7 +109,7 @@ def allocate(result, snap) -> Allocation:
                         leg.quantity += q
                     else:
                         row.legs.append(Leg(ev.id, veh, ev.depot_id, q))
-            row.unmet_reason = "" if not row.unmet else "NO FEASIBLE ROUTE" if not row.routes else "DEPOT STOCK" if "DEPOT STOCK" in reasons else "VEHICLE CAPACITY"
+            row.unmet_reason = "" if not row.unmet else "NO FEASIBLE ROUTE" if not row.routes else "DEPOT STOCK" if reasons == {"DEPOT STOCK"} else "VEHICLE CAPACITY"
 
     load(sorted((r for r in rows if r.minimum), key=lambda r: len(r.routes)), lambda r: r.minimum)
     load(rows, lambda r: r.need)
