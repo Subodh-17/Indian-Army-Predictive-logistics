@@ -156,7 +156,7 @@ export default function Forecast() {
                     ['Weather signal', <span className="font-normal">Simulated weather-severity index (0–1). Demand multiplier = 1 + sensitivity × 0.6 × index; sensitivity {m.weather_sensitivity_range[0]}–{m.weather_sensitivity_range[1]} for this selection. Current index {m.weather_index_now.toFixed(2)}; 30-day outlook peaks at {m.weather_outlook_peak.toFixed(2)} on day +{m.weather_outlook_peak_day}.</span>],
                     ['Seasonality', <span className="font-normal">{m.seasonality}</span>],
                     ['Measured error', <span className="font-normal">{err ? <>Days 1 to 14: {(err.model * 100).toFixed(2)}% WAPE over all bases and supplies, against {(err.naive * 100).toFixed(2)}% for repeating last week. One day ahead: {f.backtest.mape.toFixed(1)}% MAPE for this selection ({f.backtest.kind}, last {f.backtest.window_days} days; days with zero actual demand are excluded). Both are measured on generated scenario data.</> : 'Not available.'}</span>],
-                    ['Interval check', <span className="font-normal">{f.backtest.interval_coverage.toFixed(0)}% of the last 60 actuals fell inside ±1.28σ of the one-step backtest error.</span>],
+                    ['Interval check', <span className="font-normal">{f.backtest.interval_coverage.toFixed(0)}% of the last 60 actuals fell inside ±1.28σ of the one-step backtest error. The same 60 days set that error, so this is not an independent test.</span>],
                     ['Demand variability', <span className="font-normal">Coefficient of variation {f.backtest.coefficient_of_variation.toFixed(1)}% over the last 60 days.</span>],
                     ['Accuracy caveat', <span className="font-normal">{m.accuracy_caveat}</span>],
                   ]}

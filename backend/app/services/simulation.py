@@ -54,6 +54,10 @@ def run(snap, p: Params, base_params: Params = Params()) -> dict:
     if p.weather:
         why.append(f"{weather_label(p.weather)} weather lifts consumption of weather-sensitive supplies (Water, Fuel, Shelter) and slows convoys; "
                    f"mean route risk {B.avg_route_risk * 100:.0f} \u2192 {A.avg_route_risk * 100:.0f}.")
+    weather_closed = [a.id for a, b in zip(A.routes, B.routes, strict=True)
+                      if a.closed_reason and not b.closed_reason and a.id not in p.closed_routes and a.depot_id not in p.closed_depots]
+    if weather_closed:
+        why.append(f"Closed by the weather: {', '.join(weather_closed)}.")
     if p.road:
         why.append(f"{road_scenario_label(p.road)} road condition cuts convoy speed, adding {A.mean_delay - B.mean_delay:.1f} h mean ETA and lengthening replenishment lead time.")
     if p.vehicles < 1:

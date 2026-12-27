@@ -10,6 +10,7 @@ def fin(a) -> bool:
 
 def engine_status(snap, result, base_result, record_count: int, n_series: int) -> list:
     at_risk = [i for i in result.items if i.status != "NORMAL"]
+    cut_off = sum(not i.route_feasible for i in at_risk)
     expected = len(snap.forward) * len(snap.supplies) * snap.nd
     return [
         {"engine": "Data Engine", "ok": record_count == expected and all(fin(p.fut) for p in snap.positions),
@@ -18,7 +19,8 @@ def engine_status(snap, result, base_result, record_count: int, n_series: int) -
         {"engine": "Inventory Risk Engine", "ok": len(result.items) == len(snap.positions) and fin([i.days for i in result.items if i.days is not None]),
          "detail": f"{len(result.items)} positions scored"},
         {"engine": "Route Optimizer", "ok": fin([r.eta for r in result.routes]), "detail": f"{len(result.routes)} routes evaluated"},
-        {"engine": "Recommendation Engine", "ok": all(i.route_feasible for i in at_risk), "detail": f"{len(at_risk)} actions routed"},
+        {"engine": "Recommendation Engine", "ok": fin([i.qty for i in at_risk]),
+         "detail": f"{len(at_risk) - cut_off} actions routed" + (f", {cut_off} without a usable route" if cut_off else "")},
         {"engine": "Simulation Engine", "ok": math.isfinite(base_result.risk_index) and math.isfinite(result.risk_index),
          "detail": "baseline scenario" if result.params.is_baseline else "scenario active"},
     ]

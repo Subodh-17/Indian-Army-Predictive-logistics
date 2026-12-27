@@ -12,7 +12,7 @@ const pkgFile = path.join(cacheDir, 'package.json')
 if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const { fx, dd, formatCover, describeFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
+const { fx, metricValue, dd, formatCover, describeFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
 const { legsText, corridorText, mainRoute, buildActions, coverAdvice, tone, criticalityLabel } = require(path.join(cacheDir, 'recommend.js'))
 
 test('advice names every cause of a short plan, and only those', () => {
@@ -24,6 +24,12 @@ test('advice names every cause of a short plan, and only those', () => {
   assert.equal(coverAdvice({ ...s, vehicles: 0.8 }, ['DEPOT STOCK'], false), 'Restock the depots that have run out; defer low-criticality supplies.')
   assert.equal(coverAdvice({ ...s, weather: 1 }, ['NO FEASIBLE ROUTE'], true), 'Reopen a route or arrange air supply for the bases that no route reaches; defer low-criticality supplies.')
   assert.equal(coverAdvice({ ...s, closed_routes: ['R08'] }, ['VEHICLE CAPACITY'], false), 'Request surge transport; defer low-criticality supplies.')
+})
+
+test('two saved runs that differ by less than one do not look equal', () => {
+  assert.deepEqual(['mean_days_cover', 'weather_index', 'mean_eta_delay_h', 'critical_items'].map((m, i) => metricValue(m, [6.84, 0.432, 1.98, 7][i])), ['6.8', '0.43', '2.0', '7'])
+  assert.notEqual(metricValue('mean_days_cover', 6.71), metricValue('mean_days_cover', 6.84))
+  assert.equal(metricValue('mean_days_cover', null), '—')
 })
 
 test('format helpers format numbers, dates, and thresholds accurately', () => {
