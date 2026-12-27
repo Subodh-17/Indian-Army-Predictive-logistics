@@ -87,6 +87,19 @@ def test_allocation_never_exceeds_vehicle_capacity_or_need(snap):
         assert a.used == sum(per_vehicle.values()) and a.used + a.capacity_left == r.capacity
 
 
+def test_stock_is_blamed_only_when_every_open_depot_has_run_out(snap):
+    """With 50% more demand Base_02 Fuel stays short while Depot_B still holds Fuel, so vehicles are the limit."""
+    r = engine.compute(snap, Params(demand=0.5))
+    a = allocate(r, snap)
+    row = next(x for x in a.rows if (x.prio.item.location_id, x.prio.item.supply_id) == ("Base_02", "Fuel"))
+    assert row.unmet and row.unmet_reason == "VEHICLE CAPACITY"
+    for p in (Params(demand=0.5), Params(closed_depots=("Depot_A",)), Params(closed_depots=("Depot_B",), demand=0.5)):
+        a = allocate(engine.compute(snap, p), snap)
+        for x in a.rows:
+            if x.unmet_reason == "DEPOT STOCK":
+                assert all(a.depot_stock_after[(ev.depot_id, x.prio.item.supply_id)] < 1 for ev in x.routes)
+
+
 def test_allocation_respects_depot_stock(snap):
     """Cut a depot's stock of one supply to a small amount; allocation must not ship more than that depot holds."""
     s = Snapshot(snap.locations, snap.supplies, snap.routes, snap.vehicles, snap.positions, dict(snap.depot_stock), snap.weather)

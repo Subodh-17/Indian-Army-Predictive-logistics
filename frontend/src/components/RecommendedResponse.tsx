@@ -1,6 +1,6 @@
 import { qs, scenarioQs, useApi } from '../api'
 import { formatCover, fx } from '../format'
-import { legsText, UNMET_TEXT } from '../recommend'
+import { coverAdvice, legsText, UNMET_TEXT } from '../recommend'
 import type { Allocation, Priority, SimResult } from '../types'
 import { Card, Tag } from './ui'
 
@@ -21,9 +21,9 @@ export default function RecommendedResponse({ res }: { res: SimResult }) {
   if (worsened.length) lines.push({ sev: 'ACT NOW', text: `Escalate attention to ${worsened.map(l => `${l.id} (${l.before.toLowerCase()} → ${l.after.toLowerCase()}, ${formatCover(l.days_after)} d of cover)`).join('; ')}.` })
   else if (critNow.length) lines.push({ sev: 'ACT NOW', text: `Already critical and unchanged: ${critNow.map(l => `${l.id} (${formatCover(l.days_after)} d of cover)`).join('; ')} — keep these first in the dispatch order.` })
   if (a.unmet_items > 0) {
-    const cutOff = alloc.data?.rows.some(r => r.unmet_reason === 'NO FEASIBLE ROUTE')
-    const fleet = cutOff ? 'Reopen a route or arrange air supply for the bases that no route reaches' : res.params.vehicles < 1 ? `Restore fleet availability toward 100% (scenario: ${Math.round(res.params.vehicles * 100)}%) or request surge transport` : 'Request surge transport or stage loads from the nearest depot'
-    lines.push({ sev: a.unmet_items > b.unmet_items ? 'ACT NOW' : 'PLAN', text: `The plan cannot cover ${a.unmet_items} of ${a.needs} needs in full (was ${b.unmet_items} of ${b.needs}). ${fleet}; defer low-criticality supplies.` })
+    const reasons = (alloc.data?.rows ?? []).filter(r => r.unmet > 0).map(r => r.unmet_reason)
+    const worse = a.unmet_items > b.unmet_items || !!res.smaller_deliveries?.length
+    lines.push({ sev: a.unmet_items > b.unmet_items ? 'ACT NOW' : 'PLAN', text: `The plan cannot cover ${a.unmet_items} of ${a.needs} needs in full (was ${b.unmet_items} of ${b.needs}). ${coverAdvice(res.params, reasons, worse)}` })
   }
   const losses = res.smaller_deliveries ?? []
   if (losses.length) lines.push({ sev: 'ACT NOW', text: `Tell ${[...new Set(losses.map(x => x.location))].join(', ')} that the plan now delivers less: ${losses.map(x => `${x.supply} to ${x.location} ${fx(x.before)} → ${fx(x.after)}`).join('; ')}.` })

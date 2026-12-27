@@ -13,7 +13,18 @@ if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'c
 
 const require = createRequire(import.meta.url)
 const { fx, dd, formatCover, describeFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
-const { legsText, corridorText, mainRoute, buildActions, tone, criticalityLabel } = require(path.join(cacheDir, 'recommend.js'))
+const { legsText, corridorText, mainRoute, buildActions, coverAdvice, tone, criticalityLabel } = require(path.join(cacheDir, 'recommend.js'))
+
+test('advice names every cause of a short plan, and only those', () => {
+  const s = { demand: 0, weather: 0, road: 0, vehicles: 1 }
+  assert.equal(coverAdvice({ ...s, closed_routes: ['R03'] }, ['VEHICLE CAPACITY'], true), 'Reopen R03; request surge transport; defer low-criticality supplies.')
+  assert.equal(coverAdvice({ ...s, closed_depots: ['Depot_A'] }, ['DEPOT STOCK'], true), 'Reopen Depot_A; restock the depots that have run out; defer low-criticality supplies.')
+  assert.equal(coverAdvice({ ...s, closed_depots: ['Depot_A'], vehicles: 0.5 }, ['NO FEASIBLE ROUTE', 'VEHICLE CAPACITY'], true),
+    'Reopen Depot_A; restore fleet availability toward 100% (scenario: 50%); arrange air supply for the bases that no route reaches; request surge transport; defer low-criticality supplies.')
+  assert.equal(coverAdvice({ ...s, vehicles: 0.8 }, ['DEPOT STOCK'], false), 'Restock the depots that have run out; defer low-criticality supplies.')
+  assert.equal(coverAdvice({ ...s, weather: 1 }, ['NO FEASIBLE ROUTE'], true), 'Reopen a route or arrange air supply for the bases that no route reaches; defer low-criticality supplies.')
+  assert.equal(coverAdvice({ ...s, closed_routes: ['R08'] }, ['VEHICLE CAPACITY'], false), 'Request surge transport; defer low-criticality supplies.')
+})
 
 test('format helpers format numbers, dates, and thresholds accurately', () => {
   assert.equal(fx(null), '—')
