@@ -1,6 +1,6 @@
 // Presentation helpers only: they join and phrase data that the backend already computed (priority, allocation, routes).
 import { fx } from './format'
-import type { Allocation, Priority, Route } from './types'
+import type { Allocation, Priority, Route, Scenario } from './types'
 
 export interface ActionView {
   p: Priority; need: number; allocated: number; unmet: number; unmetReason: string
@@ -48,6 +48,18 @@ export function buildActions(prio: Priority[] | null, alloc: Allocation | null, 
 /** Plain words for the allocator's three reasons. */
 export const UNMET_TEXT: Record<string, string> = {
   'VEHICLE CAPACITY': 'every vehicle that can reach it is full or already on another route', 'DEPOT STOCK': 'the depots that can reach it have no stock left', 'NO FEASIBLE ROUTE': 'no open route or available vehicle reaches it',
+}
+/** What could cover the needs the plan leaves short: one part per cause, so no cause hides another. */
+export function coverAdvice(s: Scenario, reasons: string[], worse: boolean): string {
+  const closed = [...(s.closed_depots ?? []), ...(s.closed_routes ?? [])], parts: string[] = []
+  if (worse && closed.length) parts.push(`reopen ${closed.join(', ')}`)
+  if (s.vehicles < 1 && (reasons.includes('VEHICLE CAPACITY') || !reasons.length)) parts.push(`restore fleet availability toward 100% (scenario: ${Math.round(s.vehicles * 100)}%)`)
+  if (reasons.includes('NO FEASIBLE ROUTE')) parts.push(`${parts.length ? '' : 'reopen a route or '}arrange air supply for the bases that no route reaches`)
+  if (reasons.includes('DEPOT STOCK')) parts.push('restock the depots that have run out')
+  if (reasons.includes('VEHICLE CAPACITY')) parts.push('request surge transport')
+  parts.push('defer low-criticality supplies')
+  const text = parts.join('; ')
+  return text[0].toUpperCase() + text.slice(1) + '.'
 }
 export const tone = (s: string): 'cr' | 'wr' | 'ok' => s === 'CRITICAL' ? 'cr' : s === 'WARNING' ? 'wr' : 'ok'
 export const FACTOR_LABEL: Record<string, string> = {
