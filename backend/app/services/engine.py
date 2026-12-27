@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from .domain import Params, Snapshot, js_round, day_date
 from . import inventory as inv
+from .forecasting import weather_adj
 from . import routing as rt
 
 
@@ -80,10 +81,20 @@ def weather_now(snapshot: Snapshot) -> float:
     return (w[nd] + w[nd + 1] + w[nd + 2]) / 3
 
 
+def weather_scale(snapshot: Snapshot, fut: tuple, sensitivity: float, severity: float, days: int = 7) -> float:
+    """How much worse weather raises the next week's demand. The forecast already includes each day's outlook, so only the step from
+    that day's weather to the scenario's is added; no day is pushed above 0.9 or made milder."""
+    if not severity:
+        return 1.0
+    now = snapshot.weather[snapshot.nd:snapshot.nd + days]
+    base = sum(fut[:days])
+    worse = sum(f * weather_adj(sensitivity, w + severity * max(0.0, 0.9 - w)) / weather_adj(sensitivity, w) for f, w in zip(fut, now))
+    return worse / base if base > 0 else 1.0
+
+
 def compute(snap: Snapshot, p: Params) -> Result:
     wn = weather_now(snap)
     w = wn + p.weather * (0.9 - wn)
-    dm = lambda s: (1 + p.demand) * (1 + s * 0.6 * (w - wn))
 
     routes = [rt.evaluate_route(r, w, p) for r in snap.routes]
     veff = {v.id: (v.depot_id, js_round(v.capacity * p.vehicles) if v.available and v.depot_id not in p.closed_depots else 0) for v in snap.vehicles}
@@ -106,7 +117,7 @@ def compute(snap: Snapshot, p: Params) -> Result:
     items = []
     for ps in snap.positions:
         s = snap.supply(ps.supply_id)
-        scale = dm(s.sensitivity)
+        scale = (1 + p.demand) * weather_scale(snap, ps.fut, s.sensitivity, p.weather)
         dem = ps.f7 * scale
         days = inv.days_of_supply(ps.stock, dem)
         earliest, latest = inv.stockout_range(ps.stock, *(d * scale for d in ps.f7_range))
