@@ -1,5 +1,5 @@
 // Presentation rules over figures the API already computed. Nothing here recalculates risk, demand or allocation.
-import { NO_STOCKOUT, utcDate } from './format'
+import { blockedText, NO_STOCKOUT, utcDate } from './format'
 import type { DashboardSummary, InvItem, Status, SupplyPlan } from './types'
 
 /** Earliest, expected and latest stock-out as label and text; empty for an API release without the range. */
@@ -37,6 +37,14 @@ export function soonestStockouts(items: InvItem[]): InvItem[] {
 const uniq = (xs: string[]) => Array.from(new Set(xs))
 export const positionsText = (items: InvItem[]): string =>
   items.length === 1 ? `${items[0].supply} at ${items[0].location}` : `${items.length} supplies at ${list(uniq(items.map(i => i.location)).sort())}`
+
+/** The forward bases no open route reaches, each with the state of its routes; null when every base can be reached. */
+export function cutOffText(d: Pick<DashboardSummary, 'locations' | 'routes'>): string | null {
+  const cut = d.locations.filter(l => l.kind === 'FORWARD' && !d.routes.some(r => r.destination === l.id && r.feasible))
+  if (!cut.length) return null
+  const why = (id: string) => d.routes.filter(r => r.destination === id).map(r => `${r.id} ${blockedText(r)}`).join(', ') || 'no route'
+  return `${list(cut.map(l => `${l.id} (${why(l.id)})`))} ${cut.length === 1 ? 'is' : 'are'} cut off: no usable route, so nothing can be delivered there.`
+}
 
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 

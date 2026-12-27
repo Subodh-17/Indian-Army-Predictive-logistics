@@ -75,6 +75,19 @@ with sync_playwright() as p:
     pg.goto(URL + '/map?loc=Base_04&scenario=d0-w0-r0-v1~xR08~yDepot_A'); pg.wait_for_selector('[data-testid=no-feasible-route]')
     check('5 disruption', 'a shared link keeps the disruption and the map says why no route is left', 'depot out of use' in text('[data-testid=no-feasible-route]').lower() and 'Closed' in pg.inner_text('main'), text('[data-testid=no-feasible-route]'))
 
+    # one plan on every screen, closed routes drawn as closed, cut-off bases announced
+    for q, sc in (('', ''), ('closed_routes=R07', '&scenario=d0-w0-r0-v1~xR07')):
+        for base in ('Base_02', 'Base_04', 'Base_05'):
+            i = api(f'/api/locations/{base}?{q}')['insight']; plan = next(r for r in api(f'/api/allocation?{q}')['rows'] if r['location'] == base and r['supply'] == i['supply'])
+            pg.goto(URL + f'/map?loc={base}{sc}'); pg.wait_for_selector('text=Dispatch plan sends'); main = pg.inner_text('main')
+            check('7 plan', f'the map advice for {i["supply"]} at {base} is the dispatch plan{" with R07 closed" if q else ""}', plan['legs'] == i['legs'] and all(f"{g['vehicle']} from {g['depot']} on {g['route']}" in main for g in plan['legs']) and (plan['legs'] or 'sends nothing' in main or 'No route can serve' in main), [(g['vehicle'], g['route'], g['quantity']) for g in plan['legs']])
+    pg.wait_for_selector('.route-label'); check('5 disruption', 'the map draws the closed route as closed', '✕ R07' in pg.locator('.route-label').all_inner_texts(), pg.locator('.route-label').all_inner_texts())
+    pg.wait_for_timeout(1500); pg.screenshot(path=str(SHOTS / 'map_R07_closed.png'))
+    pg.goto(URL + '/dashboard?scenario=d0-w0-r0-v1~xR07'); pg.wait_for_selector('[data-testid=cut-off]')
+    check('6 impact', 'the dashboard announces the base that is cut off', 'Base_05 (R07 closed) is cut off' in text('[data-testid=cut-off]'), text('[data-testid=cut-off]'))
+    pg.wait_for_timeout(1500); pg.screenshot(path=str(SHOTS / 'dashboard_R07_closed.png'))
+    pg.goto(URL + '/dashboard'); pg.wait_for_selector('[data-testid=risk-matrix]'); check('6 impact', 'no base is announced as cut off in the baseline', pg.locator('[data-testid=cut-off]').count() == 0)
+
     login(pg); pg.goto(URL + '/simulation'); pg.wait_for_selector('[data-testid=closed_depots] button')
     for preset in ('Supply 3 days late', 'Severe weather'):
         pg.click(f'[data-testid=sim-presets] button:has-text("{preset}")')

@@ -289,7 +289,7 @@ def test_closed_corridor_is_never_offered_as_the_best_route(snap):
     why = why_at_risk(r, "Base_05")
     assert why["best_route"] is None and "no usable route" in why["summary"]
     item = next(i for i in r.items if i.location_id == "Base_05" and i.status != "NORMAL")
-    assert "route closed" in insight_dict(item, r)["reason"].lower()
+    assert "route closed" in insight_dict(item, r, allocate(r, snap))["reason"].lower()
 
 
 def test_best_route_on_the_map_is_the_route_the_selection_picks(snap):
@@ -321,7 +321,7 @@ def test_zero_forecast_demand_does_not_break_the_engine(snap):
     assert r.unbounded_items == 1
     _json.dumps(item_dict(i), allow_nan=False)
     _json.dumps(alert_dict(i), allow_nan=False)
-    _json.dumps(insight_dict(i, r), allow_nan=False)
+    _json.dumps(insight_dict(i, r, allocate(r, idle)), allow_nan=False)
     sim = simulation.run(idle, Params(demand=0.2))
     assert sim["before"]["unbounded_cover_items"] == 1
     assert sim["before"]["mean_days_cover"] == pytest.approx(r.avg_days, abs=0.02)
@@ -382,10 +382,12 @@ def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
     import dataclasses
     from app.services.recommendation import recommend
     ps = dataclasses.replace(snap.positions[0], f7=0.0, stock=snap.positions[0].safety_stock * 0.5)
-    r = engine.compute(dataclasses.replace(snap, positions=[ps, *snap.positions[1:]]), Params())
-    assert r.items[0].status == "WARNING" and "exceeds" not in recommend(r, r.items[0])["reason"]
+    changed = dataclasses.replace(snap, positions=[ps, *snap.positions[1:]])
+    r = engine.compute(changed, Params())
+    a = allocate(r, changed)
+    assert r.items[0].status == "WARNING" and "exceeds" not in recommend(r, r.items[0], a.row_for(r.items[0]))["reason"]
     short = next(i for i in r.items if i.short > 0)
-    assert "exceeds available inventory" in recommend(r, short)["reason"]
+    assert "exceeds available inventory" in recommend(r, short, a.row_for(short))["reason"]
 
 
 def test_statistical_forecast_is_never_negative():
