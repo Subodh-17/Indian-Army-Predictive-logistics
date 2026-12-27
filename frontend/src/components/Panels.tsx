@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import { formatCover, fx, NO_STOCKOUT, riskColor, utcDate } from '../format'
 import { useApp } from '../state'
+import { legsText } from '../recommend'
 import type { Insight, Why } from '../types'
 import { Btn, KV, StatusTag, Table, Tag, Why as WhyBox } from './ui'
 
@@ -12,7 +14,8 @@ export function InsightPanel({ i, showCompare = false }: { i: Insight | null; sh
       <div className="text-md mb-2">{i.headline}</div>
       <KV rows={[['Location', i.location], ['Supply', i.supply], ['Predicted demand (14 d)', `${fx(i.predicted_demand_14d)} scenario units`], ['Current stock', `${fx(i.stock)} scenario units`],
         ['Safety stock', `${fx(i.safety_stock)} scenario units`], ['Runs out in', i.days_cover === null ? <span className="text-mu">{NO_STOCKOUT}</span> : <span className="text-cr">{i.days_cover.toFixed(1)} days · {utcDate(i.stockout_date)}</span>],
-        ['Recommended replenishment', `${fx(i.replenish_qty)} scenario units`], ['Source / Vehicle / Route', i.source ? `${i.source} · ${i.vehicle} · ${i.route}` : '—']]} />
+        ['Needed', `${fx(i.replenish_qty)} scenario units`],
+        ...(i.legs ? [['Dispatch plan sends', i.legs.length ? `${fx(i.allocated)} of ${fx(i.replenish_qty)}: ${legsText(i.legs)}` : <span className="text-cr">Nothing</span>] as [string, ReactNode]] : [])]} />
       <WhyBox><b>Reason:</b> {i.reason}</WhyBox>
       {showCompare && <div className="mt-2"><Btn onClick={() => pick('loc', i.location)}>VIEW ROUTE COMPARISON →</Btn></div>}
     </div>

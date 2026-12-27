@@ -58,6 +58,10 @@ export const weatherLabel = (v: number) => (v === 0 ? 'Normal' : v < 0.5 ? 'Elev
 export const roadLabel = (v: number) => (v === 0 ? 'Good' : v < 0.5 ? 'Fair' : 'Poor')
 export const statusGlyph = (s: string | null) => (s === 'CRITICAL' ? 'C' : s === 'WARNING' ? 'W' : 'O')
 
+/** Why a route cannot be used, in plain words; null for an open route. */
+export const blockedText = (r: { feasible: boolean; blocked_reason?: string }): string | null =>
+  r.feasible ? null : r.blocked_reason === 'DEPOT OUT OF USE' ? 'depot out of use' : r.blocked_reason === 'NO AVAILABLE VEHICLE' ? 'no vehicle' : 'closed'
+
 /** The closed routes, depots out of use and supply delay of a scenario, ready to follow the other settings; '' without any. */
 export const disruptionText = (s: { closed_routes?: string[]; closed_depots?: string[]; delay_days?: number }): string =>
   (s.closed_routes?.length ? ` · closed ${s.closed_routes.join(', ')}` : '')
