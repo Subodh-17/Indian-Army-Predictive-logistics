@@ -6,6 +6,7 @@ from .. import repository as repo
 from ..schemas import LocationOut, VehicleOut
 from ..serializers import insight_dict, item_dict, location_dict, route_dict
 from ..services import routing as rt
+from ..services.allocation import allocate
 from ..services.explain import why_at_risk
 from ..services.inventory import by_cover
 from .common import Ctx, IdPath, IdQuery
@@ -29,7 +30,7 @@ def location_detail(location_id: IdPath, c: Ctx = Depends()):
         items = sorted([i for i in c.res.items if i.location_id == location_id], key=by_cover)
         out["items"] = [item_dict(i) for i in items]
         out["why_at_risk"] = why_at_risk(c.res, location_id)
-        out["insight"] = insight_dict(items[0], c.res) if items[0].status != "NORMAL" else None
+        out["insight"] = insight_dict(items[0], c.res, allocate(c.res, c.snap)) if items[0].status != "NORMAL" else None
         out["routes_to"] = [route_dict(e, c.res) for e in c.res.routes_to(location_id)]
     return out
 
@@ -43,7 +44,7 @@ def routes(c: Ctx = Depends()):
 
 @router.get("/routes/compare")
 def compare(destination: IdQuery, c: Ctx = Depends()):
-    """Feasible routes to a destination ranked by combined score, with the reason the best one was selected."""
+    """Feasible routes to a destination ranked by combined score, with the reason the best one was selected and the routes the dispatch plan uses."""
     if destination not in {l.id for l in c.snap.forward}:
         raise HTTPException(404, f"unknown forward location {destination}")
     required = sum(i.qty for i in c.res.items if i.location_id == destination)
@@ -56,6 +57,7 @@ def compare(destination: IdQuery, c: Ctx = Depends()):
         d.update({"combined_score": round(r["score"], 3), "decision": r["blocked_reason"].replace("NO AVAILABLE VEHICLE", "NO VEHICLE") if not r["feasible"] else "SELECTED" if r["ev"].id == selected else "ALTERNATIVE"})
         out.append(d)
     return {"destination": destination, "required_units": required, "routes": out, "selected": selected,
+            "plan_routes": sorted({g.route for r in allocate(c.res, c.snap).rows if r.prio.item.location_id == destination for g in r.legs}),
             "reason": rt.explain_selection(rows, destination),
             "formula": "route risk = 0.25 road + 0.25 weather + 0.30 terrain + 0.20 distance; combined score = route risk + ETA/24 h + capacity penalty (<=0.2)"}
 

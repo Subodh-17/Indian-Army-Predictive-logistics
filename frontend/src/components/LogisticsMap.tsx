@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import type { Loc, Route } from '../types'
-import { fx, riskLevel, statusGlyph } from '../format'
+import { blockedText, fx, riskLevel, statusGlyph } from '../format'
 import { useApp } from '../state'
 import { usePalette, type Palette } from '../theme'
 import { viewportAction } from '../mapViewport'
@@ -57,13 +57,13 @@ const arrowIcon = (color: string, angle: number, big: boolean) => {
   return L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: el })
 }
 
-const labelIcon = (text: string, color: string) => {
+const labelIcon = (text: string, color: string, width = 165) => {
   const el = document.createElement('div')
   el.className = 'route-label'
   el.style.color = color
   el.style.display = 'inline-block'
   el.textContent = text
-  return L.divIcon({ className: '', iconSize: [165, 20], iconAnchor: [82, 10], html: el })
+  return L.divIcon({ className: '', iconSize: [width, 20], iconAnchor: [width / 2, 10], html: el })
 }
 
 const forwardIcon = (glyph: string, fillColor: string, selected: boolean) => {
@@ -169,10 +169,11 @@ export default function LogisticsMap({
 
           {routes.map(r => {
             const on = sel.kind === 'rt' && sel.id === r.id
-            const isSel = !!focus && focus.selected === r.id
-            const isAlt = !!focus && focus.alternatives.includes(r.id)
-            const dim = !!focus && !isSel && !isAlt
-            const col = isSel ? pal.info : isAlt ? pal.mu : palRiskColor(pal, r.risk)
+            const shut = blockedText(r)      // never dimmed, and never drawn as selected or as an alternative
+            const isSel = !shut && !!focus && focus.selected === r.id
+            const isAlt = !shut && !!focus && focus.alternatives.includes(r.id)
+            const dim = !shut && !!focus && !isSel && !isAlt
+            const col = shut ? pal.danger : isSel ? pal.info : isAlt ? pal.mu : palRiskColor(pal, r.risk)
             const mid = along(r.coordinates, 0.62)
             const lab = isSel ? labelAlong(r.coordinates, locs) : mid
             return (
@@ -182,24 +183,24 @@ export default function LogisticsMap({
                   eventHandlers={{ click: () => selectRoute(r.id) }}
                   pathOptions={{
                     color: col,
-                    weight: isSel ? 4 : isAlt ? 2 : on ? 4 : 3,
-                    dashArray: isAlt ? '5 6' : r.road_condition > 0.4 && !isSel ? '7 6' : undefined,
+                    weight: shut ? 5 : isSel ? 4 : isAlt ? 2 : on ? 4 : 3,
+                    dashArray: shut ? '1 9' : isAlt ? '5 6' : r.road_condition > 0.4 && !isSel ? '7 6' : undefined,
                     opacity: dim ? 0.3 : 0.95,
                   }}
                 >
                   <Popup>
-                    <b>{r.id} · {r.depot} → {r.destination}</b>{isSel ? ' · SELECTED' : isAlt ? ' · alternative' : ''}<br />
+                    <b>{r.id} · {r.depot} → {r.destination}</b>{shut ? ` · ${shut.toUpperCase()}` : isSel ? ' · SELECTED' : isAlt ? ' · alternative' : ''}<br />
                     {r.distance_km} km · ETA {r.eta_h.toFixed(1)} h (+{r.delay_h.toFixed(1)} h)<br />
                     Road {r.road_label} · weather {r.weather_level} · risk <b style={{ color: col }}>{riskLevel(r.risk)} ({Math.round(r.risk * 100)})</b><br />
                     {r.terrain.type} · {r.terrain.elevation_label} · capacity {fx(r.vehicle_capacity)} scenario units
                   </Popup>
-                  <Tooltip sticky>{r.id} · risk {Math.round(r.risk * 100)} · {r.eta_h.toFixed(1)} h</Tooltip>
+                  <Tooltip sticky>{r.id} · {shut ?? `risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`}</Tooltip>
                 </Polyline>
-                {!dim && <Marker position={mid.pos} icon={arrowIcon(col, mid.angle, isSel)} interactive={false} keyboard={false} zIndexOffset={400} />}
-                {isSel && (
+                {!dim && !shut && <Marker position={mid.pos} icon={arrowIcon(col, mid.angle, isSel)} interactive={false} keyboard={false} zIndexOffset={400} />}
+                {(isSel || shut) && (
                   <Marker
                     position={lab.pos}
-                    icon={labelIcon(`${r.id} · risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`, col)}
+                    icon={shut ? labelIcon(`✕ ${r.id}`, col, 52) : labelIcon(`${r.id} · risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`, col)}
                     interactive={false}
                     keyboard={false}
                     zIndexOffset={500}
@@ -231,13 +232,13 @@ export default function LogisticsMap({
                 zIndexOffset={on ? 700 : 600}
               >
                 <Tooltip direction="top" offset={[0, -10]}>
-                  {l.id} ({glyph}) · min cover {l.min_days !== null ? `${l.min_days.toFixed(1)} d` : '—'}
+                  {l.id} ({glyph}) · min cover {l.min_days !== null ? `${l.min_days.toFixed(1)} d` : '—'}{l.best_route ? '' : ' · cut off'}
                 </Tooltip>
                 <Popup>
                   <b>{l.name}</b> · <b style={{ color: fill }}>{l.status}</b><br />
                   Inventory: {l.n_critical} critical · {l.n_warning} warning · {l.n_normal} normal<br />
                   Min cover {l.min_days?.toFixed(1)} d ({l.min_supply})<br />
-                  Best route {l.best_route} (risk {l.best_route_risk !== null ? Math.round(l.best_route_risk * 100) : '—'})
+                  {l.best_route && l.best_route_risk !== null ? `Best route ${l.best_route} (risk ${Math.round(l.best_route_risk * 100)})` : 'Cut off: no usable route'}
                 </Popup>
               </Marker>
             )
@@ -288,6 +289,7 @@ export default function LogisticsMap({
         <span><b className="font-mono text-cr">C</b> Critical</span>
         <span><span className="inline-block w-2.5 h-2.5 bg-ac align-middle mr-1 rounded-xs" />Depot</span>
         <span>Solid blue = selected route · Dashed grey = alternatives</span>
+        <span><b className="text-cr">✕</b> Dotted red = route that cannot be used</span>
       </div>
     </div>
   )

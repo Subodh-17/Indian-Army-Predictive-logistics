@@ -58,6 +58,10 @@ class Allocation:
     capacity_left: int
     depot_stock_after: dict
 
+    def row_for(self, item) -> AllocRow | None:
+        """The plan's row for this item, None when it needs nothing."""
+        return next((r for r in self.rows if r.prio.item is item), None)
+
 
 def allocate(result, snap) -> Allocation:
     cap = {vid: c for vid, (_, c) in result.vehicles_eff.items()}
