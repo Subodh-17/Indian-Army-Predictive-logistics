@@ -1,5 +1,6 @@
 import json
 import pathlib
+from dataclasses import replace
 
 import pytest
 
@@ -21,15 +22,31 @@ def test_effective_capacity_scales_with_availability_and_skips_unavailable(snap)
 
 
 # ---------------- v3 parity (golden values produced by running the original v3 JavaScript)
-# v3 also counted use that cannot happen because the stock has already run out (`impossible` units); the engine no longer does.
-@pytest.mark.parametrize("k, impossible", [(0, 0), (1, 1400), (2, 1550)])
-def test_engine_matches_v3_golden_scenarios(snap, k, impossible):
+# v3 is still the reference without a weather setting. Its other two scenarios added the weather change to a forecast that already
+# contained the outlook, so their demand was too high; the engine's own numbers are pinned here instead (routes and capacity still match v3).
+@pytest.mark.parametrize("k, plan", [(0, None), (1, (11, 5, 4, 68050, 90, 241937)), (2, (16, 4, 4, 95000, 100, 287213))])
+def test_engine_matches_v3_golden_scenarios(snap, k, plan):
     s = GOLD["scenarios"][k]
     p = s["p"]
     r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
-    assert (r.n_critical, r.n_warning, r.shortage_locations, r.capacity, r.need, r.deficit, r.risk_index, r.short_total) == \
-           (s["crit"], s["warn"], s["sloc"], s["cap"], s["need"] - impossible, s["deficit"] - impossible, s["risk"], s["short"])
+    assert (r.n_critical, r.n_warning, r.shortage_locations, r.need, r.risk_index, r.short_total) == \
+           (plan or (s["crit"], s["warn"], s["sloc"], s["need"], s["risk"], s["short"]))
+    assert r.capacity == s["cap"] and r.deficit == r.need - r.capacity
     assert r.avg_route_risk == pytest.approx(s["ar"], abs=1e-9) and r.mean_delay == pytest.approx(s["delay"], abs=1e-9)
+
+
+def test_weather_setting_is_counted_once(snap):
+    """The forecast already holds each day's outlook; the setting may only add the step from that day to the scenario."""
+    s = replace(snap, weather=[0.5] * len(snap.weather))
+    # sensitivity 1: (1 + .6 * .9) / (1 + .6 * .5) at the top setting, half the step in between
+    assert engine.weather_scale(s, (100.0,) * 30, 1.0, 1.0) == pytest.approx(1.54 / 1.30)
+    assert engine.weather_scale(s, (100.0,) * 30, 1.0, 0.5) == pytest.approx(1.42 / 1.30)
+    assert engine.weather_scale(s, (100.0,) * 30, 0.0, 1.0) == 1.0 and engine.weather_scale(s, (0.0,) * 30, 1.0, 1.0) == 1.0
+    assert engine.weather_scale(snap, snap.positions[0].fut, 1.0, 0.0) == 1.0
+    # a day already worse than the top setting stays as it is: a storm never lowers demand
+    assert engine.weather_scale(replace(snap, weather=[0.97] * len(snap.weather)), (100.0,) * 30, 1.0, 1.0) == 1.0
+    lift = [engine.compute(snap, Params(weather=w)).items[2].scale for w in (0, .25, .5, .75, 1)]
+    assert lift == sorted(lift) and lift[-1] < 1.1      # the outlook averages 0.63, so 0.9 is a small step
 
 
 def test_baseline_headline_case_matches_v3(snap):
