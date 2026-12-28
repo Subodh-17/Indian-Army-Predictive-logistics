@@ -30,7 +30,8 @@ def location_detail(location_id: IdPath, c: Ctx = Depends()):
         items = sorted([i for i in c.res.items if i.location_id == location_id], key=by_cover)
         out["items"] = [item_dict(i) for i in items]
         out["why_at_risk"] = why_at_risk(c.res, location_id)
-        out["insight"] = insight_dict(items[0], c.res, allocate(c.res, c.snap)) if items[0].status != "NORMAL" else None
+        risky = next((i for i in items if i.status != "NORMAL"), None)
+        out["insight"] = insight_dict(risky, c.res, allocate(c.res, c.snap)) if risky else None
         out["routes_to"] = [route_dict(e, c.res) for e in c.res.routes_to(location_id)]
     return out
 

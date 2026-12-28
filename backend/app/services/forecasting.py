@@ -53,6 +53,8 @@ def weekly_profile(base: list) -> list | None:
 def fit_and_forecast(history: list, sensitivity: float, weather: list, nf: int = NF):
     """Return (fit, fut). fit[d] is the one-step-ahead model fit for history day d (None for d=0)."""
     n = len(history)
+    if n == 0:
+        raise ValueError("history must be non-empty")
     dry = [v / weather_adj(sensitivity, weather[d]) for d, v in enumerate(history)]
     # shortcut: learned factors come from the whole history, so backtest() is slightly flattering for them; rolling-origin scores are not
     learned = weekly_profile(dry)
@@ -64,7 +66,7 @@ def fit_and_forecast(history: list, sensitivity: float, weather: list, nf: int =
         fit.append(level[d - 1] * weather_adj(sensitivity, weather[d]) * season(d))
         level.append(ALPHA * base[d] + (1 - ALPHA) * level[d - 1])
     m = lambda a: sum(a) / len(a)
-    slope = (m(base[-7:]) - m(base[-14:-7])) / 7 * 0.5
+    slope = (m(base[-7:]) - m(base[-14:-7])) / 7 * 0.5 if len(base) >= 14 else 0.0
     fut = [max(0.0, level[n - 1] + slope * k) * weather_adj(sensitivity, weather[n + k - 1]) * season(n + k - 1)
            for k in range(1, nf + 1)]
     return fit, fut
