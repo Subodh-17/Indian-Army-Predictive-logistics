@@ -102,3 +102,18 @@ test('a confirmation dialog that is working can be neither closed nor sent twice
   assert.doesNotMatch(cancel(html(false)), / disabled=""/)
   assert.match(html(false), /for="([^"]+)-input"[\s\S]*id="\1-input"/)
 })
+
+test('a sleeping server offers a link that opens its own address, and no other failure does', async () => {
+  const { ErrorBox } = await vite.ssrLoadModule('/src/components/ui.tsx')
+  const { ApiError } = await vite.ssrLoadModule('/src/api.ts')
+  const { WAKE_URL } = await vite.ssrLoadModule('/src/serviceStatus.ts')
+  const box = code => renderToStaticMarkup(createElement(ErrorBox, { error: new ApiError(429, code, 'm'), onRetry() {} }))
+  const asleep = box('SERVICE_ASLEEP')
+  const link = asleep.match(/<a [^>]*>/)[0]
+  assert.ok(link.includes(`href="${WAKE_URL}"`))
+  assert.match(link, /target="_blank"/)
+  assert.match(link, /rel="noopener noreferrer"/)
+  assert.match(text(asleep), /Wake the server \(opens in a new tab\)/)
+  assert.match(text(asleep), /Retry action/)
+  for (const code of ['BACKEND_TIMEOUT', 'BACKEND_UNREACHABLE', 'RATE_LIMITED', 'DB_UNAVAILABLE', 'INTERNAL_ERROR']) assert.doesNotMatch(box(code), /<a /, code)
+})
