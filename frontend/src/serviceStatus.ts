@@ -35,7 +35,7 @@ export const ASLEEP_MESSAGE = 'The hosting platform is holding requests back whi
 // The host sometimes refuses to wake the server for requests forwarded by the website, but wakes it when its own address is opened.
 // Must stay the /api destination in vercel.json (checked by a unit test).
 export const WAKE_URL = 'https://predictive-logistics-sih-26251.onrender.com/api/health'
-export const WAKE_HINT = 'If this lasts, choose "Wake the server". It opens the server\'s own address in a new tab, which can take about a minute to answer. Then come back to this tab.'
+export const WAKE_HINT = 'If this lasts, choose "Wake the server". It opens the server\'s own address in a new tab. The host may show a security check first, and the server can take about a minute to answer. Then come back to this tab.'
 
 const AUTO = ' This page checks again by itself and reloads when the service answers.'
 
