@@ -12,21 +12,11 @@ import json, os, re, sys, urllib.request
 from collections import OrderedDict
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import login, http as api, preflight as _preflight
+from common import URL, Reporter, SET_INPUT_ELEMENT_JS as setr, ensure_shots_dir, format_inr as inr, login, http as api, preflight as _preflight
 
-URL = os.environ.get('APP_URL', 'http://localhost:8080').rstrip('/')
-SHOTS = os.environ.get('E2E_SHOTS', '/tmp/e2e_v4_shots'); os.makedirs(SHOTS, exist_ok=True)
+SHOTS = str(ensure_shots_dir('/tmp/e2e_v4_shots'))
 SCREENS = OrderedDict([('Dashboard', 'Command Dashboard'), ('Forecast', 'Demand Forecast'), ('GIS', 'GIS Logistics'), ('Inventory', 'Inventory'), ('Simulation', 'What-If Simulation')])
-results = []
-
-def check(area, name, ok, detail=''):
-    results.append((area, name, 'PASS' if ok else 'FAIL', str(detail)))
-    print(('PASS' if ok else 'FAIL'), f'[{area}]', name, ('· ' + str(detail)) if detail else '', flush=True)
-
-def inr(n):                      # en-IN digit grouping, as the UI prints it
-    s = str(int(round(n))); neg = s.startswith('-'); s = s.lstrip('-')
-    if len(s) > 3: s = (re.sub(r'(\d)(?=(\d\d)+$)', r'\1,', s[:-3]) + ',' + s[-3:])
-    return ('-' if neg else '') + s
+rep = Reporter(); results = rep.results; check = rep.check
 
 try:
     h = api('/api/health'); ok = h['status'] == 'ok' and h['database']['connected'] and _preflight()
@@ -43,7 +33,6 @@ with sync_playwright() as p:
     pg.on('response', lambda r: bad_api.append((r.status, r.url)) if '/api/' in r.url and r.status >= 400 else None)
     go = lambda s: (pg.click(f'nav >> text={SCREENS[s]}'), pg.wait_for_timeout(1500))
     theme = lambda: pg.evaluate("document.documentElement.getAttribute('data-theme')")
-    setr = "(el,v)=>{const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))}"
     login(pg); pg.wait_for_selector('[data-testid=decision-flow]'); pg.wait_for_timeout(1800)
 
     # ---------------------------------------------------------------- 2. decision flow on the dashboard
@@ -123,8 +112,8 @@ with sync_playwright() as p:
     check('Console', 'no console errors other than blocked OSM tile loads', not console_err, f'unexpected={console_err[:3]} | OSM tile errors={len(osm)}')
     browser.close()
 api('/api/iot/reset', 'POST')
-P = [r for r in results if r[2] == 'PASS']; F = [r for r in results if r[2] == 'FAIL']
+P, F = rep.passed, rep.failed
 print('\n================ V4 POLISH E2E SUMMARY ================')
 print(f'base URL: {URL} | browser: {BROWSER}\ntests collected: {len(results)} | passed: {len(P)} | failed: {len(F)} | skipped: 0')
 for r in F: print('FAILED:', r[0], '|', r[1], '|', r[3])
-sys.exit(0 if not F else 1)
+sys.exit(rep.exit_code())
