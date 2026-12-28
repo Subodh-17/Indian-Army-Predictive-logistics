@@ -23,13 +23,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [checking, setChecking] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
-  const adopt = useCallback((s: Session) => { resetApiSessionCache(); setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
+  const applySession = useCallback((s: Session) => { setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
+  const adopt = useCallback((s: Session) => { resetApiSessionCache(); applySession(s) }, [applySession])
   const recheck = useCallback(() => {
     get<Session & { authenticated: boolean }>('/api/auth/session')
-      .then(s => { if (s.authenticated) adopt(s) })
+      .then(s => { if (s.authenticated) applySession(s) })
       .catch(() => { /* not signed in, or the service is down: stay in evaluator mode until the next check */ })
       .finally(() => setChecking(false))
-  }, [adopt])
+  }, [applySession])
   useEffect(() => {
     recheck()
     setUnauthorizedHandler(() => {
