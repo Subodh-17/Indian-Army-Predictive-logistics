@@ -408,6 +408,22 @@ def test_cover_beyond_the_planning_limit_is_unbounded(snap):
     assert near.days == pytest.approx(300) and near.stockout_date is not None
 
 
+def test_weather_scale_short_array_and_high_weather_guard(snap):
+    import dataclasses
+
+    short = dataclasses.replace(snap, weather=snap.weather[:snap.nd + 2])
+    scale = engine.weather_scale(short, (100.0,) * 7, 1.0, 0.6, days=7)
+    assert scale >= 1.0
+
+    empty = dataclasses.replace(snap, weather=snap.weather[:snap.nd])
+    assert engine.weather_scale(empty, (100.0,) * 7, 1.0, 0.6, days=7) == 1.0
+
+    severe = dataclasses.replace(snap, weather=[0.95] * len(snap.weather))
+    r_base = engine.compute(severe, Params(weather=0.0))
+    r_worse = engine.compute(severe, Params(weather=0.8))
+    assert r_worse.avg_route_risk >= r_base.avg_route_risk
+
+
 def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
     import dataclasses
     from app.services.recommendation import recommend
