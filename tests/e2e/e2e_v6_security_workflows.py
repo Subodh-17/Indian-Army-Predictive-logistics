@@ -286,6 +286,7 @@ try:
     http('/api/iot/reset', 'POST')              # leave the seeded baseline behind (the operator scan above changed stock)
 except Exception as e:
     print('reset note:', type(e).__name__)
-deactivate_users(names.values())
+left = deactivate_users([*names.values(), newname])
+check('Cleanup', 'every temporary account is switched off', not left, sorted(left))
 rep.print_summary(list_skipped=True)
 sys.exit(rep.exit_code())
