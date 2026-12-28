@@ -87,14 +87,20 @@ def weather_scale(snapshot: Snapshot, fut: tuple, sensitivity: float, severity: 
     if not severity:
         return 1.0
     now = snapshot.weather[snapshot.nd:snapshot.nd + days]
-    base = sum(fut[:days])
-    worse = sum(f * weather_adj(sensitivity, w + severity * max(0.0, 0.9 - w)) / weather_adj(sensitivity, w) for f, w in zip(fut, now, strict=False))
+    horizon = min(len(fut), len(now), days)
+    if horizon == 0:
+        return 1.0
+    base = sum(fut[:horizon])
+    worse = sum(
+        f * weather_adj(sensitivity, w + severity * max(0.0, 0.9 - w)) / weather_adj(sensitivity, w)
+        for f, w in zip(fut[:horizon], now[:horizon], strict=True)
+    )
     return worse / base if base > 0 else 1.0
 
 
 def compute(snap: Snapshot, p: Params) -> Result:
     wn = weather_now(snap)
-    w = wn + p.weather * (0.9 - wn)
+    w = wn + p.weather * max(0.0, 0.9 - wn)
 
     routes = [rt.evaluate_route(r, w, p) for r in snap.routes]
     veff = {v.id: (v.depot_id, js_round(v.capacity * p.vehicles) if v.available and v.depot_id not in p.closed_depots else 0) for v in snap.vehicles}
