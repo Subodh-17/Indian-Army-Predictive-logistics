@@ -41,6 +41,7 @@ with sync_playwright() as p:
     pg.locator('nav').get_by_role('button', name='Simulation', exact=True).click(); pg.wait_for_selector('[data-testid=cmp-a]', timeout=15000)
     check('Persistence', 'saved runs survive a page reload (stored in the database)', pg.locator('[data-testid=cmp-a] option').count() >= 3)
     b.close()
-deactivate_users([op])
+left = deactivate_users([op])
+check('Cleanup', 'the temporary account is switched off', not left, ', '.join(left))
 rep.print_summary()
 sys.exit(rep.exit_code())

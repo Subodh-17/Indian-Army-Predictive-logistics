@@ -51,6 +51,6 @@ See [`history/README.md`](history/README.md) for historical context.
 | `e2e_sih_acceptance.py` | **CI (`security-e2e`)** | End-to-end SIH 26251 acceptance journey |
 | `e2e_v71_gis_resilience.py` | Manual / regression | Blocked-corridor explanation, tile-failure degradation, focus & reload persistence |
 | `e2e_v7_workflows.py` | Manual / regression | Saved-scenario comparison, operator RBAC, persistence across reload |
-| `e2e_playwright.py` | Legacy (superseded by `e2e_v8_operations.py`) | Historical V1–V3 Playwright checks |
-| `e2e_ui_enhancements.py` | Legacy (superseded by `e2e_v8_operations.py`) | Historical UI/UX enhancement pass checks |
-| `e2e_v4_polish.py` | Legacy (superseded by `e2e_v8_operations.py`) | Historical V4 polish pass checks |
+| `e2e_playwright.py` | Broken: waits for page content that has moved or gone. Use `e2e_v8_operations.py` | Historical V1–V3 Playwright checks |
+| `e2e_ui_enhancements.py` | Broken: waits for page content that has moved or gone. Use `e2e_v8_operations.py` | Historical UI/UX enhancement pass checks |
+| `e2e_v4_polish.py` | Broken: waits for page content that has moved or gone. Use `e2e_v8_operations.py` | Historical V4 polish pass checks |
