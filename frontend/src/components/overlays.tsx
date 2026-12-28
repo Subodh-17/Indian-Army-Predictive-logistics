@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useId, useRef, useState,
   type ReactNode, type RefObject,
 } from 'react'
 import { Btn, StatusBadge, type BadgeTone } from './ui'
@@ -38,27 +38,29 @@ export function ConfirmDialog({ title, consequence, phrase, confirmLabel, busy =
 }) {
   const [typed, setTyped] = useState('')
   const box = useRef<HTMLFormElement>(null)
-  useModal(box, onCancel)
+  const id = useId()
+  const cancel = () => { if (!busy) onCancel() }      // a request that was sent cannot be taken back
+  useModal(box, cancel)
   const ok = typed.trim() === phrase
   return (
-    <div className="fixed inset-0 z-[2000] bg-black/65 flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+    <div className="fixed inset-0 z-[2000] bg-black/65 flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) cancel() }}>
       <form
         ref={box}
         role="alertdialog"
         aria-modal="true"
-        aria-labelledby="confirm-title"
-        aria-describedby="confirm-desc"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-desc`}
         data-testid="confirm-dialog"
         onSubmit={e => { e.preventDefault(); if (ok && !busy) onConfirm() }}
         className="panel border-cr/70 p-5 w-full max-w-md"
       >
-        <h2 id="confirm-title" className="m-0 text-md font-semibold text-tx mb-2">{title}</h2>
-        <div id="confirm-desc" className="text-base text-soft leading-relaxed mb-4">{consequence}</div>
-        <label htmlFor="confirm-input" className="block text-sm text-mu mb-1.5">
+        <h2 id={`${id}-title`} className="m-0 text-md font-semibold text-tx mb-2">{title}</h2>
+        <div id={`${id}-desc`} className="text-base text-soft leading-relaxed mb-4">{consequence}</div>
+        <label htmlFor={`${id}-input`} className="block text-sm text-mu mb-1.5">
           Type <b className="font-mono text-tx">{phrase}</b> to confirm
         </label>
         <input
-          id="confirm-input"
+          id={`${id}-input`}
           type="text"
           autoComplete="off"
           spellCheck={false}
@@ -68,7 +70,7 @@ export function ConfirmDialog({ title, consequence, phrase, confirmLabel, busy =
           data-testid="confirm-input"
         />
         <div className="flex justify-end gap-2">
-          <Btn onClick={onCancel} data-testid="confirm-cancel">Cancel</Btn>
+          <Btn onClick={cancel} disabled={busy} data-testid="confirm-cancel">Cancel</Btn>
           <Btn type="submit" primary disabled={!ok || busy} data-testid="confirm-submit">{confirmLabel}</Btn>
         </div>
       </form>
