@@ -1,9 +1,96 @@
-"""Shared helpers for the browser end-to-end scripts: sign-in through the real login form, CSRF-aware API calls, readiness pre-flight."""
-import json, os, urllib.request
+"""Shared helpers for the browser end-to-end scripts: sign-in through the real login form, CSRF-aware API calls, readiness pre-flight, reporting, and cleanup."""
+import json, os, pathlib, re, urllib.request
 
 URL = os.environ.get('APP_URL', 'http://localhost:8080').rstrip('/')
 USER = os.environ.get('E2E_USER', '')
 PASSWORD = os.environ.get('E2E_PASSWORD', '')
+
+SET_INPUT_BY_ID_JS = (
+    "([id, v]) => { const e = document.getElementById(id); "
+    "const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; "
+    "s.call(e, v); e.dispatchEvent(new Event('input', {bubbles: true})) }"
+)
+SET_INPUT_ELEMENT_JS = (
+    "(el,v)=>{const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+    "s.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))}"
+)
+
+
+def ensure_shots_dir(default):
+    """Return the screenshot directory from E2E_SHOTS (or default), creating it if needed."""
+    path = pathlib.Path(os.environ.get('E2E_SHOTS', default))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def format_inr(n):
+    """Indian digit grouping (en-IN), matching the UI formatting."""
+    s = str(int(round(n)))
+    neg = s.startswith('-')
+    s = s.lstrip('-')
+    if len(s) > 3:
+        s = re.sub(r'(\d)(?=(\d\d)+$)', r'\1,', s[:-3]) + ',' + s[-3:]
+    return ('-' if neg else '') + s
+
+
+def nav_button(pg, label, nav_selector='nav', wait_ms=900):
+    """Click a primary navigation button by exact accessible label."""
+    pg.locator(nav_selector).get_by_role('button', name=label, exact=True).click()
+    if wait_ms:
+        pg.wait_for_timeout(wait_ms)
+
+
+class Reporter:
+    """Collects PASS/FAIL/SKIP check records and prints consistent summaries."""
+
+    def __init__(self):
+        self.results = []
+
+    def check(self, area, name, ok, detail=''):
+        status = 'PASS' if ok else 'FAIL'
+        self.results.append((area, name, status, str(detail)))
+        print(status, f'[{area}]', name, ('· ' + str(detail)) if detail else '', flush=True)
+
+    def skip(self, area, name, reason):
+        self.results.append((area, name, 'SKIP', reason))
+        print('SKIP', f'[{area}]', name, '·', reason, flush=True)
+
+    @property
+    def passed(self):
+        return [r for r in self.results if r[2] == 'PASS']
+
+    @property
+    def failed(self):
+        return [r for r in self.results if r[2] == 'FAIL']
+
+    @property
+    def skipped(self):
+        return [r for r in self.results if r[2] == 'SKIP']
+
+    def exit_code(self):
+        return 1 if self.failed else 0
+
+    def print_summary(self, list_skipped=False):
+        print(
+            f'\ntests collected: {len(self.results)} | passed: {len(self.passed)} '
+            f'| failed: {len(self.failed)} | skipped: {len(self.skipped)}'
+        )
+        if list_skipped:
+            for r in self.skipped:
+                print('  skipped:', r[0], r[1], '-', r[3])
+
+
+def deactivate_users(usernames):
+    """Best-effort cleanup: deactivate throw-away test accounts by username."""
+    targets = set(usernames)
+    if not targets:
+        return
+    try:
+        for u in http('/api/users'):
+            if u['username'] in targets and u['is_active']:
+                http(f"/api/users/{u['id']}", 'PATCH', {'is_active': False})
+    except Exception as e:
+        print('cleanup note:', type(e).__name__)
 
 
 def preflight():
