@@ -421,7 +421,7 @@ def test_weather_scale_short_array_and_high_weather_guard(snap):
     severe = dataclasses.replace(snap, weather=[0.95] * len(snap.weather))
     r_base = engine.compute(severe, Params(weather=0.0))
     r_worse = engine.compute(severe, Params(weather=0.8))
-    assert r_worse.mean_route_risk >= r_base.mean_route_risk
+    assert r_worse.avg_route_risk >= r_base.avg_route_risk
 
 
 def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
