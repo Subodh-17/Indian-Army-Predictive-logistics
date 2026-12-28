@@ -27,7 +27,7 @@ def metrics(res, alloc) -> dict:
 
 
 def out_before_delivery(alloc) -> list:
-    """Needs whose stock is used up before a delivery that leaves now can arrive, and every need of a base that no route reaches."""
+    """Needs with bounded cover (<=365 d) whose stock is used up before a delivery that leaves now can arrive, or whose base no route reaches."""
     return [r for r in alloc.rows if r.prio.item.days is not None and (r.prio.item.days < r.prio.item.lead or not r.prio.item.route_feasible)]
 
 

@@ -52,14 +52,21 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
     fam = "machine_learning" if ml_ids else "statistical"
     n_stat_fallback = meta["models"].get(ms.STATISTICAL_ID, 0) if ml_ids else 0
     if fam == "machine_learning":
-        fmeta, _ = ms.forecaster()
-        bm = fmeta.meta["benchmark_test_metrics"]
-        method = (f"Trained gradient-boosted model ({fmeta.meta['model_name']}), direct multi-horizon: predicts each of the next days from lagged demand, "
-                  "same-weekday lags and rolling statistics, scale-free. " + ("Known weather effects of the application are divided out of the history and re-applied to the forecast. " if res.adapter == "weather" else "")
-                  + f"Trained on the ISOMORPH research benchmark ({fmeta.meta['training_data']['licence']}); benchmark test WAPE {bm['overall']['lightgbm']['wape'] * 100:.1f}%.")
-        caveat = ("Benchmark accuracy does not transfer automatically: the model was trained on a simulator-generated benchmark and is scored here only on this "
-                  "illustrative scenario's own history. Neither is evidence of accuracy on real operations.")
-        seasonality = "Weekly pattern captured through same-weekday lag features (no fixed calendar phase)."
+        fmeta, ferr = ms.forecaster()
+        if fmeta is None:
+            method = (f"Trained model ({primary}) produced the stored forecasts, but its metadata artefact is currently unavailable"
+                      + (f" ({ms.safe_error(ferr)})." if ferr else "."))
+            caveat = ("The model artefact could not be loaded to display benchmark metrics. Stored forecasts remain in use until recomputed; "
+                      "neither benchmark nor scenario scores are evidence of accuracy on real operations.")
+            seasonality = "Weekly pattern captured through same-weekday lag features (metadata unavailable)."
+        else:
+            bm = fmeta.meta["benchmark_test_metrics"]
+            method = (f"Trained gradient-boosted model ({fmeta.meta['model_name']}), direct multi-horizon: predicts each of the next days from lagged demand, "
+                      "same-weekday lags and rolling statistics, scale-free. " + ("Known weather effects of the application are divided out of the history and re-applied to the forecast. " if res.adapter == "weather" else "")
+                      + f"Trained on the ISOMORPH research benchmark ({fmeta.meta['training_data']['licence']}); benchmark test WAPE {bm['overall']['lightgbm']['wape'] * 100:.1f}%.")
+            caveat = ("Benchmark accuracy does not transfer automatically: the model was trained on a simulator-generated benchmark and is scored here only on this "
+                      "illustrative scenario's own history. Neither is evidence of accuracy on real operations.")
+            seasonality = "Weekly pattern captured through same-weekday lag features (no fixed calendar phase)."
     else:
         method = ("Statistical time-series model (not a trained ML model): weather-adjusted EWMA (alpha 0.2) + damped linear trend (0.5 x recent 7-day slope) + weekly seasonality. Deterministic.")
         caveat = ("The scenario history is generated from the same weather and weekly-seasonality structure this model assumes, so low error is expected and is not "

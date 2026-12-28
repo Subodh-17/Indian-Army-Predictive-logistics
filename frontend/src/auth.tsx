@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ApiError, get, post, setCsrf, setUnauthorizedHandler } from './api'
+import { ApiError, get, post, resetApiSessionCache, setCsrf, setUnauthorizedHandler } from './api'
 
 export type Role = 'viewer' | 'operator' | 'admin'
 export interface User { id: number; username: string; role: Role; is_active: boolean; last_login_at: string | null }
@@ -23,17 +23,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [checking, setChecking] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
-  const adopt = useCallback((s: Session) => { setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
+  const applySession = useCallback((s: Session) => { setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
+  const adopt = useCallback((s: Session) => { resetApiSessionCache(); applySession(s) }, [applySession])
   const recheck = useCallback(() => {
     get<Session & { authenticated: boolean }>('/api/auth/session')
-      .then(s => { if (s.authenticated) adopt(s) })
+      .then(s => { if (s.authenticated) applySession(s) })
       .catch(() => { /* not signed in, or the service is down: stay in evaluator mode until the next check */ })
       .finally(() => setChecking(false))
-  }, [adopt])
+  }, [applySession])
   useEffect(() => {
     recheck()
     setUnauthorizedHandler(() => {
       setCsrf('')
+      resetApiSessionCache()
       setUser(u => {
         if (u) setNotice('Your session has ended. Please sign in again.')
         return null
@@ -42,10 +44,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null)
   }, [recheck])
   const login = useCallback(async (username: string, password: string) => {
+    resetApiSessionCache()
     adopt(await post<Session>('/api/auth/login', { username, password }))
   }, [adopt])
   const logout = useCallback(async () => {
-    try { await post('/api/auth/logout') } catch (e) { if (!(e instanceof ApiError) || e.status !== 401) throw e }
+    resetApiSessionCache()
+    try { await post('/api/auth/logout') } catch (e) { if (!(e instanceof ApiError) || e.status !== 401) throw e } finally { resetApiSessionCache() }
     setCsrf('')
     setUser(null)
     setNotice(null)
