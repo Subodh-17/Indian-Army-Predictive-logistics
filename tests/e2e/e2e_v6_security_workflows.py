@@ -10,22 +10,13 @@ Exit code 0 only if every check passed; skipped checks are counted and listed.
 import importlib.util, json, os, re, secrets, sys
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, USER, PASSWORD, login, api, http, preflight
+from common import URL, USER, PASSWORD, Reporter, deactivate_users, login, api, http, nav_button, preflight
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 spec = importlib.util.spec_from_file_location('audit_terminology', os.path.join(ROOT, 'scripts', 'audit_terminology.py'))
 audit = importlib.util.module_from_spec(spec); spec.loader.exec_module(audit)
 AXE = os.environ.get('AXE_JS', '')
-results = []
-
-
-def check(area, name, ok, detail=''):
-    results.append((area, name, 'PASS' if ok else 'FAIL', str(detail)))
-    print(('PASS' if ok else 'FAIL'), f'[{area}]', name, ('· ' + str(detail)) if detail else '', flush=True)
-
-
-def skip(area, name, reason):
-    results.append((area, name, 'SKIP', reason)); print('SKIP', f'[{area}]', name, '·', reason, flush=True)
+rep = Reporter(); check, skip = rep.check, rep.skip
 
 
 if not preflight():
@@ -47,7 +38,7 @@ def sign_in(pg, name):
 
 
 def go(pg, label):
-    pg.locator('nav[aria-label="Primary navigation"]').get_by_role('button', name=label, exact=True).click(); pg.wait_for_timeout(900)
+    nav_button(pg, label, nav_selector='nav[aria-label="Primary navigation"]')
 
 
 def terminology(pg, area):
@@ -295,15 +286,6 @@ try:
     http('/api/iot/reset', 'POST')              # leave the seeded baseline behind (the operator scan above changed stock)
 except Exception as e:
     print('reset note:', type(e).__name__)
-for n in names.values():                        # tidy up: deactivate the throw-away accounts
-    try:
-        for u in http('/api/users'):
-            if u['username'] == n and u['is_active']:
-                http(f"/api/users/{u['id']}", 'PATCH', {'is_active': False})
-    except Exception as e:
-        print('cleanup note:', type(e).__name__)
-p_, f_, s_ = (sum(1 for r in results if r[2] == k) for k in ('PASS', 'FAIL', 'SKIP'))
-print(f'\ntests collected: {len(results)} | passed: {p_} | failed: {f_} | skipped: {s_}')
-for r in results:
-    if r[2] == 'SKIP': print('  skipped:', r[0], r[1], '-', r[3])
-sys.exit(1 if f_ else 0)
+deactivate_users(names.values())
+rep.print_summary(list_skipped=True)
+sys.exit(rep.exit_code())
