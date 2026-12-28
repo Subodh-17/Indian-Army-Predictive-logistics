@@ -119,18 +119,6 @@ class InventoryOut(BaseModel):
     below_safety: bool
 
 
-class AlertOut(BaseModel):
-    location: str
-    supply: str
-    severity: str
-    days_cover: float | None
-    stockout_date: str | None
-    lead_days: float | None
-    theoretical_lead_days: float
-    route_feasible: bool
-    message: str
-
-
 class PriorityOut(BaseModel):
     rank: int
     location: str

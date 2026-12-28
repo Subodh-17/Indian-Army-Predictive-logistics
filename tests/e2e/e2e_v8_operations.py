@@ -3,8 +3,6 @@
 sizes (no sideways scroll, no placeholder garbage, WCAG AA text contrast, named controls), no dead buttons, keyboard handling of dialogs.
 
     APP_URL=... E2E_USER=<admin> E2E_PASSWORD=<password> python tests/e2e/e2e_v8_operations.py
-
-Replaces e2e_playwright, e2e_ui_enhancements and e2e_v4_polish, which assert the text of screens that no longer exist.
 """
 import os, re, sys
 from playwright.sync_api import sync_playwright
