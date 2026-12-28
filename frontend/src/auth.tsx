@@ -23,7 +23,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [checking, setChecking] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
-  const adopt = useCallback((s: Session) => { setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
+  const adopt = useCallback((s: Session) => { resetApiSessionCache(); setCsrf(s.csrf_token); setUser(s.user); setNotice(null) }, [])
   const recheck = useCallback(() => {
     get<Session & { authenticated: boolean }>('/api/auth/session')
       .then(s => { if (s.authenticated) adopt(s) })
@@ -47,9 +47,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     adopt(await post<Session>('/api/auth/login', { username, password }))
   }, [adopt])
   const logout = useCallback(async () => {
-    try { await post('/api/auth/logout') } catch (e) { if (!(e instanceof ApiError) || e.status !== 401) throw e }
-    setCsrf('')
     resetApiSessionCache()
+    try { await post('/api/auth/logout') } catch (e) { if (!(e instanceof ApiError) || e.status !== 401) throw e } finally { resetApiSessionCache() }
+    setCsrf('')
     setUser(null)
     setNotice(null)
   }, [])

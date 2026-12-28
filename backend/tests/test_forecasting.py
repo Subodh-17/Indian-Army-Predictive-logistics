@@ -145,3 +145,8 @@ def test_fit_and_forecast_handles_short_history_without_zero_division(length):
     fit, fut = F.fit_and_forecast(hist, 0.2, w, nf=NF)
     assert len(fit) == length and fit[0] is None
     assert len(fut) == NF and all(math.isfinite(v) and v >= 0 for v in fut)
+
+
+def test_fit_and_forecast_rejects_empty_history():
+    with pytest.raises(ValueError, match="history must be non-empty"):
+        F.fit_and_forecast([], 0.2, [0.0] * NF, nf=NF)
