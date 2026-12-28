@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { SessionResponseCache } from './apiCache'
 import { ASLEEP_MESSAGE, hostErrorCode, isBackendErrorBody } from './serviceStatus'
 import type { Scenario } from './types'
 
@@ -19,9 +20,10 @@ let onUnauthorized: (() => void) | null = null
 export const setUnauthorizedHandler = (fn: (() => void) | null) => { onUnauthorized = fn }
 const PUBLIC = ['/api/auth/login', '/api/auth/session', '/api/health']
 
-// Bounded in-memory SWR response cache keyed by GET path (cleared on any mutation).
-const responseCache = new Map<string, { data: unknown; storedAt: number }>()
-export const invalidateApiCache = () => { responseCache.clear() }
+// Bounded in-memory SWR response cache keyed by GET path (cleared on any mutation or auth change).
+const responseCache = new SessionResponseCache(MAX_CACHE_ENTRIES)
+export const invalidateApiCache = () => { responseCache.invalidate() }
+export const resetApiSessionCache = () => { responseCache.resetSession() }
 
 async function request<T>(path: string, init?: RequestInit, read: (r: Response) => Promise<unknown> = r => r.json()): Promise<T> {
   let res: Response
@@ -70,7 +72,7 @@ async function request<T>(path: string, init?: RequestInit, read: (r: Response) 
     } catch { /* non-JSON error body: written by the host or proxy, not by our API */ }
     const hostCode = hostErrorCode(res.status, isApiAnswer, res.headers.get('x-render-routing'))
     if (hostCode) { code = hostCode; msg = hostCode === 'SERVICE_ASLEEP' ? ASLEEP_MESSAGE : 'The service is unreachable. Check your connection or contact the administrator.' }
-    if (res.status === 401 && !PUBLIC.includes(path.split('?')[0])) onUnauthorized?.()
+    if (res.status === 401 && !PUBLIC.includes(path.split('?')[0])) { resetApiSessionCache(); onUnauthorized?.() }
     throw new ApiError(res.status, code, msg)
   }
   return read(res) as Promise<T>
@@ -121,7 +123,7 @@ export const useIsFetching = () => useSyncExternalStore(subscribeFlight, () => i
 /** Fetch `path` with bounded in-memory SWR caching + >3s waking indicator (spec §6).
  *  Data and errors are kept with the path they answer, so after a change of selection the old answer is never returned for the new path. */
 export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
-  const cached = path ? (responseCache.get(path) as { data: T; storedAt: number } | undefined) : undefined
+  const cached = path ? responseCache.get<T>(path) : undefined
   const [answer, setAnswer] = useState<{ path: string; data: T; at: number } | null>(null)
   const [failure, setFailure] = useState<{ path: string; error: ApiError } | null>(null)
   const [loading, setLoading] = useState(path !== null)
@@ -137,6 +139,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
     const existing = tick === 0 ? responseCache.get(path) : undefined      // a refresh clears the cache, so a hit is never older than the last change
     if (existing) setAnswer({ path, data: existing.data as T, at: existing.storedAt })
     const controller = new AbortController()
+    const authGen = responseCache.currentGeneration()
     let alive = true
     setLoading(true)
     setWaking(false)
@@ -146,13 +149,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
       .then(d => {
         if (!alive) return
         const now = Date.now()
-        responseCache.delete(path)
-        responseCache.set(path, { data: d, storedAt: now })
-        while (responseCache.size > MAX_CACHE_ENTRIES) {
-          const oldest = responseCache.keys().next().value
-          if (oldest !== undefined) responseCache.delete(oldest)
-          else break
-        }
+        if (!responseCache.set(path, d, now, authGen)) return
         setAnswer({ path, data: d, at: now })
         setFailure(null)
       })

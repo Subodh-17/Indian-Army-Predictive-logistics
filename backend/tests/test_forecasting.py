@@ -136,3 +136,12 @@ def test_committed_forecast_stress_report_matches_current_forecaster():
     saved = json.loads((root / "ml" / "reports" / "forecast_stress_eval.json").read_text(encoding="utf-8"))
     got = {name: X.score(b) for name, b in X.CASES.items()}
     assert got == saved["wape"], "ml/reports/forecast_stress_eval.json is stale; re-run python ml/stress_statistical_forecast.py"
+
+
+@pytest.mark.parametrize("length", [1, 7, 13])
+def test_fit_and_forecast_handles_short_history_without_zero_division(length):
+    hist = [100.0 + d for d in range(length)]
+    w = [0.1] * (length + NF)
+    fit, fut = F.fit_and_forecast(hist, 0.2, w, nf=NF)
+    assert len(fit) == length and fit[0] is None
+    assert len(fut) == NF and all(math.isfinite(v) and v >= 0 for v in fut)
