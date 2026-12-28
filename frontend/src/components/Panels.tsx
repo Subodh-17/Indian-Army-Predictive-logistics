@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { formatCover, fx, NO_STOCKOUT, riskColor, utcDate } from '../format'
+import { formatCover, fx, NO_STOCKOUT, utcDate } from '../format'
 import { useApp } from '../state'
 import { legsText } from '../recommend'
 import type { Insight, Why } from '../types'
@@ -36,5 +36,3 @@ export function WhyAtRisk({ why }: { why: Why }) {
     </div>
   )
 }
-
-export const riskStyle = (r: number) => ({ color: riskColor(r) })
