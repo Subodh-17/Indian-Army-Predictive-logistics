@@ -134,6 +134,17 @@ def test_role_matrix(viewer_client, operator_client, client):
     assert a.post("/api/iot/reset").status_code == 200 and a.get("/api/users").status_code == 200
 
 
+def test_a_user_cannot_read_or_change_another_users_account(viewer_client, operator_client, client):
+    accounts = {u["username"]: u for u in client.get("/api/users").json()}
+    for name, c in {"t_viewer": viewer_client, "t_operator": operator_client}.items():
+        for other in accounts.values():
+            for body in ({"role": "admin"}, {"is_active": False}, {"password": "Taken-over-pass-1"}):
+                assert c.patch(f"/api/users/{other['id']}", json=body).status_code == 403, (name, other["username"], body)
+        assert c.get("/api/users").status_code == 403 and c.get("/api/audit-log").status_code == 403
+        assert c.get("/api/auth/me").json()["user"]["username"] == name
+    assert {u["username"]: u for u in client.get("/api/users").json()} == accounts
+
+
 def test_denied_actions_are_audited(viewer_client, client):
     viewer_client.post("/api/iot/reset")
     rows = client.get("/api/audit-log?limit=20").json()
