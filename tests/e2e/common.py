@@ -81,16 +81,23 @@ class Reporter:
 
 
 def deactivate_users(usernames):
-    """Best-effort cleanup: deactivate throw-away test accounts by username."""
-    targets = set(usernames)
-    if not targets:
-        return
+    """Switch off temporary test accounts, each on its own. Returns the names that may still be active."""
+    left = set(usernames)
     try:
-        for u in http('/api/users'):
-            if u['username'] in targets and u['is_active']:
-                http(f"/api/users/{u['id']}", 'PATCH', {'is_active': False})
+        users = http('/api/users')
     except Exception as e:
         print('cleanup note:', type(e).__name__)
+        return left
+    for u in users:
+        if u['username'] not in left:
+            continue
+        try:
+            if u['is_active']:
+                http(f"/api/users/{u['id']}", 'PATCH', {'is_active': False})
+            left.discard(u['username'])
+        except Exception as e:
+            print('cleanup note:', u['username'], type(e).__name__)
+    return left
 
 
 def preflight():
