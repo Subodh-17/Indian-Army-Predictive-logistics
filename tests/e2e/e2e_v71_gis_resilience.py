@@ -7,21 +7,9 @@ empty/malformed/failed route responses, map resizing, 390 px layout of the scena
 import os, re, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, login, http, preflight
+from common import URL, Reporter, SET_INPUT_BY_ID_JS as SET, login, http, nav_button as nav, preflight
 
-results = []
-
-
-def check(area, name, ok, detail=''):
-    results.append(('PASS' if ok else 'FAIL', area, name))
-    print(('PASS' if ok else 'FAIL'), f'[{area}]', name, ('· ' + str(detail)) if detail else '', flush=True)
-
-
-def nav(pg, label):
-    pg.locator('nav').get_by_role('button', name=label, exact=True).click(); pg.wait_for_timeout(900)
-
-
-SET = "([id, v]) => { const e = document.getElementById(id); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, v); e.dispatchEvent(new Event('input', {bubbles: true})) }"
+rep = Reporter(); check = rep.check
 if not preflight():
     sys.exit(2)
 with sync_playwright() as p:
@@ -103,6 +91,5 @@ with sync_playwright() as p:
     check('Console', 'no uncaught page errors during the whole run', not errors, errors[:2])
     b.close()
 http('/api/iot/reset', 'POST')
-f = sum(r[0] == 'FAIL' for r in results)
-print(f'\ntests collected: {len(results)} | passed: {len(results) - f} | failed: {f} | skipped: 0')
-sys.exit(1 if f else 0)
+rep.print_summary()
+sys.exit(rep.exit_code())

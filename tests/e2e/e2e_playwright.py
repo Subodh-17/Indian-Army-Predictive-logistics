@@ -11,18 +11,12 @@ import json, os, re, sys, urllib.request
 from collections import OrderedDict
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import login, api as papi, http as hapi, preflight as _preflight
+from common import URL, Reporter, ensure_shots_dir, login, api as papi, http as hapi, preflight as _preflight
 
-URL = os.environ.get('APP_URL', 'http://localhost:8080').rstrip('/')
-SHOTS = os.environ.get('E2E_SHOTS', '/tmp/e2e_shots'); os.makedirs(SHOTS, exist_ok=True)
+SHOTS = str(ensure_shots_dir('/tmp/e2e_shots'))
 SCREENS = OrderedDict([('Dashboard', 'Command Dashboard'), ('Forecast', 'Demand Forecast'), ('GIS', 'GIS Logistics'), ('Inventory', 'Inventory'), ('Simulation', 'What-If Simulation')])
-results = []                      # (area, name, status, detail)
-
-def check(area, name, ok, detail=''):
-    results.append((area, name, 'PASS' if ok else 'FAIL', str(detail)))
-    print(('PASS' if ok else 'FAIL'), f'[{area}]', name, ('· ' + str(detail)) if detail else '', flush=True)
-def skip(area, name, reason):
-    results.append((area, name, 'SKIP', reason)); print('SKIP', f'[{area}]', name, '·', reason, flush=True)
+rep = Reporter(); results = rep.results
+check, skip = rep.check, rep.skip
 
 # ---------------------------------------------------------------- pre-flight
 def preflight():
@@ -253,7 +247,7 @@ with sync_playwright() as p:
     browser.close()
 
 # ------------------------------------------------------------------ summary
-P = [r for r in results if r[2] == 'PASS']; F = [r for r in results if r[2] == 'FAIL']; S = [r for r in results if r[2] == 'SKIP']
+P, F, S = rep.passed, rep.failed, rep.skipped
 area_ok = lambda a: bool([r for r in results if r[0] == a]) and all(r[2] != 'FAIL' for r in results if r[0] == a)
 print('\n================ E2E SUMMARY ================')
 print(f'base URL          : {URL}\nbrowser           : {BROWSER}\nviewports         : 1440x1000 (desktop), 390x844 (mobile)')
@@ -262,4 +256,4 @@ print('screens tested    : ' + ' | '.join(f"{s} ({sum(1 for r in results if r[0]
 print(f"Leaflet rendered  : {'YES' if area_ok('Leaflet') else 'NO'}  | What-If simulation worked: {'YES' if area_ok('Simulation') else 'NO'}  | IoT update worked: {'YES' if area_ok('IoT') else 'NO'}  | Allocation worked: {'YES' if area_ok('Allocation') else 'NO'}  | 390px layout tested: {'YES' if area_ok('Mobile 390px') else 'NO'}")
 print(f'OSM tiles         : {len(osm_failed)} tile requests blocked by the sandbox (real OSM imagery NOT verified)')
 for r in F: print('FAILED:', r[0], r[1], r[3])
-sys.exit(0 if not F else 1)
+sys.exit(rep.exit_code())

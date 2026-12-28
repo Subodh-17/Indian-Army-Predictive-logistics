@@ -9,14 +9,9 @@ Replaces e2e_playwright, e2e_ui_enhancements and e2e_v4_polish, which assert the
 import os, re, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, login, http, preflight
+from common import URL, Reporter, login, http, preflight
 
-results = []
-
-
-def check(area, name, ok, detail=''):
-    results.append(('PASS' if ok else 'FAIL', area, name))
-    print(('PASS' if ok else 'FAIL'), f'[{area}]', name, ('· ' + str(detail)) if detail else '', flush=True)
+rep = Reporter(); check = rep.check
 
 
 def nums(s):
@@ -130,6 +125,5 @@ with sync_playwright() as p:
     check('Console', 'no uncaught page errors during the whole run', not errors, errors[:2])
     b.close()
 http('/api/iot/reset', 'POST')
-f = sum(r[0] == 'FAIL' for r in results)
-print(f'\ntests collected: {len(results)} | passed: {len(results) - f} | failed: {f} | skipped: 0')
-sys.exit(1 if f else 0)
+rep.print_summary()
+sys.exit(rep.exit_code())

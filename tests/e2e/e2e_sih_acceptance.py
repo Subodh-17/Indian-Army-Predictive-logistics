@@ -7,16 +7,10 @@ place affected, simulate a disruption, read its impact, get a replenishment plan
 import os, pathlib, sys
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, login, http, preflight
+from common import URL, Reporter, ensure_shots_dir, login, http, preflight
 
-SHOTS = pathlib.Path(os.environ.get('E2E_SHOTS', 'e2e-shots')); SHOTS.mkdir(parents=True, exist_ok=True)
-failed = 0
-
-
-def check(step, name, ok, detail=''):
-    global failed
-    failed += not ok
-    print('PASS' if ok else 'FAIL', f'[{step}]', name, ('· ' + str(detail)) if detail else '', flush=True)
+SHOTS = ensure_shots_dir('e2e-shots')
+rep = Reporter(); check = rep.check
 
 
 if not preflight():
@@ -100,5 +94,6 @@ with sync_playwright() as p:
     check('8 compare', 'two scenarios are compared side by side from the same baseline', 'Both runs start from the same baseline' in text('[data-testid=cmp-result]'))
     pg.goto('data:text/html,<p>'); pg.set_content(html); pg.screenshot(path=str(SHOTS / 'report.png'), full_page=True)
     check('page', 'no script error during the whole path', not errors, errors[:3]); b.close()
+failed = len(rep.failed)
 print('FAILED' if failed else 'ALL PASSED', failed)
-sys.exit(bool(failed))
+sys.exit(rep.exit_code())
