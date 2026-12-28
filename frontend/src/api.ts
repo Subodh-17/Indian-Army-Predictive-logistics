@@ -149,7 +149,11 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
       .then(d => {
         if (!alive) return
         const now = Date.now()
-        if (!responseCache.set(path, d, now, authGen)) return
+        if (!responseCache.set(path, d, now, authGen)) {
+          // Auth session changed mid-flight (e.g., initial session adoption); re-fetch under the new generation.
+          setTick(t => t + 1)
+          return
+        }
         setAnswer({ path, data: d, at: now })
         setFailure(null)
       })
