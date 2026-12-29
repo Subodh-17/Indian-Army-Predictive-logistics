@@ -4,7 +4,7 @@ import { AuthProvider, useAuth, type Role } from './auth'
 import { AppProvider, useApp, type Tab } from './state'
 import { ThemeProvider, useTheme } from './theme'
 import type { Health, Loc } from './types'
-import { Btn, Loading, ToastProvider, useModal, useToast } from './components/ui'
+import { Btn, Loading, ToastProvider, useModal, useToast, WakeLink } from './components/ui'
 import { describeBuild } from './apiBase'
 import { disruptionText, roadLabel, utcDate, weatherLabel } from './format'
 import { createPoller, healthSignature } from './polling'
@@ -322,6 +322,7 @@ function Shell() {
           {service.message && (
             <div role="alert" data-testid="service-banner" className={`border-b px-3 md:px-5 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-2 ${service.tone === 'wr' ? 'bg-warnbg border-wr text-wr' : 'bg-errbg border-cr text-errtx'}`}>
               <span className="min-w-0 flex-1 basis-64">{service.message}</span>
+              {hErr?.code === 'SERVICE_ASLEEP' && <WakeLink />}
               <Btn onClick={() => pollNow.current()} data-testid="check-now">Check now</Btn>
             </div>
           )}

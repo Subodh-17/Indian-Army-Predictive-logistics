@@ -12,7 +12,7 @@ const pkgFile = path.join(cacheDir, 'package.json')
 if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const { describeService, hostErrorCode, isBackendErrorBody } = require(path.join(cacheDir, 'serviceStatus.js'))
+const { describeService, hostErrorCode, isBackendErrorBody, WAKE_URL } = require(path.join(cacheDir, 'serviceStatus.js'))
 
 const healthy = { status: 'ok', database: { connected: true }, components: { forecast_model: { status: 'statistical_selected' } } }
 
@@ -54,4 +54,11 @@ test('every failure has its own label and a banner; a healthy service has none',
   assert.deepEqual(describeService(null, healthy), { label: 'ONLINE', tone: 'ok', database: 'up', message: null })
   assert.equal(describeService(null, null).label, 'CONNECTING')
   assert.equal(describeService(null, { ...healthy, components: { forecast_model: { status: 'fallback_to_statistical' } } }).label, 'FALLBACK MODEL')
+})
+
+test('the wake link opens the server that the website forwards to, and only the asleep message mentions it', () => {
+  const { rewrites } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../vercel.json'), 'utf8'))
+  assert.equal(WAKE_URL, rewrites.find(r => r.source === '/api/:path*').destination.replace(':path*', 'health'))
+  assert.match(describeService({ status: 429, code: 'SERVICE_ASLEEP' }, null).message, /Wake the server/)
+  for (const code of ['BACKEND_TIMEOUT', 'BACKEND_UNREACHABLE', 'RATE_LIMITED', 'DB_UNAVAILABLE']) assert.doesNotMatch(describeService({ status: 503, code }, null).message, /Wake the server/, code)
 })

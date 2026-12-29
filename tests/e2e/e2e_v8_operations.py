@@ -3,8 +3,6 @@
 sizes (no sideways scroll, no placeholder garbage, WCAG AA text contrast, named controls), no dead buttons, keyboard handling of dialogs.
 
     APP_URL=... E2E_USER=<admin> E2E_PASSWORD=<password> python tests/e2e/e2e_v8_operations.py
-
-Replaces e2e_playwright, e2e_ui_enhancements and e2e_v4_polish, which assert the text of screens that no longer exist.
 """
 import os, re, sys
 from playwright.sync_api import sync_playwright
@@ -122,6 +120,12 @@ with sync_playwright() as p:
     for _ in range(8): pg.keyboard.press('Tab'); inside &= pg.evaluate("!!document.activeElement.closest('[data-testid=confirm-dialog]')")
     check('Keyboard', 'Tab stays inside an open dialog', inside); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     check('Keyboard', 'Escape closes it and focus returns to the opener', pg.locator('[data-testid=confirm-dialog]').count() == 0 and pg.evaluate("document.activeElement.dataset.testid") == 'reset-inventory')
+    # While the reset is on its way, the dialog can be neither closed nor sent twice.
+    held = []; pg.route('**/api/iot/reset', lambda route: held.append(route)); pg.keyboard.press('Enter')
+    pg.fill('[data-testid=confirm-input]', 'RESET'); pg.click('[data-testid=confirm-submit]'); pg.wait_for_selector('[data-testid=confirm-submit]:disabled')
+    pg.keyboard.press('Escape'); pg.mouse.click(5, 5); pg.locator('[data-testid=confirm-dialog]').dispatch_event('submit'); pg.wait_for_timeout(300)
+    check('Reset', 'the dialog stays open and sends one request while it works', pg.locator('[data-testid=confirm-cancel]').is_disabled() and len(held) == 1, len(held))
+    held[0].continue_(); pg.wait_for_selector('[data-testid=confirm-dialog]', state='detached'); check('Reset', 'it closes when the reset is done', True)
     check('Console', 'no uncaught page errors during the whole run', not errors, errors[:2])
     b.close()
 http('/api/iot/reset', 'POST')
