@@ -46,10 +46,6 @@ export const Card = ({
   <Panel title={title} meta={meta} action={action} footer={footer} className={className}>{children}</Panel>
 )
 
-export const PageTitle = ({ children }: { children: ReactNode }) => (
-  <h1 className="m-0 mb-3 text-lg font-semibold text-tx">{children}</h1>
-)
-
 export const PageHeader = ({ title, subtitle, meta, action }: { title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; action?: ReactNode }) => (
   <header className="mb-3 pb-2.5 border-b border-ln flex flex-wrap items-start justify-between gap-2 min-w-0">
     <div className="min-w-0">

@@ -93,3 +93,12 @@ test('a slow reply never leaves the previous selection on screen, and a late rep
     Object.assign(globalThis, saved)
   }
 })
+
+test('a confirmation dialog that is working can be neither closed nor sent twice', async () => {
+  const { ConfirmDialog } = await vite.ssrLoadModule('/src/components/ui.tsx')
+  const html = busy => renderToStaticMarkup(createElement(ConfirmDialog, { title: 'Reset?', consequence: '', phrase: 'RESET', confirmLabel: 'Reset', busy, onConfirm() {}, onCancel() {} }))
+  const cancel = h => h.match(/<button[^>]*confirm-cancel[^>]*>/)[0]
+  assert.match(cancel(html(true)), / disabled=""/)
+  assert.doesNotMatch(cancel(html(false)), / disabled=""/)
+  assert.match(html(false), /for="([^"]+)-input"[\s\S]*id="\1-input"/)
+})
