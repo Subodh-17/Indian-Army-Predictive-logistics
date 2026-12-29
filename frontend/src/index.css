@@ -94,7 +94,7 @@ input[type=range] { @apply w-full h-6; accent-color: rgb(var(--ac)); }
 /* ---- Leaflet map overrides (minimum 12px labels) ---- */
 .leaflet-container { background: var(--map-bg); font: inherit; }
 /* The free map tiles only exist in light colours; recolour them so the dark theme stays readable around the routes. */
-html[data-theme='dark'] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.95) contrast(.82) saturate(.45); }
+html[data-theme='dark'] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.35) contrast(.85) saturate(.4); }
 html[data-theme='light'] .leaflet-tile-pane { filter: saturate(.6); }
 .leaflet-bar a { background: rgb(var(--pn)); color: rgb(var(--tx)); border-color: rgb(var(--ln)) !important; }
 .leaflet-bar a:hover { background: rgb(var(--hov)); color: rgb(var(--tx)); }
