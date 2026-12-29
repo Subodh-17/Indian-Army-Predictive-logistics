@@ -45,7 +45,7 @@ administrator role.
 
 <img src="docs/screenshots/current/08_dashboard_mobile.png" alt="Dashboard on a phone" width="260">
 
-The original hackathon screens are in [docs/screenshots/sih_original](docs/screenshots/sih_original/).
+The first version's screens are in [docs/screenshots/first_version](docs/screenshots/first_version/).
 </details>
 
 ## Architecture
@@ -198,7 +198,7 @@ ruff check backend                       # pip install ruff
 | `backend/tests` | Calculations, API, sign-in and roles, migrations and rollback, row-level security, configuration |
 | `ml/tests` | Data splits, leakage and metrics of the training code (needs `ml/requirements-ml.txt`) |
 | `frontend/tests` | Routing, polling, formatting and error handling |
-| `tests/e2e` | The running application in a real browser: `e2e_v6_security_workflows.py`, `e2e_v7_workflows.py`, `e2e_v71_gis_resilience.py`, `e2e_v8_operations.py`, `e2e_sih_acceptance.py` |
+| `tests/e2e` | The running application in a real browser: `e2e_v6_security_workflows.py`, `e2e_v7_workflows.py`, `e2e_v71_gis_resilience.py`, `e2e_v8_operations.py`, `e2e_acceptance.py` |
 
 The browser suites need a running stack and an administrator account:
 ```bash

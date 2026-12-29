@@ -1,4 +1,4 @@
--- Predictive Logistics & Forward Supply Chain (SIH PS 26251) - PostgreSQL + PostGIS schema
+-- Predictive Logistics & Forward Supply Chain - PostgreSQL + PostGIS schema
 -- Prototype uses fictional synthetic logistics data and is intended for decision-support demonstration only.
 CREATE EXTENSION IF NOT EXISTS postgis;
 

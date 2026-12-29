@@ -898,7 +898,7 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
 
                 # Exercise live FastAPI endpoints backed strictly by plsd_app (NOBYPASSRLS)
                 with TestClient(main_mod.app) as client:
-                    # Anonymous Evaluator Mode
+                    # Anonymous read-only visitor
                     assert client.get("/api/dashboard").status_code == 200
                     assert client.get("/api/locations").status_code == 200
                     assert client.get("/api/routes").status_code == 200

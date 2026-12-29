@@ -1,6 +1,6 @@
 # V8.0 COMPREHENSIVE TEST & VERIFICATION REPORT
 
-**Project:** Predictive Logistics & Forward Supply Chain — SIH Problem Statement 26251  
+**Project:** Predictive Logistics & Forward Supply Chain  
 **Version:** V8.0  
 **Date:** 2026-10-20  
 **Workspace:** `E:\Projects\logistics`  

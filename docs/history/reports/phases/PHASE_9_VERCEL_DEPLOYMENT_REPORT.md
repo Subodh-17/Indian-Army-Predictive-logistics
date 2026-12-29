@@ -1,5 +1,5 @@
 # PHASE 9 — VERCEL FRONTEND DEPLOYMENT REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Target Platform**: Vercel (Edge Network / Static Vite SPA)  
 **Root Directory**: `frontend/` (or repository root with `frontend/vercel.json`)  
 **Audit Date**: 2026-11-04  
@@ -71,7 +71,7 @@ To execute deployment on Vercel:
 
 1. Log in to [Vercel Dashboard](https://vercel.com).
 2. Click **Add New...** -> **Project**.
-3. Import GitHub repository: `Subodh-17/Predictive_Logistics_SIH_26251`.
+3. Import GitHub repository: `Subodh-17/Indian-Army-Predictive-logistics`.
 4. In Project Settings:
    - **Framework Preset**: `Vite`
    - **Root Directory**: Click edit and select `frontend` (or keep root).

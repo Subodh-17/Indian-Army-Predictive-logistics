@@ -1,10 +1,10 @@
 # V7.2 COMPREHENSIVE TEST & VERIFICATION REPORT
 
-**Project:** Predictive Logistics & Forward Supply Chain — SIH Problem Statement 26251  
+**Project:** Predictive Logistics & Forward Supply Chain  
 **Version:** V7.2  
 **Date:** 2026-10-20  
 **Evaluator & QA Lead:** Antigravity Testing & Verification Team  
-**Workspace:** `E:\Projects\Predictive_Logistics_SIH_26251_V7_1_FINAL`
+**Workspace:** `E:\Projects\Predictive_Logistics_V7_1_FINAL`
 
 ---
 
@@ -36,7 +36,7 @@ Migrations 0001 through 0004 were executed dynamically by the test harness, tabl
 ```
 ================================ test session starts ================================
 platform win32 -- Python 3.11.9, pytest-8.3.3, pluggy-1.5.0
-rootdir: E:\Projects\Predictive_Logistics_SIH_26251_V7_1_FINAL\backend
+rootdir: E:\Projects\Predictive_Logistics_V7_1_FINAL\backend
 configfile: pytest.ini
 collected 435 items
 

@@ -1,7 +1,7 @@
 # PHASE 7 — GITHUB RELEASE AUDIT REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Target Branch**: `main`  
-**Remote**: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git`  
+**Remote**: `https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git`  
 **Audit Date**: 2026-11-04  
 **Verdict**: **READY FOR RELEASE COMMIT & SYNCHRONIZATION**  
 

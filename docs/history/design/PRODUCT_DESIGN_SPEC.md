@@ -8,7 +8,7 @@
 
 | Role | Who | Core question | Primary workflow | Frequency |
 |---|---|---|---|---|
-| **Evaluator** (anonymous) | Judges, reviewers, stakeholders | "Does this system reason credibly?" | Dashboard → open one recommendation → see why (map, forecast, stock) → Models page for evidence | One session |
+| **Evaluator** (anonymous) | Reviewers, stakeholders | "Does this system reason credibly?" | Dashboard → open one recommendation → see why (map, forecast, stock) → Models page for evidence | One session |
 | **Viewer** | Staff officer or analyst | "What is at risk in the next 14 days?" | Dashboard → filter by location → Forecast → export or share a link | Daily |
 | **Operator** | Logistics duty officer | "What do I dispatch now, and on which route?" | Dashboard decision list → Route on map → confirm stock → record a scan or simulate → hand over | Several times per shift |
 | **Admin** | System owner | "Is the system healthy and are users correct?" | System status → data freshness → users and audit → recompute forecasts | Weekly, plus on incidents |

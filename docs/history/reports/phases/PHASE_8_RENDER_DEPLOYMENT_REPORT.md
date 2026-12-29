@@ -1,5 +1,5 @@
 # PHASE 8 — RENDER BACKEND DEPLOYMENT REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Target Platform**: Render (Web Service + Managed PostgreSQL with PostGIS)  
 **Configuration File**: `render.yaml` (Blueprint specification)  
 **FastAPI Entry Point**: `app.main:app`  
@@ -96,10 +96,10 @@ To execute deployment on Render:
 
 1. Log in to [Render Dashboard](https://dashboard.render.com).
 2. Click **New +** -> **Blueprint**.
-3. Connect repository: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251` (branch `main`).
+3. Connect repository: `https://github.com/Subodh-17/Indian-Army-Predictive-logistics` (branch `main`).
 4. Render will parse `render.yaml` and prompt for:
    - `BOOTSTRAP_ADMIN_USERNAME`: e.g. `admin`
-   - `BOOTSTRAP_ADMIN_PASSWORD`: Strong password (e.g. `P@ssw0rdSIH2026!#`)
+   - `BOOTSTRAP_ADMIN_PASSWORD`: Strong password (e.g. `<strong password>`)
    - `CORS_ORIGINS`: Your Vercel frontend URL or `*` temporarily during initial setup.
 5. Click **Apply**.
 6. Once deployed, note the public service URL (e.g., `https://predictive-logistics-backend.onrender.com` or `https://<name>.onrender.com`).

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The acceptance path of problem statement SIH 26251, done by a visitor in a real browser: inspect stock, forecast, find shortages, see the
+"""The main acceptance path, done by a visitor in a real browser: inspect stock, forecast, find shortages, see the
 place affected, simulate a disruption, read its impact, get a replenishment plan, compare two scenarios and save a planning report.
 
-    APP_URL=... E2E_USER=<admin> E2E_PASSWORD=<password> python tests/e2e/e2e_sih_acceptance.py
+    APP_URL=... E2E_USER=<admin> E2E_PASSWORD=<password> python tests/e2e/e2e_acceptance.py
 """
 import os, pathlib, sys
 from playwright.sync_api import sync_playwright
