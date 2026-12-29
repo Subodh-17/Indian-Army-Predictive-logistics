@@ -233,7 +233,7 @@ export default function Inventory() {
               </DataTable>
             )}
           </Async>
-          <div className="text-xs text-mu mt-2"><Tag tone="wr">EXERCISE</Tag> Entered by an operator or made by the scanner simulator. No hardware is connected.</div>
+          <div className="text-xs text-mu mt-2"><Tag tone="wr">Exercise</Tag> Entered by an operator or made by the scanner simulator. No hardware is connected.</div>
         </Card>
       </GridHalf>
 

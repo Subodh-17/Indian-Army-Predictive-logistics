@@ -83,11 +83,11 @@ export default function Users() {
                       {ROLES.map(r => <option key={r}>{r}</option>)}
                     </select>
                   </td>
-                  <td><Tag tone={u.is_active ? 'ok' : 'cr'}>{u.is_active ? 'ACTIVE' : 'DEACTIVATED'}</Tag></td>
+                  <td><Tag tone={u.is_active ? 'ok' : 'cr'}>{u.is_active ? 'Active' : 'Deactivated'}</Tag></td>
                   <td className="font-mono text-xs">{u.last_login_at ? utcStamp(u.last_login_at) : 'never'}</td>
                   <td className="whitespace-nowrap">
                     <Btn disabled={busy} onClick={() => void run(() => patch(`/api/users/${u.id}`, { is_active: !u.is_active }), `${u.username} ${u.is_active ? 'deactivated' : 'reactivated'}.`)}>
-                      {u.is_active ? 'DEACTIVATE' : 'REACTIVATE'}
+                      {u.is_active ? 'Deactivate' : 'Reactivate'}
                     </Btn>{' '}
                     <Btn disabled={busy} onClick={() => { setResetFor(u); setNewPw('') }}>RESET PASSWORD</Btn>
                   </td>
@@ -102,8 +102,8 @@ export default function Users() {
       {resetFor && (
         <Card title={`Reset password · ${resetFor.username}`} className="mb-3" accent>
           <form onSubmit={doReset} className="flex flex-wrap gap-2 items-end" data-testid="reset-form">
-            <label className="text-xs text-mu font-mono uppercase">New password (12+)<br /><input type="password" required minLength={12} autoComplete="new-password" autoFocus value={newPw} onChange={e => setNewPw(e.target.value)} /></label>
-            <Btn type="submit" primary disabled={busy}>SET PASSWORD</Btn>
+            <label className="text-sm text-soft">New password (12+)<br /><input type="password" required minLength={12} autoComplete="new-password" autoFocus value={newPw} onChange={e => setNewPw(e.target.value)} /></label>
+            <Btn type="submit" primary disabled={busy}>Set password</Btn>
             <Btn onClick={() => setResetFor(null)}>CANCEL</Btn>
           </form>
         </Card>
@@ -111,10 +111,10 @@ export default function Users() {
 
       <Card title="Add user" className="mb-3">
         <form onSubmit={create} className="flex flex-wrap gap-2 items-end" data-testid="user-form">
-          <label className="text-xs text-mu font-mono uppercase">User name<br /><input type="text" required minLength={3} maxLength={40} pattern="[a-z0-9][a-z0-9._-]{2,39}" title="3-40 characters: lower-case letters, digits, . _ -" autoComplete="off" value={nu.username} onChange={e => setNu({ ...nu, username: e.target.value.toLowerCase() })} /></label>
-          <label className="text-xs text-mu font-mono uppercase">Initial password (12+)<br /><input type="password" required minLength={12} autoComplete="new-password" value={nu.password} onChange={e => setNu({ ...nu, password: e.target.value })} /></label>
-          <label className="text-xs text-mu font-mono uppercase">Role<br /><select value={nu.role} onChange={e => setNu({ ...nu, role: e.target.value as Role })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select></label>
-          <Btn type="submit" primary disabled={busy}>ADD USER</Btn>
+          <label className="text-sm text-soft">User name<br /><input type="text" required minLength={3} maxLength={40} pattern="[a-z0-9][a-z0-9._-]{2,39}" title="3-40 characters: lower-case letters, digits, . _ -" autoComplete="off" value={nu.username} onChange={e => setNu({ ...nu, username: e.target.value.toLowerCase() })} /></label>
+          <label className="text-sm text-soft">Initial password (12+)<br /><input type="password" required minLength={12} autoComplete="new-password" value={nu.password} onChange={e => setNu({ ...nu, password: e.target.value })} /></label>
+          <label className="text-sm text-soft">Role<br /><select value={nu.role} onChange={e => setNu({ ...nu, role: e.target.value as Role })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select></label>
+          <Btn type="submit" primary disabled={busy}>Add user</Btn>
         </form>
       </Card>
 

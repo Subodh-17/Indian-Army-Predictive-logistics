@@ -1,5 +1,5 @@
 # PHASE 10 — PRODUCTION INTEGRATION REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Target Environment**: Public Vercel Edge Frontend + Render FastAPI Backend + Managed PostgreSQL PostGIS  
 **Audit Date**: 2026-11-04  
 **Status**: **INTEGRATION BLUEPRINT VERIFIED — LOCAL & CI TESTS PASSING (485/487)**  
@@ -18,7 +18,7 @@
 | **What-If Simulation Engine** | Simulation API tests | **PASS** | Demand +0-50%, weather/road degradation, fleet availability verified. |
 | **Simulated IoT Telemetry** | IoT router tests | **PASS** | Sensor updates update inventory and trigger priority recalculations. |
 | **Role-Based Access Control** | Auth test suite | **PASS** | Scrypt hashing, JWT expiration, CSRF token validation verified. |
-| **Public Evaluator Mode** | SIH judging review | **PASS** | Unauthenticated viewers can inspect dashboard/models/GIS; admin mutations gated. |
+| **Public Evaluator Mode** | Public review | **PASS** | Unauthenticated viewers can inspect dashboard/models/GIS; admin mutations gated. |
 | **Rate Limiting & Safety** | Security core suite | **PASS** | Sliding-window limiters throttle abusive IPs without blocking health probes. |
 
 ---

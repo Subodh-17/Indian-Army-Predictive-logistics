@@ -1,7 +1,7 @@
-# V8.0 CHANGELOG — PREDICTIVE LOGISTICS SIH 26251
+# V8.0 CHANGELOG — PREDICTIVE LOGISTICS
 
 **Release Version:** V8.0  
-**Target Architecture:** Full-Stack Predictive Logistics & Forward Supply Chain (SIH PS 26251)  
+**Target Architecture:** Full-Stack Predictive Logistics & Forward Supply Chain  
 **Date:** 2026-10-20  
 **Baseline:** V7.2 Release State (`cefe347`)  
 **Target Workspace:** `E:\Projects\logistics`

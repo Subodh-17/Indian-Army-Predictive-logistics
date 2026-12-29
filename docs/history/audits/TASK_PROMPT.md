@@ -1,7 +1,7 @@
 # Task Prompt: Principal Engineering and Product Design Audit
 
 **Issued:** 2026-12-09
-**Repository:** `Subodh-17/Indian-Army-Predictive-logistics`. The git remote currently resolves to `Subodh-17/Predictive_Logistics_SIH_26251`; see `PROJECT_CONTEXT.md` §1.
+**Repository:** `Subodh-17/Indian-Army-Predictive-logistics`.
 **Roles assumed:** principal software architect, senior product designer, backend engineer, security reviewer.
 
 ## Objective

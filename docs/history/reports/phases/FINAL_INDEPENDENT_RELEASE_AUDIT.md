@@ -1,7 +1,7 @@
 # FINAL INDEPENDENT RELEASE AUDIT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Auditor**: Independent Release Engineer & Security Auditor  
-**Repository**: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251`  
+**Repository**: `https://github.com/Subodh-17/Indian-Army-Predictive-logistics`  
 **Verified Release HEAD**: `a146934`  
 **Audit Date**: 2026-11-04  
 
@@ -11,7 +11,7 @@
 
 | Audit Dimension | Target State | Observed State | Classification | Evidence / Details |
 |---|---|---|---|---|
-| **GitHub Remote Alignment** | Remote `origin` matches specified repository | `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git` | **PASS** | Verified via `git remote -v` |
+| **GitHub Remote Alignment** | Remote `origin` matches specified repository | `https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git` | **PASS** | Verified via `git remote -v` |
 | **Release Branch State** | Active branch is `main`, clean working tree | Up to date with `origin/main`, 0 untracked modifications | **PASS** | `git status` clean |
 | **Latest Commit Integrity** | Head commit contains release preparation | Commit `a0a124c` pushed to `origin/main` | **PASS** | Dynamic port, health aliases, vercel config, terminology test coverage |
 | **GitHub Actions CI** | CI Pipeline completed with success | Run `41839409246` completed `success` | **PASS** | All 4 jobs passed (Lint, Build, Typecheck, Live PostGIS Suite) |

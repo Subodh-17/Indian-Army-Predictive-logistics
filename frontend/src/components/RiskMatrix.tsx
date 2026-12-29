@@ -5,7 +5,7 @@ import { Btn, Panel } from './ui'
 function heatCellClass(status: string): string {
   if (status === 'CRITICAL') return 'bg-cr/15 text-cr border-cr/40'
   if (status === 'WARNING') return 'bg-wr/15 text-wr border-wr/40'
-  return 'bg-ok/10 text-ok border-ok/30'
+  return 'bg-transparent text-soft border-ln'
 }
 
 export default function RiskMatrix({
@@ -24,7 +24,7 @@ export default function RiskMatrix({
   return (
     <Panel
       title="Days of stock left, by base and supply"
-      meta="C critical · W warning · O normal. Select a cell to open its forecast."
+      meta="! critical, ▲ warning. Select a cell to open its forecast."
       action={<Btn onClick={() => onOpenInventory()}>Open inventory</Btn>}
     >
       {/* Tablet + Desktop compact heat matrix */}
@@ -60,9 +60,9 @@ export default function RiskMatrix({
                           type="button"
                           onClick={() => onOpenForecast(loc, sup)}
                           title={`${loc} · ${sup}: ${formatCover(cell.days_left)} d cover (${cell.status})`}
-                          className={`w-full px-1.5 py-1 rounded border text-xs font-mono tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
+                          className={`w-full px-1.5 py-1 rounded border text-sm font-medium tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
                         >
-                          {formatCover(cell.days_left)}d {statusGlyph(cell.status)}
+                          {formatCover(cell.days_left)} d{cell.status !== 'NORMAL' && ` ${statusGlyph(cell.status)}`}
                         </button>
                       </td>
                     )
@@ -94,9 +94,9 @@ export default function RiskMatrix({
                     key={cell.supply}
                     type="button"
                     onClick={() => onOpenForecast(loc, cell.supply)}
-                    className={`min-h-[44px] px-2.5 py-1 rounded border text-xs font-mono cursor-pointer ${heatCellClass(cell.status)}`}
+                    className={`min-h-[44px] px-2.5 py-1 rounded border text-sm tabular-nums cursor-pointer ${heatCellClass(cell.status)}`}
                   >
-                    {cell.supply}: {formatCover(cell.days_left)}d ({statusGlyph(cell.status)})
+                    {cell.status !== 'NORMAL' && `${statusGlyph(cell.status)} `}{cell.supply} {formatCover(cell.days_left)} d
                   </button>
                 ))}
               </div>

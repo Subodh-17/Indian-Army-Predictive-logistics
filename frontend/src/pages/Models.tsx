@@ -69,7 +69,7 @@ function ShortageCheck() {
       </p>
       <div className="grid gap-2 md:grid-cols-2" data-testid="shortage-form">
         {SERIES.map(([k, label]) => (
-          <label key={k} className="text-xs text-mu font-mono uppercase">
+          <label key={k} className="text-sm text-soft">
             {label}
             <textarea rows={2} className="w-full mt-1 font-mono text-sm" value={txt[k] ?? ''} onChange={e => setTxt({ ...txt, [k]: e.target.value })} spellCheck={false} />
           </label>
@@ -77,7 +77,7 @@ function ShortageCheck() {
       </div>
       <div className="mt-2 flex items-center gap-3 flex-wrap">
         <Btn primary disabled={busy || !user || SERIES.some(([k]) => !(txt[k] ?? '').trim())} onClick={() => void run()}>
-          {busy ? 'SCORING…' : 'SCORE RECORD'}
+          {busy ? 'Scoring…' : 'Score record'}
         </Btn>
         {!user && <span className="text-mu text-xs font-mono">Sign-in required to score custom records. The model reports above are open to everyone.</span>}
       </div>
@@ -85,7 +85,7 @@ function ShortageCheck() {
       {res && (res.applicable ? (
         <div role="status" className="mt-2.5 border-l-[3px] border-ac pl-3 bg-ins py-2 text-sm rounded" data-testid="shortage-result">
           Shortage-onset probability within {res.horizon_days} days: <b className="text-act">{((res.probability ?? 0) * 100).toFixed(1)}%</b> · decision threshold {((res.threshold ?? 0) * 100).toFixed(1)}% →{' '}
-          <Tag tone={res.flag ? 'cr' : 'ok'}>{res.flag ? 'ABOVE THRESHOLD' : 'BELOW THRESHOLD'}</Tag>{' '}
+          <Tag tone={res.flag ? 'cr' : 'ok'}>{res.flag ? 'Above threshold' : 'Below threshold'}</Tag>{' '}
           <span className="text-mu block sm:inline mt-1 sm:mt-0">({res.model}; calibrated on the benchmark, not on real operations)</span>
         </div>
       ) : (
@@ -111,13 +111,12 @@ export default function Models() {
     <div>
       <PageHeader
         title="Models"
-        subtitle="Measured results of the training pipeline, decision flow, and active forecast model governance."
-        meta={<span>Measured by ml/ scripts · reports read from ml/reports</span>}
+        subtitle="How well the forecast and shortage models did when measured, and which one is in use."
       />
 
       <div role="note" className="border border-ac bg-ins p-3.5 mb-3 text-sm rounded" data-testid="benchmark-disclosure">
         <div className="flex items-center gap-1.5 mb-1">
-          <b className="text-act font-mono tracking-[.12em] text-xs uppercase">Read this first · Research benchmark notice</b>
+          <b className="text-act text-sm">Read this first</b>
         </div>
         <div className="leading-relaxed text-soft">
           ISOMORPH is a <b>simulator-generated research benchmark</b>, not observed logistics operations. Scores below measure performance on that benchmark and on this application's illustrative scenario.
@@ -131,7 +130,7 @@ export default function Models() {
           <Card title="Model registry" className="mb-3">
             <KV
               rows={[
-                ['Active forecast model', <span data-testid="registry-active">{m.active_forecast_model.model_id} <Tag tone={m.active_forecast_model.family === 'machine_learning' ? 'ok' : ''}>{m.active_forecast_model.family === 'machine_learning' ? 'TRAINED ML' : 'STATISTICAL'}</Tag></span>],
+                ['Active forecast model', <span data-testid="registry-active">{m.active_forecast_model.model_id} <Tag tone={m.active_forecast_model.family === 'machine_learning' ? 'ok' : ''}>{m.active_forecast_model.family === 'machine_learning' ? 'Trained model' : 'Statistical'}</Tag></span>],
                 ['Configured mode', m.mode],
                 ['Trained demand model', m.demand_forecast.loaded ? `${m.demand_forecast.artefact?.model_id} · ${m.demand_forecast.promotion?.status ?? 'no decision'}` : `unavailable (${m.demand_forecast.error})`],
                 ['Shortage-risk model', m.shortage_risk.loaded ? m.shortage_risk.artefact?.model_id : `unavailable (${m.shortage_risk.error})`],
@@ -154,7 +153,7 @@ export default function Models() {
                   <DataTable label="Demand forecast benchmark metrics" head={['Model', 'WAPE', 'MAE', 'RMSE', 'Bias', 'WAPE d1–7', 'WAPE d8–14', 'WAPE d15–30']}>
                     {Object.entries(b.test.overall).map(([k, v]) => (
                       <tr key={k}>
-                        <td>{NAME[k] ?? k}{k === b.test.best_baseline && <> <Tag>BEST BASELINE</Tag></>}</td>
+                        <td>{NAME[k] ?? k}{k === b.test.best_baseline && <> <Tag>Best baseline</Tag></>}</td>
                         <td className="font-mono tabular-nums">{pc(v.wape)}</td>
                         <td className="font-mono tabular-nums">{v.mae.toFixed(1)}</td>
                         <td className="font-mono tabular-nums">{v.rmse.toFixed(1)}</td>

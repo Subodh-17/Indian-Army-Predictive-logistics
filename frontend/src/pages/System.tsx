@@ -49,22 +49,22 @@ function ChangePassword() {
   return (
     <Card title="Change password">
       <form onSubmit={submit} className="grid gap-3 max-w-sm" data-testid="password-form">
-        <label className="text-xs text-mu font-mono uppercase tracking-wide block">
+        <label className="text-sm text-soft block">
           Current password
           <input type="password" autoComplete="current-password" required className="w-full mt-1.5" value={v.cur} onChange={e => setV({ ...v, cur: e.target.value })} />
         </label>
-        <label className="text-xs text-mu font-mono uppercase tracking-wide block">
+        <label className="text-sm text-soft block">
           New password (12+ characters)
           <input type="password" autoComplete="new-password" required minLength={12} className="w-full mt-1.5" value={v.next} onChange={e => setV({ ...v, next: e.target.value })} />
         </label>
-        <label className="text-xs text-mu font-mono uppercase tracking-wide block">
+        <label className="text-sm text-soft block">
           Repeat new password
           <input type="password" autoComplete="new-password" required className="w-full mt-1.5" aria-invalid={mismatch} value={v.again} onChange={e => setV({ ...v, again: e.target.value })} />
         </label>
         {mismatch && <div role="alert" className="text-cr text-sm bg-cr/10 border border-cr/30 px-2.5 py-1.5 rounded">The two new passwords do not match.</div>}
         {err && <ErrorBox error={err} />}
         {ok && <div role="status" className="text-ok text-sm bg-ok/10 border border-ok/30 px-2.5 py-1.5 rounded">Password changed. Sessions on other devices were signed out.</div>}
-        <div className="pt-1"><Btn type="submit" primary disabled={busy || mismatch || !v.cur || !v.next}>{busy ? 'SAVING…' : 'CHANGE PASSWORD'}</Btn></div>
+        <div className="pt-1"><Btn type="submit" primary disabled={busy || mismatch || !v.cur || !v.next}>{busy ? 'Saving…' : 'Change password'}</Btn></div>
       </form>
     </Card>
   )
@@ -88,13 +88,13 @@ export default function System() {
                     ['API version', s.api_version],
                     ['Build (web · API)', (() => {
                       const b = describeBuild(import.meta.env.VITE_GIT_SHA, s.build?.git_sha)
-                      return <span data-testid="sys-build">{b.web ?? 'dev'} · {b.api ?? 'unknown'}{b.skew && <> <Tag tone="wr">DIFFERENT COMMITS</Tag></>}</span>
+                      return <span data-testid="sys-build">{b.web ?? 'dev'} · {b.api ?? 'unknown'}{b.skew && <> <Tag tone="wr">Different commits</Tag></>}</span>
                     })()],
-                    ['Database', <span data-testid="sys-db"><Tag tone={s.database.connected ? 'ok' : 'cr'}>{s.database.connected ? 'CONNECTED' : 'DOWN'}</Tag> {s.database.target ?? ''}</span>],
+                    ['Database', <span data-testid="sys-db"><Tag tone={s.database.connected ? 'ok' : 'cr'}>{s.database.connected ? 'Connected' : 'Down'}</Tag> {s.database.target ?? ''}</span>],
                     ['Schema version', <span>{s.database.schema_version ?? (user ? 'unknown' : 'sign in to view')}
                       {s.database.expected_schema_version && s.database.schema_version && s.database.expected_schema_version !== s.database.schema_version
                         && <> <Tag tone="wr">RELEASE EXPECTS {s.database.expected_schema_version}</Tag></>}</span>],
-                    ['Start-up', <Tag tone={s.startup.complete ? 'ok' : 'wr'}>{s.startup.complete ? 'COMPLETE' : 'PENDING'}</Tag>],
+                    ['Start-up', <Tag tone={s.startup.complete ? 'ok' : 'wr'}>{s.startup.complete ? 'Complete' : 'Pending'}</Tag>],
                     ['Process uptime', dur(s.operational.uptime_seconds)],
                   ]}
                 />
@@ -141,7 +141,7 @@ export default function System() {
         </>
       ) : (
         <Card title="Current session" className="mb-3">
-          <KV rows={[['Session Mode', 'Public Evaluator (Read-Only)'], ['Access', 'Read-only views']]} />
+          <KV rows={[['Session', 'Not signed in'], ['Access', 'Read-only views']]} />
           <Note>Password management and write operations require signing in with an authorized operator or administrator account.</Note>
         </Card>
       )}

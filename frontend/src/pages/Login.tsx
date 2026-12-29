@@ -37,10 +37,10 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
       <form onSubmit={submit} className="panel border-t-2 border-t-ac p-6 sm:p-8 relative" aria-labelledby="login-title" data-testid="login-form">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-ln">
           <div>
-            <h1 id="login-title" className="text-base tracking-[.12em] text-act font-bold font-mono uppercase leading-tight m-0">
+            <h1 id="login-title" className="text-lg font-semibold text-tx leading-tight m-0">
               Predictive Logistics
             </h1>
-            <span className="font-mono text-xs text-mu tracking-wider block mt-0.5">Forward Supply Chain · Decision Support</span>
+            <span className="text-sm text-mu block mt-0.5">Decision support for forward supply</span>
           </div>
           <div className="flex items-center gap-2">
             {onClose && (
@@ -53,21 +53,21 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
 
         <div className="mb-4">
           <p className="text-soft text-sm leading-relaxed m-0">
-            Sign in to access operational controls. Access to mutations and administration is restricted to authorised operators and administrators.
+            Everything can be viewed without an account. Operators sign in to enter stock and run simulations.
           </p>
         </div>
 
         {notice && <div role="status" className="border border-wr/60 bg-warnbg text-wr px-3 py-2 mb-3 text-sm rounded">{notice}</div>}
 
         <div className="space-y-3.5 mb-4">
-          <label htmlFor="lu" className="block text-xs text-mu font-mono uppercase tracking-wide">
+          <label htmlFor="lu" className="block text-sm text-soft">
             User name
-            <input id="lu" name="username" autoComplete="username" autoFocus required maxLength={64} value={u} onChange={e => setU(e.target.value)} className="w-full mt-1.5" placeholder="Enter username" />
+            <input id="lu" name="username" autoComplete="username" autoFocus required maxLength={64} value={u} onChange={e => setU(e.target.value)} className="w-full mt-1.5" />
           </label>
 
-          <label htmlFor="lp" className="block text-xs text-mu font-mono uppercase tracking-wide">
+          <label htmlFor="lp" className="block text-sm text-soft">
             Password
-            <input id="lp" name="password" type="password" autoComplete="current-password" required maxLength={256} value={p} onChange={e => setP(e.target.value)} className="w-full mt-1.5" placeholder="Enter password" />
+            <input id="lp" name="password" type="password" autoComplete="current-password" required maxLength={256} value={p} onChange={e => setP(e.target.value)} className="w-full mt-1.5" />
           </label>
         </div>
 
@@ -77,11 +77,11 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
 
         <div className="pt-1">
           <Btn type="submit" primary disabled={busy || !u || !p} className="w-full justify-center py-2.5 text-sm font-semibold">
-            {busy ? 'Authenticating…' : 'Sign in'}
+            {busy ? 'Signing in…' : 'Sign in'}
           </Btn>
           {onClose && (
-            <button type="button" onClick={onClose} className="mt-3 w-full text-center text-mu hover:text-tx text-xs font-mono underline py-2 cursor-pointer">
-              Continue in evaluator mode
+            <button type="button" onClick={onClose} className="mt-3 w-full text-center text-mu hover:text-tx text-sm underline py-2 cursor-pointer">
+              Continue without signing in
             </button>
           )}
         </div>

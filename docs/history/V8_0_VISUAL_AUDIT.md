@@ -1,6 +1,6 @@
 # V8.0 VISUAL AUDIT & DESIGN SYSTEM REPORT
 
-**Project:** Predictive Logistics & Forward Supply Chain — SIH Problem Statement 26251  
+**Project:** Predictive Logistics & Forward Supply Chain  
 **Version:** V8.0  
 **Date:** 2026-10-20  
 **Evaluator:** Antigravity UI/UX & Frontend Architecture Team  

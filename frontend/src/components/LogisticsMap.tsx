@@ -112,7 +112,7 @@ function ViewportController({ locs, resetNonce }: { locs: Loc[]; resetNonce: num
   return null
 }
 
-/** Interactive scenario map: color + C/W/O glyph markers, explicit route focus, off-by-default terrain layer, Reset view, and fictional overlay watermark (spec §5). */
+/** Interactive scenario map: color + glyph markers, explicit route focus, off-by-default terrain layer, Reset view, and fictional overlay watermark (spec §5). */
 export default function LogisticsMap({
   locs,
   routes,
@@ -277,19 +277,20 @@ export default function LogisticsMap({
         {/* Persistent fictional overlay watermark (spec §5.1 / F-11) */}
         <div
           data-testid="map-watermark"
-          className="absolute bottom-7 sm:bottom-2.5 left-2.5 z-[450] pointer-events-none bg-pn/90 border border-ln px-2 py-0.5 sm:px-2.5 sm:py-1 rounded text-xs font-mono text-soft"
+          className="absolute bottom-7 left-2.5 z-[450] pointer-events-none bg-pn/90 border border-ln px-2 py-0.5 sm:px-2.5 sm:py-1 rounded text-xs text-soft"
         >
-          Fictional positions · illustrative scenario
+          Fictional positions
         </div>
       </div>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-mu mt-2">
-        <span><b className="font-mono text-ok">O</b> Normal</span>
-        <span><b className="font-mono text-wr">W</b> Warning</span>
-        <span><b className="font-mono text-cr">C</b> Critical</span>
+        <span><b className="text-ok">✓</b> Normal</span>
+        <span><b className="text-wr">▲</b> Warning</span>
+        <span><b className="text-cr">!</b> Critical</span>
         <span><span className="inline-block w-2.5 h-2.5 bg-ac align-middle mr-1 rounded-xs" />Depot</span>
-        <span>Solid blue = selected route · Dashed grey = alternatives</span>
-        <span><b className="text-cr">✕</b> Dotted red = route that cannot be used</span>
+        <span><span className="inline-block w-5 border-t-2 border-info align-middle mr-1.5" />Selected route</span>
+        <span><span className="inline-block w-5 border-t-2 border-dashed border-mu align-middle mr-1.5" />Alternative</span>
+        <span><span className="inline-block w-5 border-t-2 border-dotted border-cr align-middle mr-1.5" />Route that cannot be used</span>
       </div>
     </div>
   )

@@ -32,7 +32,7 @@ const CRITERIA: Criterion[] = [
   { label: 'Distance', text: r => `${fx(r.distance_km)} km`, value: r => r.distance_km },
   { label: 'Road', text: r => r.road_label.toLowerCase() },
   { label: 'Weather risk', text: r => r.weather_level.toLowerCase() },
-  { label: 'Terrain', text: r => `${r.terrain.type}, risk ${Math.round(r.terrain.risk * 100)}/100` },
+  { label: 'Terrain risk', text: r => `${r.terrain.type}, ${Math.round(r.terrain.risk * 100)}/100` },
   { label: 'Convoy speed', text: r => `${r.effective_speed_kmh.toFixed(0)} of ${r.nominal_speed_kmh} km/h` },
 ]
 const blocked = (r: Route) => !r.feasible
@@ -59,7 +59,7 @@ export default function RouteSelection({ data, onPick }: { data: Compare; onPick
       {sel && data.plan_routes && (
         <p className="m-0 mb-3 text-sm text-tx" data-testid="route-plan">
           {!data.plan_routes.length ? 'The dispatch plan sends nothing to this base.'
-            : `The dispatch plan sends by ${data.plan_routes.join(' and ')}${data.plan_routes.includes(sel.id) ? '.' : ', not by the best route: vehicles and depot stock are shared with other bases.'}`}
+            : `The dispatch plan uses ${data.plan_routes.join(' and ')}${data.plan_routes.includes(sel.id) ? '.' : ', not by the best route: vehicles and depot stock are shared with other bases.'}`}
         </p>
       )}
       <div className="max-md:[&_td]:whitespace-normal max-md:[&_th]:whitespace-normal max-md:[&_td]:px-2 max-md:[&_th]:px-2">
