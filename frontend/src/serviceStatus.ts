@@ -32,13 +32,18 @@ export function hostErrorCode(status: number, isApiAnswer: boolean, routingHeade
 
 export const ASLEEP_MESSAGE = 'The hosting platform is holding requests back while the server sleeps or is rate-limited. The database has not reported a fault.'
 
+// The host sometimes refuses to wake the server for requests forwarded by the website, but wakes it when its own address is opened.
+// Must stay the /api destination in vercel.json (checked by a unit test).
+export const WAKE_URL = 'https://predictive-logistics-sih-26251.onrender.com/api/health'
+export const WAKE_HINT = 'If this lasts, choose "Wake the server". It opens the server\'s own address in a new tab. The host may show a security check first, and the server can take about a minute to answer. Then come back to this tab.'
+
 const AUTO = ' This page checks again by itself and reloads when the service answers.'
 
 export function describeService(error: Failure | null, health: Health | null): ServiceStatus {
   if (error) {
     const s = (label: string, message: string, tone: 'wr' | 'cr' = 'cr', database: ServiceStatus['database'] = 'unknown'): ServiceStatus => ({ label, tone, database, message: message + AUTO })
     switch (error.code) {
-      case 'SERVICE_ASLEEP': return s('SERVER ASLEEP', ASLEEP_MESSAGE, 'wr')
+      case 'SERVICE_ASLEEP': return s('SERVER ASLEEP', `${ASLEEP_MESSAGE} ${WAKE_HINT}`, 'wr')
       case 'BACKEND_TIMEOUT': return s('WAKING UP', 'The server has not answered yet. A sleeping server can take about a minute to start.', 'wr')
       case 'NOT_READY': return s('STARTING', 'The service is starting up (database migrations and forecasts).', 'wr', 'up')
       case 'RATE_LIMITED': return s('BUSY', 'Too many requests were sent from this address in the last minute.', 'wr')
