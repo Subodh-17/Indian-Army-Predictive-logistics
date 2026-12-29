@@ -1,5 +1,6 @@
 """Authentication, role-based authorisation, sessions, CSRF, lockout, user management and audit trail (real FastAPI app + PostgreSQL)."""
 import os
+import re
 import subprocess
 import sys
 import time
@@ -75,6 +76,31 @@ def test_every_protected_endpoint_rejects_anonymous_access(anon_client, method, 
     assert r.status_code == 401, (url, r.status_code)
     assert r.json().get("code") == "AUTH_REQUIRED", (url, r.json())
     assert r.headers.get("www-authenticate") == "Bearer"
+
+
+# Who may use each protected address; "signed in" means any role.
+NEEDS = {"/api/auth/me": None, "/api/auth/logout": None, "/api/auth/change-password": None, "/api/ml/shortage-risk": "viewer",
+         "/api/inventory/entries": "operator", "/api/iot/update": "operator", "/api/iot/simulate": "operator", "/api/simulation/run": "operator",
+         "/api/iot/reset": "admin", "/api/forecast/recompute": "admin", "/api/users": "admin", "/api/users/1": "admin", "/api/audit-log": "admin"}
+# Public addresses with a test of their own.
+OTHER_PUBLIC = {("GET", u) for u in ("/health", "/ready", "/api/health", "/api/health/live", "/api/health/ready", "/api/auth/session", "/api/report",
+                                     "/api/dashboard/summary", "/api/simulation/compare")} | {("POST", "/api/auth/login")}
+
+
+@pytest.mark.parametrize("method,url,body", [e for e in PROTECTED_ENDPOINTS if NEEDS[e[1]] in ("operator", "admin")])
+def test_a_lower_role_is_refused(viewer_client, operator_client, method, url, body):
+    for c in [viewer_client] + [operator_client] * (NEEDS[url] == "admin"):
+        r = getattr(c, method)(url, **({"json": body} if body is not None else {}))
+        assert r.status_code == 403 and r.json()["code"] == "FORBIDDEN", (url, r.status_code)
+
+
+def test_every_address_is_in_one_of_these_lists(app):
+    """A new address fails here until someone decides who may use it."""
+    listed = [("GET", u.split("?")[0]) for u in PUBLIC_EVALUATOR_ENDPOINTS] + [(m.upper(), u) for m, u, _ in PROTECTED_ENDPOINTS] + list(OTHER_PUBLIC)
+    schema = app.openapi()["paths"]
+    addresses = {(m.upper(), path) for path, ops in schema.items() for m in ops}
+    missing = {(m, p) for m, p in addresses if not any(m == lm and re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", p), lu) for lm, lu in listed)}
+    assert not missing
 
 
 def test_health_detail_redacts_target_for_evaluator_and_viewer(anon_client, viewer_client, client):
