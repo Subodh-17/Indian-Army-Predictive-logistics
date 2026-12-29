@@ -4,6 +4,7 @@ import {
 } from 'react'
 import { ApiError, type ApiState } from '../api'
 import { statusGlyph } from '../format'
+import { WAKE_HINT, WAKE_URL } from '../serviceStatus'
 import type { Status } from '../types'
 
 // ---- Panels (flat 1px bordered surfaces, 4px radius, 16px padding, no glows/gradients) ----
@@ -44,10 +45,6 @@ export const Card = ({
   title?: ReactNode; meta?: ReactNode; action?: ReactNode; footer?: ReactNode; accent?: boolean; children: ReactNode; className?: string
 }) => (
   <Panel title={title} meta={meta} action={action} footer={footer} className={className}>{children}</Panel>
-)
-
-export const PageTitle = ({ children }: { children: ReactNode }) => (
-  <h1 className="m-0 mb-3 text-lg font-semibold text-tx">{children}</h1>
 )
 
 export const PageHeader = ({ title, subtitle, meta, action }: { title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; action?: ReactNode }) => (
@@ -194,20 +191,29 @@ export const Why = ({ children }: { children: ReactNode }) => (
 )
 
 // ---- Interactive Controls (touch-safe height, forwards HTML attributes cleanly) ----
+const BTN = 'inline-flex items-center justify-center gap-1.5 border px-3 py-1.5 min-h-[36px] text-sm font-medium rounded cursor-pointer transition-colors duration-100 disabled:opacity-45 disabled:cursor-not-allowed select-none'
+const BTN_PLAIN = 'bg-pn2 hover:bg-hov text-tx border-ln hover:border-mu'
+
 export const Btn = ({
   children, primary = false, active = false, type = 'button', className = '', ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; active?: boolean }) => (
   <button
     type={type}
     {...rest}
-    className={`inline-flex items-center justify-center gap-1.5 border px-3 py-1.5 min-h-[36px] text-sm font-medium rounded cursor-pointer transition-colors duration-100 disabled:opacity-45 disabled:cursor-not-allowed select-none ${
+    className={`${BTN} ${
       primary || active
         ? 'bg-ac text-onac border-ac hover:brightness-110 font-semibold'
-        : 'bg-pn2 hover:bg-hov text-tx border-ln hover:border-mu'
+        : BTN_PLAIN
     } ${className}`}
   >
     {children}
   </button>
+)
+
+export const WakeLink = () => (
+  <a href={WAKE_URL} target="_blank" rel="noopener noreferrer" className={`${BTN} ${BTN_PLAIN} no-underline`} data-testid="wake-server">
+    Wake the server<span className="sr-only"> (opens in a new tab)</span>
+  </a>
 )
 
 export const SearchInput = ({
@@ -284,7 +290,7 @@ export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => 
               : error.code === 'CONFLICT' ? 'Conflicting change'
                 : error.code === 'INTERNAL_ERROR' ? 'Server error'
                   : 'Request failed'
-  const hint = error.code === 'SERVICE_ASLEEP' ? 'Nothing to fix on your side. The page checks again by itself. If this lasts more than a few minutes, the administrator should look at the hosting dashboard.'
+  const hint = error.code === 'SERVICE_ASLEEP' ? `Nothing to fix on your side. The page checks again by itself. ${WAKE_HINT}`
     : error.code === 'BACKEND_UNREACHABLE' ? 'Check your connection, then retry. If it persists, contact the administrator.'
     : error.code === 'BACKEND_TIMEOUT' ? 'The backend did not respond in time (it may be waking from sleep). Retry shortly.'
       : error.code === 'DB_UNAVAILABLE' || error.code === 'NOT_READY' ? 'Retry in a moment. If it persists, the administrator can check the system status and server logs.'
@@ -299,7 +305,12 @@ export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => 
       </div>
       <div className="text-sm">{error.message}</div>
       {hint && <div className="text-xs text-soft mt-1.5">{hint}</div>}
-      {onRetry && <div className="mt-3"><Btn onClick={onRetry}>Retry action</Btn></div>}
+      {(onRetry || error.code === 'SERVICE_ASLEEP') && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {error.code === 'SERVICE_ASLEEP' && <WakeLink />}
+          {onRetry && <Btn onClick={onRetry}>Retry action</Btn>}
+        </div>
+      )}
     </div>
   )
 }

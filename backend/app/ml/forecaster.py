@@ -1,7 +1,6 @@
 """Inference wrapper for the trained direct multi-horizon LightGBM demand model."""
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,8 +97,3 @@ class MLForecaster:
             X, scale = F.build(base[:, None], np.zeros(origins.size, int), origins, np.ones(origins.size, int))
             out[origins + 1] = self._predict_ratio(X) * scale * pf[origins + 1]
         return out
-
-    def timed_predict(self, history, horizon: int = F.MAX_HORIZON):
-        t0 = time.perf_counter()
-        r = self.predict(history, horizon)
-        return r, (time.perf_counter() - t0) * 1000
