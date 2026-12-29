@@ -1,6 +1,6 @@
 # Predictive Logistics & Forward Supply Chain: Decision-Support Prototype (v3)
 
-**SIH Problem Statement ID:** 26251
+
 **Title:** Indian Army - Predictive Logistics & Forward Supply Chain
 
 ## What the system demonstrates
@@ -35,11 +35,11 @@ A predictive logistics decision-support dashboard that turns synthetic consumpti
 ## How to run the website
 No installation, backend or internet-hosted services are required.
 1. Unzip the archive.
-2. Open `Predictive_Logistics_SIH_26251/index.html` in a modern browser (Chrome, Edge or Firefox) by double-clicking it.
+2. Open `Predictive_Logistics/index.html` in a modern browser (Chrome, Edge or Firefox) by double-clicking it.
 
 Optional local server (any one):
 ```
-cd Predictive_Logistics_SIH_26251
+cd Predictive_Logistics
 python -m http.server 8000
 ```
 then open http://localhost:8000

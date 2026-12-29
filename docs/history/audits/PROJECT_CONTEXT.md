@@ -1,4 +1,4 @@
-# Project Context: Predictive Logistics and Forward Supply Chain (SIH PS 26251)
+# Project Context: Predictive Logistics and Forward Supply Chain
 
 **Snapshot taken:** 2026-12-09. Every statement here was observed directly unless it is marked **(hypothesis)**.
 
@@ -6,7 +6,7 @@
 
 | Item | Observed state |
 |---|---|
-| Git remote | `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git`. The brief names `Subodh-17/Indian-Army-Predictive-logistics`; GitHub resolves both, so this is probably a rename or redirect **(hypothesis)**. |
+| Git remote | `https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git`. |
 | Local checkout | Branch `main` at `7ae8532` at the time of the audit (12 commits behind). **Synced later the same day:** `main` = `origin/main` @ `03d652a`; local edits preserved on `wip/local-antigravity-2026-12-09` (see `PROGRESS.md`). |
 | Local uncommitted work | 27 modified tracked files and 15 untracked files, from earlier "Antigravity" and Phase 2A sessions. **18 of the modified files were also changed upstream** (see `MASTER_ENGINEERING_AUDIT.md`, F-03). |
 | Upstream since `7ae8532` | Phase 2A merge (`17b30a4` via PR #2); Waves 1–3 hardening (PRs #4, #5, #6); migration `0006` RLS and role hardening (PR #7, merged 2026-12-09). |
