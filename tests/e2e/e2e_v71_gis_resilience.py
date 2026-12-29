@@ -42,7 +42,7 @@ with sync_playwright() as p:
 
     # blocked corridor: maximum weather severity closes R07, the only corridor serving Base_05
     nav(pg, 'Simulation'); pg.wait_for_selector('#sw')
-    pg.evaluate(SET, ['sw', '100']); pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=SCENARIO ACTIVE', timeout=20000)
+    pg.evaluate(SET, ['sw', '100']); pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=Scenario applied', timeout=20000)
     nav(pg, 'Map'); pg.wait_for_selector('[data-testid=leaflet-map]')
     pg.locator('tr.row', has_text='R07').first.click(); pg.wait_for_selector('[data-testid=no-feasible-route]', timeout=15000)
     msg = pg.inner_text('[data-testid=no-feasible-route]')

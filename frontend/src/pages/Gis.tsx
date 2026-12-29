@@ -54,8 +54,8 @@ export default function Gis() {
       <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Destination base" data-testid="destination-picker">
         {(locs.data ?? []).filter(l => l.kind === 'FORWARD').map(l => (
           <Btn key={l.id} active={dest === l.id} aria-pressed={dest === l.id} onClick={() => pick('loc', l.id)} className="max-md:min-h-[44px]" title={l.status ?? undefined}>
-            <span aria-hidden className={`w-2 h-2 rounded-full ${l.status === 'CRITICAL' ? 'bg-cr' : l.status === 'WARNING' ? 'bg-wrf' : 'bg-ok'}`} />
-            {l.id} <span className="text-xs">{statusGlyph(l.status)}</span><span className="sr-only">{l.status?.toLowerCase()}</span>
+            <span aria-hidden className={dest === l.id ? '' : l.status === 'CRITICAL' ? 'text-cr' : l.status === 'WARNING' ? 'text-wr' : 'text-ok'}>{statusGlyph(l.status)}</span>
+            {l.id}<span className="sr-only">{l.status?.toLowerCase()}</span>
           </Btn>
         ))}
       </div>
@@ -98,11 +98,11 @@ export default function Gis() {
               const l = d.location
               return (
                 <>
+                  <div className="grid gap-4 min-w-0">
                   <Card
-                    title={`${l.id} status`}
+                    title={<span className="flex items-center gap-2">{l.id} <StatusTag s={l.status} /></span>}
                     action={<Btn onClick={() => go('fc', { loc: l.id, sup: l.min_supply ?? undefined })}>Open forecast</Btn>}
                   >
-                    <div className="mb-2"><StatusTag s={l.status} /></div>
                     <KV
                       rows={[
                         ['Positions', `${l.n_critical} critical · ${l.n_warning} warning · ${l.n_normal} normal`],
@@ -119,10 +119,9 @@ export default function Gis() {
                       ))}
                     </DataTable>
                   </Card>
-                  <div className="grid gap-4 min-w-0">
-{d.why_at_risk && <Card title="Why it is at risk"><WhyAtRisk why={d.why_at_risk} /></Card>}
-                  <Card title="Most urgent supply in the dispatch plan" accent><InsightPanel i={d.insight} /></Card>
-</div>
+                  {d.why_at_risk && <Card title="Why it is at risk"><WhyAtRisk why={d.why_at_risk} /></Card>}
+                  </div>
+                  <Card title="Most urgent supply in the dispatch plan"><InsightPanel i={d.insight} /></Card>
                 </>
               )
             }}

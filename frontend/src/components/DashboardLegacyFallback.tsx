@@ -146,7 +146,7 @@ export function DashboardLegacyFallback() {
                       <tr key={item.engine}>
                         <td className="font-medium">{item.engine}</td>
                         <td>
-                          <Tag tone={item.ok ? 'ok' : 'cr'}>{item.ok ? 'OPERATIONAL' : 'DEGRADED'}</Tag>
+                          <Tag tone={item.ok ? 'ok' : 'cr'}>{item.ok ? 'Operational' : 'Degraded'}</Tag>
                         </td>
                         <td className="text-soft">{item.detail}</td>
                       </tr>

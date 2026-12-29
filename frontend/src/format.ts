@@ -60,7 +60,7 @@ export const riskColor = (r: number) =>
 export const riskLevel = (r: number) => (r < 0.3 ? 'LOW' : r < 0.5 ? 'MODERATE' : 'HIGH')
 export const weatherLabel = (v: number) => (v === 0 ? 'Normal' : v < 0.5 ? 'Elevated' : v < 1 ? 'Heavy' : 'Severe')
 export const roadLabel = (v: number) => (v === 0 ? 'Good' : v < 0.5 ? 'Fair' : 'Poor')
-export const statusGlyph = (s: string | null) => (s === 'CRITICAL' ? 'C' : s === 'WARNING' ? 'W' : 'O')
+export const statusGlyph = (s: string | null) => (s === 'CRITICAL' ? '!' : s === 'WARNING' ? '▲' : '✓')
 
 /** Why a route cannot be used, in plain words; null for an open route. */
 export const blockedText = (r: { feasible: boolean; blocked_reason?: string }): string | null =>

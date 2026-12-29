@@ -189,13 +189,13 @@ function Shell() {
         <aside className="hidden md:flex flex-col justify-between gap-3 bg-side border-r border-ln py-3 px-2 select-none sticky top-0 h-screen overflow-y-auto">
           <div className="space-y-3">
             <div className={`flex items-center ${railCollapsed ? 'justify-center' : 'justify-between'} px-1 pb-2.5 border-b border-ln`}>
-              <div className={railCollapsed ? 'sr-only' : 'hidden xl:block'}>
-                <div className="text-xs tracking-[.12em] text-act font-bold font-mono uppercase leading-tight">
-                  Predictive Logistics
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BrandMark />
+                <div className={railCollapsed ? 'sr-only' : 'hidden xl:block'}>
+                  <div className="text-base font-semibold text-hi leading-tight">Predictive Logistics</div>
+                  <div className="text-xs text-mu">Decision support</div>
                 </div>
-                <div className="font-mono text-xs text-mu">Decision Support</div>
               </div>
-              <span aria-hidden className={railCollapsed ? 'font-mono text-xs font-bold text-act' : 'xl:hidden font-mono text-xs font-bold text-act'}>PL</span>
             </div>
 
             <nav aria-label="Primary navigation" className="space-y-1">
@@ -232,7 +232,7 @@ function Shell() {
               onClick={toggleRail}
               aria-label={railCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
               title={railCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden xl:flex items-center justify-center gap-2 w-full py-1.5 rounded border border-ln bg-pn2 text-mu hover:text-tx cursor-pointer font-mono text-xs"
+              className="hidden xl:flex items-center justify-center gap-2 w-full py-1.5 rounded border border-ln bg-pn2 text-mu hover:text-tx cursor-pointer text-xs"
             >
               <span>{railCollapsed ? '»' : '« Collapse'}</span>
             </button>
@@ -240,9 +240,9 @@ function Shell() {
             {user ? (
               <div className="panel p-2 text-xs" data-testid="user-box">
                 <div className={railCollapsed ? 'sr-only' : 'hidden xl:block'}>
-                  <div className="text-mu font-mono uppercase">Signed in</div>
+                  <div className="text-mu">Signed in</div>
                   <div className="text-tx font-semibold break-all mt-0.5" data-testid="user-name">{user.username}</div>
-                  <div className="text-mu font-mono uppercase mb-2" data-testid="user-role">{user.role}</div>
+                  <div className="text-mu uppercase mb-2" data-testid="user-role">{user.role}</div>
                 </div>
                 <Btn
                   className="w-full justify-center"
@@ -255,10 +255,10 @@ function Shell() {
                 </Btn>
               </div>
             ) : (
-              <div className="panel p-2 text-xs" data-testid="evaluator-box">
+              <div className="panel p-2 text-xs" data-testid="visitor-box">
                 <div className={railCollapsed ? 'sr-only' : 'hidden xl:block mb-2'}>
-                  <div className="text-tx font-semibold">Evaluator mode</div>
-                  <div className="text-mu" data-testid="evaluator-indicator">Read only</div>
+                  <div className="text-tx font-semibold">Read-only access</div>
+                  <div className="text-mu" data-testid="visitor-indicator">Sign in to make changes</div>
                 </div>
                 <Btn primary onClick={() => setLoginOpen(true)} className="w-full justify-center" data-testid="sign-in-btn" title="Sign in">
                   <span className={railCollapsed ? 'sr-only' : 'sr-only xl:not-sr-only xl:inline'}>Sign in</span>
@@ -335,7 +335,7 @@ function Shell() {
 
           {scenarioActive && (
             <div className="bg-warnbg border-b border-wr text-wr px-4 py-1.5 text-sm flex gap-3 items-center flex-wrap" data-testid="scenario-banner">
-              SCENARIO ACTIVE: demand +{Math.round(scenario.demand * 100)}% · weather {weatherLabel(scenario.weather)} · road {roadLabel(scenario.road)} · fleet {Math.round(scenario.vehicles * 100)}%{disruptionText(scenario)}
+              <b>Scenario applied:</b> demand +{Math.round(scenario.demand * 100)}% · weather {weatherLabel(scenario.weather)} · road {roadLabel(scenario.road)} · fleet {Math.round(scenario.vehicles * 100)}%{disruptionText(scenario)}
               <Btn onClick={resetScenario}>Clear</Btn>
             </div>
           )}
@@ -418,7 +418,7 @@ function Shell() {
             </div>
             <ThemeToggle />
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-ln text-xs font-mono text-mu">
-              <span>{user ? `${user.username} (${user.role})` : 'Evaluator (Read-only)'}</span>
+              <span>{user ? `${user.username} (${user.role})` : 'Read-only access'}</span>
               {user ? (
                 <Btn onClick={() => { setMoreOpen(false); signOut() }}>Sign out</Btn>
               ) : (
@@ -431,6 +431,18 @@ function Shell() {
 
       {loginOpen && <Login onClose={() => setLoginOpen(false)} onSuccess={() => setLoginOpen(false)} />}
     </>
+  )
+}
+
+/** Depot, hub and base joined by a route: the app's mark. */
+function BrandMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 28 28" className="w-7 h-7 shrink-0">
+      <rect width="28" height="28" rx="6" className="fill-ac" />
+      <path d="M7 20.5 13.5 12l7.5-4" fill="none" strokeWidth="2" className="stroke-onac" />
+      <path d="M4.8 18.2h4.6v4.6H4.8z" className="fill-onac" />
+      <circle cx="13.5" cy="12" r="2.2" className="fill-onac" /><circle cx="21" cy="8" r="2.9" className="fill-onac" />
+    </svg>
   )
 }
 

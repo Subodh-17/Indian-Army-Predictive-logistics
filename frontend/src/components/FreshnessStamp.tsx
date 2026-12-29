@@ -9,7 +9,7 @@ export function FreshnessStamp(props: Parameters<typeof describeFreshness>[0]) {
       <span className={stale ? 'text-wr' : 'text-mu'}>
         {text}
       </span>
-      {stale && <StatusBadge tone="wr" glyph="◷">STALE</StatusBadge>}
+      {stale && <StatusBadge tone="wr" glyph="◷">Stale</StatusBadge>}
     </span>
   )
 }
