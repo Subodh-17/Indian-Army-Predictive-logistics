@@ -27,8 +27,8 @@ const responseCache = new SessionResponseCache(MAX_CACHE_ENTRIES)
 export const invalidateApiCache = () => { responseCache.invalidate() }
 export const resetApiSessionCache = () => { responseCache.resetSession() }
 
-// A page asks for several things at once, and the host answers such a burst to a sleeping server with "rate-limited" instead of
-// starting it. So reads wait for the first health answer, and are not sent at all while the health check says the server is away.
+// The host limits how often a sleeping server may be asked, and counts every request. So only the health check asks: reads wait for
+// its first answer, and are not sent at all while it says the server is away.
 let answered = false
 let away: ApiError | null = null
 let release = () => {}
