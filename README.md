@@ -2,7 +2,7 @@
 
 **Forward Supply Chain & Resupply Planning**
 
-[Live application](https://predictive-logistics-sih-26251.vercel.app) · [Deployment guide](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Limitations](docs/LIMITATIONS_AND_ASSUMPTIONS.md)
+[Live application](https://logistics-decision-support.vercel.app) · [Deployment guide](docs/DEPLOYMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Limitations](docs/LIMITATIONS_AND_ASSUMPTIONS.md)
 
 [![CI Pipeline](https://github.com/Subodh-17/Indian-Army-Predictive-logistics/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Subodh-17/Indian-Army-Predictive-logistics/actions/workflows/ci.yml)
 
@@ -210,7 +210,7 @@ CI runs all of these on every pull request, except two of the browser suites (`e
 
 | Part | Host | Release |
 |---|---|---|
-| Web client | [Vercel](https://predictive-logistics-sih-26251.vercel.app) | Automatic on merge to `main` |
+| Web client | [Vercel](https://logistics-decision-support.vercel.app) | Automatic on merge to `main` |
 | API | Render | By hand |
 | Database | Supabase PostgreSQL + PostGIS | By hand |
 
