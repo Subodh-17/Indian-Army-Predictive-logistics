@@ -3,14 +3,15 @@
  *
  * - Hidden tab: no requests at all (the pending timer is cancelled).
  * - Tab becomes visible: poll immediately, then resume the fast interval.
- * - After a failure, retry after `baseMs`, then twice as long each time up to `slowMs`: the poll is also what wakes a sleeping server.
+ * - After a failure, retry after `baseMs`, then every `wakeMs`: the poll is also what wakes a sleeping server, and the host may refuse the first tries.
+ * - After `wakeTries` failures it is not just asleep: slow down to `slowMs`.
  * - After `stableAfter` consecutive identical results, slow down to `slowMs`; any change returns to `baseMs`.
  * Timers and visibility are injected so the scheduling logic is unit-tested without a browser.
  */
-export const POLL = { baseMs: 10_000, slowMs: 60_000, stableAfter: 3 } as const
+export const POLL = { baseMs: 10_000, slowMs: 60_000, stableAfter: 3, wakeMs: 20_000, wakeTries: 12 } as const
 
 export const nextDelay = (unchangedCount: number, failures = 0): number =>
-  failures > 0 ? Math.min(POLL.baseMs * 2 ** (failures - 1), POLL.slowMs) : unchangedCount >= POLL.stableAfter ? POLL.slowMs : POLL.baseMs
+  failures > POLL.wakeTries ? POLL.slowMs : failures > 1 ? POLL.wakeMs : failures === 1 ? POLL.baseMs : unchangedCount >= POLL.stableAfter ? POLL.slowMs : POLL.baseMs
 
 export interface PollerDeps {
   isHidden(): boolean
