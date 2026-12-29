@@ -83,10 +83,10 @@ export default function IotControls({ onDone, onFlow, locs: LOCS, sups: SUPS }: 
         <ConfirmDialog
           title="Reset all inventory?"
           phrase="RESET"
-          confirmLabel="Reset inventory"
+          confirmLabel={busy ? 'Resetting…' : 'Reset inventory'}
           busy={busy}
           onCancel={closeReset}
-          onConfirm={() => { setConfirmReset(false); void run(async () => { await post('/api/iot/reset'); return [] }, { reset: true, toast: 'Inventory restored to seeded scenario state' }) }}
+          onConfirm={() => void run(async () => { await post('/api/iot/reset'); return [] }, { reset: true, toast: 'Inventory restored to seeded scenario state' }).finally(closeReset)}
           consequence={<>Every stock level returns to its scenario starting value and <b>all recorded IoT and RFID events are deleted</b>. Alerts, priorities and allocations are recalculated. This cannot be undone. The reset is written to the audit log under your name.</>}
         />
       )}

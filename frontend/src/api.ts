@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 // Session: the browser holds an HttpOnly cookie (invisible to scripts). State-changing requests must echo this CSRF token, which the
-// server returns at sign-in and from /api/auth/me. It lives in memory only.
+// server returns at sign-in and from /api/auth/session. It lives in memory only.
 let csrf = ''
 export const setCsrf = (t: string) => { csrf = t }
 let onUnauthorized: (() => void) | null = null
