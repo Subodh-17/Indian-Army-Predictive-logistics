@@ -47,7 +47,7 @@ export default function RecommendedResponse({ res }: { res: SimResult }) {
       </ul>
       <div className="text-xs text-mu mt-2">After changing the scenario, use Apply to all screens to rerun priority, allocation and route selection on every screen.</div>
       {(prio.error || alloc.error) && <div className="text-wr text-sm mt-2">Dispatch detail for this scenario could not be loaded ({(prio.error ?? alloc.error)?.message}); the points above use the simulation result only.</div>}
-      <div className="text-xs text-mu mt-2"><Tag>RULE-BASED</Tag> Plain rules over the backend's simulation output and the scenario's priority/allocation (GET /api/priority, /api/allocation). Not machine learning, not an LLM. Decision support only.</div>
+      <div className="text-xs text-mu mt-2"><Tag>Rule-based</Tag> Plain rules over the backend's simulation output and the scenario's priority/allocation (GET /api/priority, /api/allocation). Not machine learning, not an LLM. Decision support only.</div>
     </Card>
   )
 }

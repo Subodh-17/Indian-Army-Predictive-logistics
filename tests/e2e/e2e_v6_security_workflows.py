@@ -58,7 +58,7 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     csp, console_err = [], []
     pg.on('console', lambda m: (csp.append(m.text) if 'Content Security Policy' in m.text else console_err.append(m.text)) if m.type == 'error' and 'openstreetmap' not in (m.location.get('url', '') + m.text) else None)
-    pg.goto(URL); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=20000)
+    pg.goto(URL); pg.wait_for_selector('[data-testid=visitor-box]', timeout=20000)
     body = pg.inner_text('body')
     # W-6 / W-8 routing & consolidated summary check
     check('Routing', 'root URL normalizes cleanly to /dashboard', '/dashboard' in pg.url, pg.url)
@@ -85,9 +85,9 @@ with sync_playwright() as p:
                 inside: m.filter(r => r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom).length} }""")
     check('Mobile', 'dashboard map preview places every marker inside the visible map', geo['w'] > 0 and geo['markers'] > 0 and geo['inside'] == geo['markers'], geo)
     mctx.close()
-    check('Signed out', 'public evaluator mode is shown with sign-in entry point', 'evaluator mode' in body.lower() and 'read only' in body.lower() and 'dashboard' in body.lower())
+    check('Signed out', 'read-only access is shown with sign-in entry point', 'read-only access' in body.lower() and 'sign in to make changes' in body.lower() and 'dashboard' in body.lower())
     dash_status = pg.evaluate("fetch('/api/dashboard').then(r => r.status)")
-    check('Signed out', 'evaluator read endpoint allows anonymous GET', dash_status == 200, dash_status)
+    check('Signed out', 'public read endpoint allows anonymous GET', dash_status == 200, dash_status)
     prot = pg.evaluate("""async () => {
         const out = {};
         for (const [m, p] of [['GET', '/api/auth/me'], ['GET', '/api/users'], ['POST', '/api/simulation/run'], ['POST', '/api/iot/reset']]) {
@@ -132,7 +132,7 @@ with sync_playwright() as p:
     n_saved = pg.evaluate(saved); pg.click('button:has-text("RUN SIMULATION")'); pg.wait_for_selector('[data-testid=sim-headline]', timeout=20000)
     check('Viewer', 'viewer can run a simulation, which is not saved', pg.evaluate(saved) == n_saved and pg.locator('[data-testid=sim-readonly]').count() == 1)
     pg.fill('#sd', '30') if False else pg.evaluate("() => { const e = document.getElementById('sd'); const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s.call(e, '30'); e.dispatchEvent(new Event('input', {bubbles: true})) }")
-    pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=SCENARIO ACTIVE', timeout=15000)
+    pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=Scenario applied', timeout=15000)
     check('Viewer', 'viewer can apply a scenario to every screen (read-only calculation)', True)
     pg.get_by_role('button', name='Clear', exact=True).click()
     # write attempts are refused by the server even if the UI were bypassed
@@ -152,7 +152,7 @@ with sync_playwright() as p:
     pg.click('button:has-text("SCORE RECORD")'); pg.wait_for_selector('[data-testid=shortage-result]', timeout=20000)
     res = pg.inner_text('[data-testid=shortage-result]')
     m = re.search(r'within 7 days: ([\d.]+)%', res)
-    check('Shortage check', 'valid record returns a probability, threshold and decision', bool(m) and 0 <= float(m.group(1)) <= 100 and 'THRESHOLD' in res, res[:120])
+    check('Shortage check', 'valid record returns a probability, threshold and decision', bool(m) and 0 <= float(m.group(1)) <= 100 and 'threshold' in res.lower(), res[:120])
     areas.nth(0).fill('1 2 3'); pg.click('button:has-text("SCORE RECORD")'); pg.wait_for_selector('[role=alert]', timeout=10000)
     check('Shortage check', 'too-short record is rejected with a readable message', 'demand' in pg.inner_text('[role=alert]').lower() or 'least' in pg.inner_text('[role=alert]').lower(), pg.inner_text('[role=alert]')[:120])
     areas.nth(0).fill('a b c'); pg.click('button:has-text("SCORE RECORD")'); pg.wait_for_timeout(500)
@@ -173,10 +173,10 @@ with sync_playwright() as p:
     pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
     check('Keyboard', 'Enter activates the focused navigation item', pg.locator('nav[aria-label="Primary navigation"] button[aria-current=page]').count() == 1)
     # sign out
-    pg.click('button:has-text("SIGN OUT")'); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=15000)
+    pg.click('button:has-text("SIGN OUT")'); pg.wait_for_selector('[data-testid=visitor-box]', timeout=15000)
     after = pg.evaluate("fetch('/api/auth/me').then(r => r.status)")
-    check('Session', 'after sign-out evaluator mode returns and the API refuses the old cookie', after == 401, after)
-    pg.reload(); pg.wait_for_selector('[data-testid=evaluator-box]', timeout=15000)
+    check('Session', 'after sign-out read-only access returns and the API refuses the old cookie', after == 401, after)
+    pg.reload(); pg.wait_for_selector('[data-testid=visitor-box]', timeout=15000)
     check('Session', 'reload after sign-out stays signed out', pg.locator('[data-testid=user-name]').count() == 0)
     ctx.close()
 
@@ -261,7 +261,7 @@ with sync_playwright() as p:
     for i in range(5):
         v_areas.nth(i).fill(' '.join(['100'] * 30))
     vpg.click('button:has-text("SCORE RECORD")')
-    vpg.wait_for_selector('[data-testid=evaluator-box]', timeout=20000)
+    vpg.wait_for_selector('[data-testid=visitor-box]', timeout=20000)
     vpg.click('[data-testid=sign-in-btn]'); vpg.wait_for_selector('[data-testid=login-form]', timeout=10000)
     check('Session', 'deactivating a user ends their open session; they see a notice at the login form', 'session has ended' in vpg.inner_text('[data-testid=login-form]').lower())
     vctx.close()

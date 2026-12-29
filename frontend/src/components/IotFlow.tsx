@@ -14,7 +14,7 @@ function Stage({ n, title, sub, children }: { n: number; title: string; sub: str
     </div>
   )
 }
-const VALUE_FLOW = ['ESP32 / RFID TELEMETRY', 'API', 'PostgreSQL', 'INVENTORY / RISK', 'DECISION SUPPORT']
+const VALUE_FLOW = ['Scanner telemetry', 'API', 'PostgreSQL', 'Inventory and risk', 'Decision support']
 const Arrow = () => <div aria-hidden className="text-act text-lg self-center px-1 rotate-90 md:rotate-0 text-center">→</div>
 
 /** Telemetry → Database → Inventory/Risk impact for the latest simulated scan. */
@@ -32,13 +32,13 @@ export default function IotFlow({ state }: { state: FlowState | null }) {
             </li>
           ))}
         </ol>
-        <div className="text-xs text-mu mt-1.5">Purpose: every scan updates stock, which updates days of supply and GREEN / YELLOW / RED risk, which refreshes priority and allocation so recommendations follow the latest inventory.
+        <div className="text-xs text-mu mt-1.5">Purpose: every scan updates stock, which updates days of supply and the green, yellow or red risk, which refreshes priority and allocation so recommendations follow the latest inventory.
           <b className="text-wr"> All telemetry is simulated — no ESP32 or RFID hardware is connected or required.</b></div>
       </div>
       <div className="flex flex-col md:flex-row gap-2 md:gap-1 items-stretch" data-testid="iot-flow">
         <Stage n={1} title="TELEMETRY" sub="simulated ESP32 + RFID scan (no hardware)">
           {r ? (<>
-            <div><Tag tone="wr">SIMULATED</Tag> <b>{r.event_type}</b> {r.location_id} / {r.supply_id}</div>
+            <div><Tag tone="wr">Simulated</Tag> <b>{r.event_type}</b> {r.location_id} / {r.supply_id}</div>
             <div>quantity <b>{fx(r.quantity)}</b>{r.device_id ? <> · device <span className="font-mono">{r.device_id}</span></> : null}{r.tag_id ? <> · tag <span className="font-mono">{r.tag_id}</span></> : null}</div>
             {state && state.events.length > 1 && <div className="text-mu">latest of {state.events.length} scans in this batch</div>}
           </>) : <div className="text-mu">Waiting for a scan. Send one below or run the simulator.</div>}
