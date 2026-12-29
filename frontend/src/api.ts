@@ -5,6 +5,8 @@ import type { Scenario } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
 const REQUEST_TIMEOUT_MS = 25_000
+const WAKE_TIMEOUT_MS = 75_000            // the host may hold the first request until a sleeping server has started
+const HEALTH = '/api/health'
 const SLOW_HINT_MS = 3_000
 const MAX_CACHE_ENTRIES = 40
 
@@ -25,11 +27,40 @@ const responseCache = new SessionResponseCache(MAX_CACHE_ENTRIES)
 export const invalidateApiCache = () => { responseCache.invalidate() }
 export const resetApiSessionCache = () => { responseCache.resetSession() }
 
-async function request<T>(path: string, init?: RequestInit, read: (r: Response) => Promise<unknown> = r => r.json()): Promise<T> {
+// The host limits how often a sleeping server may be asked, and counts every request. So only the health check asks: reads wait for
+// its first answer, and are not sent at all while it says the server is away.
+let answered = false
+let away: ApiError | null = null
+let release = () => {}
+const firstAnswer = new Promise<void>(r => { release = r })
+const AWAY = ['SERVICE_ASLEEP', 'BACKEND_UNREACHABLE', 'BACKEND_TIMEOUT']
+
+async function request<T>(path: string, init?: RequestInit, read?: (r: Response) => Promise<unknown>): Promise<T> {
+  if (path !== HEALTH) {
+    if (init?.method === undefined) {
+      if (!answered) await firstAnswer
+      if (away) throw away
+    }
+    return send<T>(path, init, read)
+  }
+  try {
+    const health = await send<T>(path, init, read)
+    away = null
+    return health
+  } catch (e) {
+    away = e instanceof ApiError && AWAY.includes(e.code) ? e : null
+    throw e
+  } finally {
+    answered = true
+    release()
+  }
+}
+
+async function send<T>(path: string, init?: RequestInit, read: (r: Response) => Promise<unknown> = r => r.json()): Promise<T> {
   let res: Response
   const controller = new AbortController()
   let timedOut = false
-  const timer = window.setTimeout(() => { timedOut = true; controller.abort() }, REQUEST_TIMEOUT_MS)
+  const timer = window.setTimeout(() => { timedOut = true; controller.abort() }, path === HEALTH && (!answered || away) ? WAKE_TIMEOUT_MS : REQUEST_TIMEOUT_MS)
   const extSignal = init?.signal
   const onExtAbort = () => controller.abort()
   if (extSignal) {
