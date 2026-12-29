@@ -16,12 +16,12 @@ export default {
         mono: ['"JetBrains Mono"', 'ui-monospace', 'Menlo', 'Consolas', 'monospace'],
       },
       fontSize: {
-        xs: ['12px', { lineHeight: '16px' }],
-        sm: ['13px', { lineHeight: '18px' }],
-        base: ['14px', { lineHeight: '20px' }],
-        md: ['16px', { lineHeight: '22px' }],
-        lg: ['20px', { lineHeight: '26px' }],
-        num: ['28px', { lineHeight: '32px' }],
+        xs: ['13px', { lineHeight: '18px' }],
+        sm: ['14px', { lineHeight: '20px' }],
+        base: ['15px', { lineHeight: '22px' }],
+        md: ['17px', { lineHeight: '24px' }],
+        lg: ['24px', { lineHeight: '30px' }],
+        num: ['30px', { lineHeight: '36px' }],
       },
       borderRadius: {
         xs: '2px',

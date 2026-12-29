@@ -1,5 +1,5 @@
 # PHASE 2 — SECURITY AND SOURCE CLEANUP REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Audit Scope**: Entire repository tree, `.gitignore`, `.env.example`, tracked source, ML artifacts, test files  
 **Audit Date**: 2026-11-04  
 **Audit Status**: **PASS — ZERO LEAKS / ZERO VULNERABILITIES IDENTIFIED**  

@@ -29,7 +29,7 @@ html[data-theme='light'] {
 }
 
 html, body, #root { min-height: 100%; }
-body { @apply bg-bg text-tx font-sans text-base leading-[20px] m-0 antialiased; }
+body { @apply bg-bg text-tx font-sans text-base m-0 antialiased; }
 
 /* Scrollbar styling */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -93,6 +93,11 @@ input[type=range] { @apply w-full h-6; accent-color: rgb(var(--ac)); }
 
 /* ---- Leaflet map overrides (minimum 12px labels) ---- */
 .leaflet-container { background: var(--map-bg); font: inherit; }
+/* The free map tiles only exist in light colours; recolour them so the dark theme stays readable around the routes. */
+html[data-theme='dark'] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.35) contrast(.85) saturate(.4); }
+html[data-theme='light'] .leaflet-tile-pane { filter: saturate(.6); }
+.leaflet-bar a { background: rgb(var(--pn)); color: rgb(var(--tx)); border-color: rgb(var(--ln)) !important; }
+.leaflet-bar a:hover { background: rgb(var(--hov)); color: rgb(var(--tx)); }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: rgb(var(--pn)); color: rgb(var(--tx)); border: 1px solid rgb(var(--ln)); border-radius: 4px; }
 .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 18px; }
 .leaflet-tooltip { background: rgb(var(--pn)); color: rgb(var(--tx)); border: 1px solid rgb(var(--ln)); border-radius: 3px; font-size: 12px; line-height: 16px; }
@@ -100,6 +105,7 @@ input[type=range] { @apply w-full h-6; accent-color: rgb(var(--ac)); }
 .depot-icon { width: 16px; height: 16px; background: rgb(var(--ac)); border: 2px solid rgb(var(--bg)); border-radius: 2px; }
 .loc-glyph { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 9999px; border: 2px solid rgb(var(--bg)); font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace; color: #0e1113; }
 html[data-theme='light'] .loc-glyph { color: #ffffff; }
+.leaflet-control-attribution a { color: rgb(var(--info)) !important; }
 .loc-glyph-sel { width: 26px; height: 26px; outline: 2px solid rgb(var(--info)); outline-offset: 2px; }
 .route-arrow { font-size: 14px; line-height: 14px; text-align: center; text-shadow: 0 0 3px rgb(var(--pn)), 0 0 3px rgb(var(--pn)); pointer-events: none; }
 .route-label { white-space: nowrap; font: 600 12px/16px "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; padding: 2px 6px; border: 1px solid currentColor; background: rgb(var(--pn)); color: rgb(var(--tx)); border-radius: 3px; pointer-events: none; }

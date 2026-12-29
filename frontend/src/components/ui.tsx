@@ -76,8 +76,8 @@ export function Metric({
     <div className="panel px-3.5 py-3 min-w-0">
       <div className="text-xs text-mu font-medium">{label}</div>
       <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
-        <span className={`text-num font-semibold font-mono tabular-nums ${METRIC_ACCENT[tone]}`}>{value}</span>
-        {unit && <span className="text-xs text-mu font-mono">{unit}</span>}
+        <span className={`text-num font-semibold tracking-tight tabular-nums ${METRIC_ACCENT[tone]}`}>{value}</span>
+        {unit && <span className="text-sm text-mu">{unit}</span>}
         {delta && <span className="text-xs text-soft font-mono ml-auto">{delta}</span>}
       </div>
       {sub && <div className="text-xs text-soft mt-1">{sub}</div>}
@@ -124,13 +124,13 @@ export const Tag = ({ tone = '', children }: { tone?: BadgeTone; children: React
 
 export const StatusTag = ({ s }: { s: Status | string | null }) =>
   s === 'CRITICAL'
-    ? <StatusBadge tone="cr" glyph={statusGlyph('CRITICAL')}>CRITICAL</StatusBadge>
+    ? <StatusBadge tone="cr" glyph={statusGlyph('CRITICAL')}>Critical</StatusBadge>
     : s === 'WARNING'
-      ? <StatusBadge tone="wr" glyph={statusGlyph('WARNING')}>WARNING</StatusBadge>
-      : <StatusBadge tone="ok" glyph={statusGlyph('NORMAL')}>NORMAL</StatusBadge>
+      ? <StatusBadge tone="wr" glyph={statusGlyph('WARNING')}>Warning</StatusBadge>
+      : <StatusBadge tone="ok" glyph={statusGlyph('NORMAL')}>Normal</StatusBadge>
 
 export const LevelTag = ({ level }: { level: string }) => (
-  <StatusBadge tone={level === 'LOW' ? 'ok' : level === 'MODERATE' ? 'wr' : 'cr'}>{level}</StatusBadge>
+  <StatusBadge tone={level === 'LOW' ? 'ok' : level === 'MODERATE' ? 'wr' : 'cr'}>{level[0] + level.slice(1).toLowerCase()}</StatusBadge>
 )
 
 // ---- Tables & Structural Helpers ----

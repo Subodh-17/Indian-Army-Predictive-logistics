@@ -59,8 +59,9 @@ with sync_playwright() as p:
     kp = pg.inner_text('[data-testid=dashboard-kpis]'); ts = pg.inner_text('[data-testid=transport-summary]')
     check('Figures', 'critical locations equal the API', f'{len(crit)} of {len(fwd)}' in kp and all(c in kp for c in crit), crit)
     check('Figures', 'soonest stockout is the lowest cover of all positions', f"{min(i['days_left'] for i in inv if i['days_left'] is not None):.1f}" in kp)
-    want = [round(s[k]) for s in tr['by_supply'] for k in ('need', 'allocated', 'unmet')]
-    check('Figures', 'the plan lists every supply with its own need, planned and unmet quantity', nums(ts)[:len(want)] == want, nums(ts)[:len(want)])
+    want = [[round(s[k]) for k in ('need', 'allocated', 'unmet')] for s in tr['by_supply']]
+    rows = [nums(' '.join(r.locator('td').all_inner_texts()[1:4])) for r in pg.locator('[data-testid=transport-summary] tbody tr').all()]
+    check('Figures', 'the plan lists every supply with its own need, planned and unmet quantity', rows == want, rows)
     pg.goto(URL + '/inventory'); pg.wait_for_selector('[data-testid=item-count]')
     for st in ('Critical', 'Warning', 'Normal'):
         want = sum(i['status'] == st.upper() for i in inv); pg.locator('main button', has_text=re.compile(f'^{st}')).first.click(); pg.wait_for_timeout(250)

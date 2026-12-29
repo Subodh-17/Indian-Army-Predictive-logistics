@@ -28,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const recheck = useCallback(() => {
     get<Session & { authenticated: boolean }>('/api/auth/session')
       .then(s => { if (s.authenticated) applySession(s) })
-      .catch(() => { /* not signed in, or the service is down: stay in evaluator mode until the next check */ })
+      .catch(() => { /* not signed in, or the service is down: stay read-only until the next check */ })
       .finally(() => setChecking(false))
   }, [applySession])
   useEffect(() => {

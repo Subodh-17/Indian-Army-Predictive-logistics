@@ -1,6 +1,6 @@
 # ML pipeline - demand forecasting and shortage-onset risk
 
-Reproducible training, evaluation and artefact pipeline for the SIH PS 26251 application. Everything here is **measured, not asserted**:
+Reproducible training, evaluation and artefact pipeline for this application. Everything here is **measured, not asserted**:
 results live in `reports/` (JSON + the generated `reports/EVALUATION_REPORT.md`).
 
 > ISOMORPH is a **simulator-generated research benchmark**, not observed logistics operations. Benchmark scores are not evidence of accuracy on real operations.
