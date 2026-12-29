@@ -7,7 +7,7 @@ terminology on the rendered pages, cookie flags, CSP violations and automated ac
 Creates three throw-away accounts (viewer / operator / admin helper) with random names and deactivates them at the end.
 Exit code 0 only if every check passed; skipped checks are counted and listed.
 """
-import importlib.util, json, os, re, secrets, sys
+import atexit, importlib.util, json, os, re, secrets, sys
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import URL, USER, PASSWORD, Reporter, deactivate_users, login, api, http, nav_button, preflight
@@ -25,6 +25,8 @@ if not preflight():
 tag = secrets.token_hex(3)
 PW = 'E2e-' + secrets.token_urlsafe(14)
 names = {r: f'e2e_{r}_{tag}' for r in ('viewer', 'operator', 'admin2')}
+newname = f'e2e_new_{tag}'
+atexit.register(deactivate_users, [*names.values(), newname])      # also when a step below stops the script
 for r, n in names.items():
     http('/api/users', 'POST', {'username': n, 'password': PW, 'role': 'admin' if r == 'admin2' else r})
 
@@ -222,7 +224,6 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={'width': 1440, 'height': 1000}); pg = ctx.new_page()
     sign_in(pg, names['admin2'])
     go(pg, 'Users'); pg.wait_for_selector('[data-testid=user-form]')
-    newname = f'e2e_new_{tag}'
     pg.fill('[data-testid=user-form] input:not([type=password])', newname); pg.fill('[data-testid=user-form] input[type=password]', PW)
     pg.click('[data-testid=user-form] button[type=submit]'); pg.wait_for_selector(f'text=User {newname} created')
     # Users.tsx shows the success notice before the async GET /api/users reload finishes; .count() does not auto-wait.
