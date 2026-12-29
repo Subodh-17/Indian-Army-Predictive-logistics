@@ -156,7 +156,7 @@ export default function Simulation() {
     const isWorse = dv * bad > 0, isBetter = dv * bad < 0
     return (
       <tr key={k}>
-        <td>{l}</td>
+        <td className="!whitespace-normal">{l}</td>
         <td className="tabular-nums font-mono">{f(b)}</td>
         <td className="tabular-nums font-mono font-semibold">{f(a)}</td>
         <td>
