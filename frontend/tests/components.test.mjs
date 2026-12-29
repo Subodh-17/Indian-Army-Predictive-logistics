@@ -60,6 +60,28 @@ test('the decision flow claims no approval step and adds no quantities across su
   assert.doesNotMatch(t, /human approval|personnel|54,321|33,300|41,800/)
 })
 
+test('a sleeping server gets one health request; everything else waits until it answers', async () => {
+  const saved = { window: globalThis.window, fetch: globalThis.fetch }
+  const sent = [], replies = []
+  const answer = (status, body) => replies.shift()({ ok: status === 200, status, headers: new Headers(), json: async () => body })
+  Object.assign(globalThis, { window: globalThis, fetch: url => { sent.push(url); return new Promise(r => replies.push(r)) } })
+  try {
+    const { get } = await vite.ssrLoadModule('/src/api.ts?asleep')
+    const page = [get('/api/locations'), get('/api/auth/session')].map(p => p.catch(e => e.code)), health = get('/api/health').catch(e => e.code)
+    await new Promise(setImmediate)
+    assert.deepEqual(sent, ['/api/health'])
+    answer(429, 'refused by the host')
+    assert.deepEqual(await Promise.all([health, ...page]), ['SERVICE_ASLEEP', 'SERVICE_ASLEEP', 'SERVICE_ASLEEP'])
+    assert.equal(await get('/api/locations').catch(e => e.code), 'SERVICE_ASLEEP')
+    assert.equal(sent.length, 1)                                          // still nothing but the health request
+    const again = get('/api/health'); answer(200, { status: 'ok' }); await again
+    const data = get('/api/locations'); await new Promise(setImmediate); answer(200, ['Base_01'])
+    assert.deepEqual(await data, ['Base_01'])
+  } finally {
+    Object.assign(globalThis, saved)
+  }
+})
+
 test('a slow reply never leaves the previous selection on screen, and a late reply for it is ignored', async () => {
   // The probe renders nothing, so React needs only these few DOM members.
   const doc = { nodeType: 9, addEventListener() {}, removeEventListener() {}, activeElement: null }
@@ -71,7 +93,8 @@ test('a slow reply never leaves the previous selection on screen, and a late rep
   try {
     const { act } = await import('react')
     const { createRoot } = await import('react-dom/client')
-    const { useApi } = await vite.ssrLoadModule('/src/api.ts')
+    const { get, useApi } = await vite.ssrLoadModule('/src/api.ts')
+    const awake = get('/api/health'); replies['/api/health']({}); await awake      // as on every page: the health check answers first
     const seen = []
     const Probe = ({ path }) => { const s = useApi(path); seen.push({ path, data: s.data, loading: s.loading }); return null }
     const app = createRoot(root)
