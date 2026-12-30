@@ -4,7 +4,7 @@ import { DEFAULT_SUPS, useApi, useCatalog, qs } from '../api'
 import { useApp } from '../state'
 import { Async, Btn, Card, KV, Kpi, PageHeader, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
-import { fx, utcStamp } from '../format'
+import { fx, plainFallback, utcStamp } from '../format'
 import ModelRoles, { measuredError, MeasuredErrorKpis, type ModelsStatus, type ScenarioEval } from '../components/ModelRoles'
 
 interface Fc {
@@ -140,7 +140,7 @@ export default function Forecast() {
                     <span className="text-wr text-xs font-mono">({f.model.series_on_statistical_fallback} series on statistical fallback)</span>
                   )}
                 </div>
-                {f.model.fallback_reason && <div className="mt-1.5 text-soft text-sm">Why not the trained model: {f.model.fallback_reason}</div>}
+                {f.model.fallback_reason && <div className="mt-1.5 text-soft text-sm">Why not the trained model: {plainFallback(f.model.fallback_reason)}</div>}
                 <div className="mt-1 text-mu text-xs">Interval ({Math.round(f.model.interval.level * 100)}%): {f.model.interval.source}.</div>
               </div>
 

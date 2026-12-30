@@ -71,3 +71,12 @@ export const disruptionText = (s: { closed_routes?: string[]; closed_depots?: st
   (s.closed_routes?.length ? ` · closed ${s.closed_routes.join(', ')}` : '')
   + (s.closed_depots?.length ? ` · out of use ${s.closed_depots.join(', ')}` : '')
   + (s.delay_days ? ` · supply ${s.delay_days} d late` : '')
+
+/** Why the trained forecast model is not in use, in plain words. The recorded wording (ml/evaluate_app_series.py) stays on the Models page; wording this does not know is shown as it is. */
+export const plainFallback = (reason: string): string => {
+  const wape = /WAPE ([\d.]+)% vs statistical ([\d.]+)%/.exec(reason)
+  if (!wape) return reason
+  const coverage = /interval coverage ([\d.]+)% outside (\d+)-(\d+)%/.exec(reason)
+  return `on this scenario its error was ${wape[1]}%, against ${wape[2]}% for the statistical model. It has to be clearly better to be used.`
+    + (coverage ? ` Its forecast ranges held ${coverage[1]}% of the actual values, outside the accepted ${coverage[2]} to ${coverage[3]}%.` : '')
+}

@@ -29,5 +29,5 @@ def recommend(result, item, row) -> dict:
     loads = ", ".join(f"{g.vehicle} from {g.depot} on {g.route} ({fx(g.quantity)})" for g in row.legs)
     short = f"; {fx(row.unmet)} stay unmet ({row.unmet_reason.lower()})" if row.unmet else ""
     reason += (f"The dispatch plan sends {fx(row.allocated)} of {fx(row.need)} scenario units: {loads}{short}. "
-               f"{best.id}: route risk {T.risk_level(best.risk)}, ETA {best.eta:.1f} h, {best.route.terrain_type} terrain at {best.route.elevation_label.split(' ')[0].lower()} elevation.")
+               f"{best.id}: route risk {T.risk_level(best.risk)}, ETA {best.eta:.1f} h, {best.route.terrain_type} terrain at {best.route.elevation_label.split(' (')[0].lower()} elevation.")
     return {"source": main.depot, "vehicle": main.vehicle, "route": main.route, "reason": reason}
