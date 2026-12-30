@@ -2,7 +2,8 @@
 
 Weather-adjusted EWMA level (alpha 0.2) + damped linear trend (0.5 x recent 7-day slope) + weekly seasonality.
 History is de-weathered / de-seasonalised, smoothed, then re-weathered with the weather outlook. The weekly curve is the scenario's own unless the
-history clearly follows another one, which is then learned (see weekly_profile and ml/stress_statistical_forecast.py).
+history clearly follows another one, which is then learned (see weekly_profile and ml/stress_statistical_forecast.py). One-day spikes and sudden
+lasting jumps are evened out before the level and trend are read (see steady_history).
 """
 from __future__ import annotations
 
@@ -50,6 +51,45 @@ def weekly_profile(base: list) -> list | None:
     return _weekday_means(base, 0, n) if err_learned < 0.7 * err_curve else None
 
 
+def _median(a: list) -> float:
+    return sorted(a)[len(a) // 2]
+
+
+def steady_history(base: list) -> list:
+    """The same history without one-day spikes, and moved to today's level if demand jumped and stayed there; unchanged when neither is clear.
+    A spike is 30% and 7 times the usual scatter away from the median of the 7 days around it. A jump is 20% or more between the 14 days
+    either side of a day, with t above 6, lasting at least 4 days. Limits tuned on seeds 1 and 2 of ml/stress_statistical_forecast.py."""
+    n = len(base)
+    if n < 21:
+        return base
+    around = [_median(base[max(0, d - 3):d + 4]) for d in range(n)]
+    off = [abs(b / m - 1) if m > 0 else 0.0 for b, m in zip(base, around, strict=True)]
+    limit = max(0.3, 7 * 1.4826 * _median(off))
+    out = [m if o > limit else b for b, m, o in zip(base, around, off, strict=True)]
+    logs = [math.log(max(v, 1e-9)) for v in out]
+    strongest, cut, jump = 6.0, 0, 0.0
+    for c in range(max(4, n - 56), n - 3):
+        a, b = logs[max(0, c - 14):c], logs[c:c + 14]
+        ma, mb = sum(a) / len(a), sum(b) / len(b)
+        spread = sum((x - ma) ** 2 for x in a) + sum((x - mb) ** 2 for x in b)
+        t = abs(mb - ma) / (math.sqrt(spread / (len(a) + len(b) - 2) * (1 / len(a) + 1 / len(b))) + 1e-9)
+        if t > strongest and abs(mb - ma) > math.log(1.2):
+            strongest, cut, jump = t, c, mb - ma
+    return [v * math.exp(jump) if d < cut else v for d, v in enumerate(out)]
+
+
+def _smooth(dry: list) -> tuple:
+    """(level per day, weekday factor by day, trend per day) of de-weathered demand."""
+    learned = weekly_profile(dry)
+    season = (lambda d: learned[d % 7]) if learned else weekly_season
+    base = [v / season(d) for d, v in enumerate(dry)]
+    level = [base[0]]
+    for v in base[1:]:
+        level.append(ALPHA * v + (1 - ALPHA) * level[-1])
+    m = lambda a: sum(a) / len(a)
+    return level, season, (m(base[-7:]) - m(base[-14:-7])) / 7 * 0.5 if len(base) >= 14 else 0.0
+
+
 def fit_and_forecast(history: list, sensitivity: float, weather: list, nf: int = NF):
     """Return (fit, fut). fit[d] is the one-step-ahead model fit for history day d (None for d=0)."""
     n = len(history)
@@ -57,16 +97,12 @@ def fit_and_forecast(history: list, sensitivity: float, weather: list, nf: int =
         raise ValueError("history must be non-empty")
     dry = [v / weather_adj(sensitivity, weather[d]) for d, v in enumerate(history)]
     # shortcut: learned factors come from the whole history, so backtest() is slightly flattering for them; rolling-origin scores are not
-    learned = weekly_profile(dry)
-    season = (lambda d: learned[d % 7]) if learned else weekly_season
-    base = [v / season(d) for d, v in enumerate(dry)]
-    level = [base[0]]
-    fit = [None]
-    for d in range(1, n):
-        fit.append(level[d - 1] * weather_adj(sensitivity, weather[d]) * season(d))
-        level.append(ALPHA * base[d] + (1 - ALPHA) * level[d - 1])
-    m = lambda a: sum(a) / len(a)
-    slope = (m(base[-7:]) - m(base[-14:-7])) / 7 * 0.5 if len(base) >= 14 else 0.0
+    level, season, slope = _smooth(dry)
+    fit = [None] + [level[d - 1] * weather_adj(sensitivity, weather[d]) * season(d) for d in range(1, n)]
+    flat = [v / weekly_season(d) for d, v in enumerate(dry)]
+    calm = steady_history(flat)
+    if calm != flat:      # fit keeps the plain history, so the reported error and range still show what the spikes and jumps did
+        level, season, slope = _smooth([v * weekly_season(d) for d, v in enumerate(calm)])
     fut = [max(0.0, level[n - 1] + slope * k) * weather_adj(sensitivity, weather[n + k - 1]) * season(n + k - 1)
            for k in range(1, nf + 1)]
     return fit, fut
