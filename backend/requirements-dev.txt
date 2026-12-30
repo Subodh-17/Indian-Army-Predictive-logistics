@@ -1,6 +1,7 @@
 # Test / verification tooling (in addition to requirements.txt)
 -r requirements.txt
 pytest==9.1.1
+pytest-cov==7.1.0
 httpx==0.28.1
 playwright==1.56.0
 pip-audit>=2.7

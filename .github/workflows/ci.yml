@@ -52,7 +52,8 @@ jobs:
         run: npm run typecheck
       - name: Run Frontend Unit Tests
         working-directory: frontend
-        run: npm test
+        # The tests run the compiled copies in node_modules/.cache, which c8 leaves out unless told otherwise.
+        run: npx --yes c8@12.0.0 --exclude-node-modules=false --include 'node_modules/.cache/unit-tests/**' --reporter text npm test
 
   frontend-build:
     name: Frontend Production Build
@@ -115,17 +116,17 @@ jobs:
           pip install -r backend/requirements-dev.txt
           pip install -r ml/requirements-ml.txt
       - name: Run ML Pipeline Tests
-        run: pytest ml/tests/test_pipeline.py -v
+        run: pytest ml/tests/test_pipeline.py -v --cov=ml --cov-report=term
       - name: Run Safe Rollback Artifact Verification (Live PostGIS)
         env:
           DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
           REQUIRE_DB: "1"
-        run: pytest backend/tests/test_rollback_artifact.py -v
+        run: pytest backend/tests/test_rollback_artifact.py -v --cov=backend/app --cov-report=
       - name: Run Backend Integration Suite (Live PostGIS)
         env:
           DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
           REQUIRE_DB: "1"
-        run: pytest backend/tests -v --ignore=backend/tests/test_rollback_artifact.py
+        run: pytest backend/tests -v --ignore=backend/tests/test_rollback_artifact.py --cov=backend/app --cov-append --cov-report=term
 
   security-e2e:
     name: Security E2E (Least-Privilege Stack & Evaluator Mode)
