@@ -436,6 +436,16 @@ def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
     assert "exceeds available inventory" in recommend(r, short, a.row_for(short))["reason"]
 
 
+def test_recommendation_names_the_whole_elevation_band(snap):
+    """"Very high (>3,000 m)" was cut to its first word: "mountain terrain at very elevation"."""
+    from app.services.recommendation import recommend
+    r = engine.compute(snap, Params())
+    a = allocate(r, snap)
+    reasons = [recommend(r, i, a.row_for(i))["reason"] for i in r.items]
+    assert any("terrain at very high elevation." in x for x in reasons)
+    assert not any("at very elevation" in x for x in reasons)
+
+
 def test_statistical_forecast_is_never_negative():
     """Demand that stops abruptly gives a falling trend; the database rejects negative forecasts and the refresh would fail."""
     from app.services import forecasting as F

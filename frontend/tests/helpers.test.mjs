@@ -12,7 +12,7 @@ const pkgFile = path.join(cacheDir, 'package.json')
 if (!fs.existsSync(pkgFile)) fs.writeFileSync(pkgFile, JSON.stringify({ type: 'commonjs' }))
 
 const require = createRequire(import.meta.url)
-const { fx, metricValue, dd, formatCover, describeFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel } = require(path.join(cacheDir, 'format.js'))
+const { fx, metricValue, dd, formatCover, describeFreshness, statusColor, riskColor, riskLevel, weatherLabel, roadLabel, plainFallback } = require(path.join(cacheDir, 'format.js'))
 const { legsText, corridorText, mainRoute, buildActions, coverAdvice, tone, criticalityLabel } = require(path.join(cacheDir, 'recommend.js'))
 
 test('advice names every cause of a short plan, and only those', () => {
@@ -108,4 +108,12 @@ test('forecast age is measured in real time, whatever the scenario date says', (
   }
   assert.match(describeFreshness({ ...real, scenarioNow: '2026-06-19T06:00:00+00:00' }, now).text, /^Scenario date 19 Jun 2026/)
   assert.equal(describeFreshness({}, now).stale, false)
+})
+
+test('the reason for not using the trained model reads as a sentence with the recorded numbers', () => {
+  const recorded = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../ml/artifacts/forecast/v1/metadata.json'), 'utf8')).promotion.reason
+  const text = plainFallback(`trained model not promoted: ${recorded}`)
+  assert.match(text, /its error was 4\.34%, against 4\.00% for the statistical model/)
+  assert.match(text, /held 99\.9% of the actual values, outside the accepted 70 to 90%/)
+  assert.equal(plainFallback('model file missing'), 'model file missing')
 })
