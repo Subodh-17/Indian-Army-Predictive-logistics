@@ -150,3 +150,28 @@ def test_fit_and_forecast_handles_short_history_without_zero_division(length):
 def test_fit_and_forecast_rejects_empty_history():
     with pytest.raises(ValueError, match="history must be non-empty"):
         F.fit_and_forecast([], 0.2, [0.0] * NF, nf=NF)
+
+
+def _flat_curve(days=110, base=1000.0):
+    return [base * F.weekly_season(d) * (1 + 0.03 * math.sin(d * 12.9898)) for d in range(days)]
+
+
+def test_a_one_day_spike_does_not_move_the_forecast_but_still_counts_as_error():
+    calm, spiky = _flat_curve(), _flat_curve()
+    spiky[107] *= 2
+    (fit_a, fut_a), (fit_b, fut_b) = (F.fit_and_forecast(h, 0.0, FLAT_W) for h in (calm, spiky))
+    assert sum(fut_b) == pytest.approx(sum(fut_a), rel=0.01)
+    assert F.backtest(spiky, fit_b).rmse > F.backtest(calm, fit_a).rmse * 1.5
+
+
+@pytest.mark.parametrize("factor", [0.7, 1.4])
+def test_a_lasting_jump_is_followed_within_days(factor):
+    h = _flat_curve()
+    h[102:] = [v * factor for v in h[102:]]
+    _, fut = F.fit_and_forecast(h, 0.0, FLAT_W)
+    assert sum(fut[:7]) / 7 == pytest.approx(1000 * factor, rel=0.05)
+
+
+def test_steady_history_leaves_ordinary_demand_alone():
+    for h in (_flat_curve(), [1000 * (1 + 0.01 * d) for d in range(110)], [0.0] * 110, [5.0] * 20):
+        assert F.steady_history(h) == h
