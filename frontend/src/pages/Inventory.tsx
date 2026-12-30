@@ -7,7 +7,7 @@ import { useApp } from '../state'
 import { usePalette } from '../theme'
 import { Async, Btn, act, Card, DataTable, EmptyState, GridHalf, KV, Meter, PageHeader, Panel, SearchInput, StatusTag, Tag } from '../components/ui'
 import { LineChartBox } from '../components/Charts'
-import { formatCover, fx, NO_STOCKOUT, utcDate, utcStamp } from '../format'
+import { formatCover, fx, NO_STOCKOUT, plainFallback, utcDate, utcStamp } from '../format'
 import { barPct, countByStatus, sortInventory, statusReason, stockoutRows, type SortKey } from '../insights'
 import { tone } from '../recommend'
 import type { Allocation, InvItem, IotEvent, Status } from '../types'
@@ -289,7 +289,7 @@ function RiskBasis({ refreshKey }: { refreshKey?: number }) {
         {x => (
           <div className="mt-3 text-sm space-y-2 border-t border-ln pt-3">
             <p><b>Method:</b> {x.method}. {x.source}</p>
-            <p><b>Forecast used:</b> <span className="font-mono text-act">{x.forecast_model.model_id}</span> ({x.forecast_model.family.replace('_', ' ')}){x.forecast_model.fallback_reason ? ` — ${x.forecast_model.fallback_reason}` : ''}.</p>
+            <p><b>Forecast used:</b> <span className="font-mono text-act">{x.forecast_model.model_id}</span> ({x.forecast_model.family.replace('_', ' ')}){x.forecast_model.fallback_reason ? `. Why not the trained model: ${plainFallback(x.forecast_model.fallback_reason)}` : '.'}</p>
             <p><b>Horizon:</b> {x.horizon_days} days. Predicted shortage = {x.predicted_shortage}.</p>
             <ul className="list-disc pl-5 space-y-0.5">{Object.entries(x.status_rules).map(([k, v]) => <li key={k}><b>{k}:</b> {v}</li>)}</ul>
             <div><b>Limitations:</b><ul className="list-disc pl-5 space-y-0.5">{x.limitations.map(l => <li key={l}>{l}</li>)}</ul></div>

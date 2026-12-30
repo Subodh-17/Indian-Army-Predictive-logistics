@@ -63,7 +63,7 @@ export default function RouteSelection({ data, onPick }: { data: Compare; onPick
         </p>
       )}
       <div className="max-md:[&_td]:whitespace-normal max-md:[&_th]:whitespace-normal max-md:[&_td]:px-2 max-md:[&_th]:px-2">
-      <DataTable compact label={`Routes to ${data.destination} compared`} head={['', ...data.routes.map(r => (
+      <DataTable compact label={`Routes to ${data.destination} compared`} head={[<span key="m" className="sr-only">Measure</span>, ...data.routes.map(r => (
         <button key={r.id} type="button" onClick={() => onPick(r)} className="bg-transparent border-0 p-0 min-h-[24px] text-sm font-semibold text-tx underline decoration-ln hover:text-act cursor-pointer max-md:min-h-[44px]">{r.id} from {r.depot}</button>
       ))]}>
         <tr>
