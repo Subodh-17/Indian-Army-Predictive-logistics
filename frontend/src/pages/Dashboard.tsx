@@ -223,7 +223,7 @@ export default function Dashboard() {
 
               </div>
 
-              <div className="grid gap-3 grid-cols-1 lg:grid-cols-2 items-start">
+              <div className="grid gap-3 grid-cols-1 lg:grid-cols-2">
                 <Panel title="Transport plan" action={<Btn onClick={() => go('sim')}>Test in simulation</Btn>}>
                   <div data-testid="transport-summary" className="max-sm:[&_:is(th,td):nth-child(5)]:hidden">
                     {supplies && supplies.length > 0 && (
@@ -259,7 +259,7 @@ export default function Dashboard() {
                         <td title={v.vehicle_type}>{v.id}</td>
                         <td>{v.depot_id}</td>
                         <td>{v.route ?? '—'}</td>
-                        <td className="tabular-nums">{fx(v.loaded ?? 0)} of {fx(v.effective_capacity)}</td>
+                        <td className="tabular-nums">{v.effective_capacity > 0 ? `${fx(v.loaded ?? 0)} of ${fx(v.effective_capacity)}` : '—'}</td>
                         <td>{v.effective_capacity > 0 ? <span className="flex items-center gap-2 tabular-nums"><Meter className="flex-1 min-w-[40px]" pct={v.used_pct ?? 0} />{v.used_pct ?? 0}%</span> : <Tag tone="cr">Unavailable</Tag>}</td>
                       </tr>
                     ))}
