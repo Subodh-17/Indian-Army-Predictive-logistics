@@ -68,7 +68,7 @@ def forecast(location: OptIdQuery = None, supply: OptIdQuery = None,
                       "illustrative scenario's own history. Neither is evidence of accuracy on real operations.")
             seasonality = "Weekly pattern captured through same-weekday lag features (no fixed calendar phase)."
     else:
-        method = ("Statistical time-series model (not a trained ML model): weather-adjusted EWMA (alpha 0.2) + damped linear trend (0.5 x recent 7-day slope) + weekly seasonality. Deterministic.")
+        method = ("Statistical time-series model (not a trained ML model): weather-adjusted EWMA (alpha 0.2) + damped linear trend (0.5 x recent 7-day slope) + weekly seasonality, with one-day spikes and lasting jumps evened out first. Deterministic.")
         caveat = ("The scenario history is generated from the same weather and weekly-seasonality structure this model assumes, so low error is expected and is not "
                   "evidence of real-world accuracy. On test demand built differently the error over days 1 to 14 rose from 4% to between 4% and 17%.")
         seasonality = "Weekly cycle removed from history and re-applied to the forecast: a fixed curve (+/-8%), or weekday factors learned from the history when those clearly fit it better."
