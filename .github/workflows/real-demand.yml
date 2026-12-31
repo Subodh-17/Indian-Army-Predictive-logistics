@@ -25,4 +25,4 @@ jobs:
       - if: steps.data.outputs.cache-hit != 'true'
         run: curl -sSfL --retry 3 https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip -o real-demand.zip
       - run: sha256sum real-demand.zip && unzip -q real-demand.zip -d real-demand
-      - run: python ml/evaluate_real_demand.py real-demand/online_retail_II.xlsx
+      - run: python ml/evaluate_real_demand.py real-demand/online_retail_II.xlsx --final
