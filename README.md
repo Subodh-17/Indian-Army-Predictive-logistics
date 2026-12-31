@@ -218,7 +218,8 @@ Because the API is released by hand, it can be older than the web client. The Sy
 
 ## Known limitations
 
-* All data is simulated. The forecast error is flattering because the model and the generated data share assumptions.
+* All data in the application is simulated. The forecast error shown there is flattering because the model and the generated data share assumptions.
+* On real data, two years of sales of a UK gift shop, the error over 14 days was 37% for the whole shop (best simple method 42%) and 97% for single items (100%). Totals are useful; single irregular items are close to unpredictable. Real supply use has not been tested.
 * The live site runs on free plans with one API instance. After about 15 minutes without visitors, the first request can take up to a minute. There is no uptime guarantee.
 * The live database is a demonstration database without the restricted roles and row-level security of migrations `0005` and `0006`. Do not put real data in it.
 * Distances are fixed scenario values, not taken from a road network, and allocation follows fixed rules without searching for the best possible plan. Uneven stock is reported, but moves between bases are not planned, because the scenario has no routes between bases.

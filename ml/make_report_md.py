@@ -14,8 +14,23 @@ NAME = {"lightgbm": "Trained LightGBM", "random_forest": "Random Forest (same fe
         "logistic_regression": "Logistic regression", "cover_days_rule_logistic": "Days-of-cover rule (calibrated)", "constant_base_rate": "Constant base rate"}
 
 
+def real_demand(r):
+    L = ["## 5. Real demand - daily sales of a UK gift wholesaler", "",
+         f"Source: {r['source']}. Shop sales, not military supply use. {r['items']} items chosen on their first {r['history_days']} days, forecasts for days 1-{r['horizon_days']}. "
+         "Methods were compared on the first year; the second year was scored once, after the choice.", "",
+         "| Scored on | Series | " + " | ".join(k for k in r["first year"]["single items"] if k != "forecasts") + " |",
+         "|---|---|---|---|---|---|"]
+    for year in ("first year", "second year"):
+        for part in ("whole shop", "single items"):
+            s = r[year][part]
+            L.append(f"| {year} ({r[year]['from']} to {r[year]['to']}) | {part}, {s['forecasts']} forecasts | " + " | ".join(f"{v['wape']:.1%}" for k, v in s.items() if k != "forecasts") + " |")
+    return L + ["", "Before 31 December 2026 the statistical method was unusable on this data: it crashed when a weekday had no sales and gave forecasts "
+                "thousands of times too high after idle spells. Totals can be forecast usefully. Single items here cannot, by any of these methods.", ""]
+
+
 def main():
     b, s, h, c = J("forecast_benchmark_eval.json"), J("forecast_scenario_eval.json"), J("shortage_benchmark_eval.json"), J("supply_csv_profile.json")
+    rd = J("real_demand_eval.json")
     t, o = b["test"], b["test"]["overall"]
     L = ["# Evaluation report (generated from ml/reports/*.json)", "",
          "> ISOMORPH is a simulator-generated research benchmark (CC-BY-4.0). These numbers describe performance on that benchmark and on this application's illustrative scenario; they are not evidence of accuracy on real operations.", "",
@@ -47,7 +62,7 @@ def main():
           f"Only {pc(h['test_all_days_context']['share_of_positive_days_that_are_onset'], 0)} of shortage-risk days are onsets; continuing backlogs are predicted by persistence alone.",
           "Gain importance (top): " + ", ".join(f"{k}={v}" for k, v in list(h["feature_gain_importance"].items())[:4]) + ".",
           "Interpretation: the strong score is driven by the in-transit pipeline, i.e. by the simulator's deterministic replenishment policy. With stock-only inputs the model is no better than a calibrated days-of-cover rule. This does not transfer to any system whose replenishment policy differs.", "",
-          "## 4. Supply optimisation CSV", "", f"{c['rows']:,} rows. {c['conclusion']}", ""]
+          "## 4. Supply optimisation CSV", "", f"{c['rows']:,} rows. {c['conclusion']}", "", *real_demand(rd)]
     (R / "EVALUATION_REPORT.md").write_text("\n".join(L))
     print("wrote", R / "EVALUATION_REPORT.md")
 

@@ -1,0 +1,108 @@
+{
+  "source": "Online Retail II, doi 10.24432/C5CG6D, CC BY 4.0",
+  "items": 50,
+  "horizon_days": 14,
+  "history_days": 110,
+  "first year": {
+    "from": "2010-03-21",
+    "to": "2010-11-30",
+    "days without use": 0.274,
+    "single items": {
+      "statistical (used by the application)": {
+        "wape": 0.9091,
+        "bias": -0.3434,
+        "crashed": 0
+      },
+      "trained model (not used)": {
+        "wape": 0.9795,
+        "bias": -0.3237,
+        "crashed": 0
+      },
+      "same day last week": {
+        "wape": 1.0692,
+        "bias": -0.3168,
+        "crashed": 0
+      },
+      "mean of last 28 days": {
+        "wape": 0.9729,
+        "bias": -0.3434,
+        "crashed": 0
+      },
+      "forecasts": 887
+    },
+    "whole shop": {
+      "statistical (used by the application)": {
+        "wape": 0.3857,
+        "bias": -0.062,
+        "crashed": 0
+      },
+      "trained model (not used)": {
+        "wape": 0.5036,
+        "bias": 0.0635,
+        "crashed": 0
+      },
+      "same day last week": {
+        "wape": 0.5407,
+        "bias": 0.0006,
+        "crashed": 0
+      },
+      "mean of last 28 days": {
+        "wape": 0.5358,
+        "bias": -0.062,
+        "crashed": 0
+      },
+      "forecasts": 18
+    }
+  },
+  "second year": {
+    "from": "2010-12-01",
+    "to": "2011-12-09",
+    "days without use": 0.253,
+    "single items": {
+      "statistical (used by the application)": {
+        "wape": 0.9666,
+        "bias": -0.6769,
+        "crashed": 0
+      },
+      "trained model (not used)": {
+        "wape": 1.0135,
+        "bias": -0.6376,
+        "crashed": 0
+      },
+      "same day last week": {
+        "wape": 1.0504,
+        "bias": -0.6654,
+        "crashed": 0
+      },
+      "mean of last 28 days": {
+        "wape": 1.0014,
+        "bias": -0.6769,
+        "crashed": 0
+      },
+      "forecasts": 1288
+    },
+    "whole shop": {
+      "statistical (used by the application)": {
+        "wape": 0.3661,
+        "bias": -0.0357,
+        "crashed": 0
+      },
+      "trained model (not used)": {
+        "wape": 0.5238,
+        "bias": 0.1726,
+        "crashed": 0
+      },
+      "same day last week": {
+        "wape": 0.4186,
+        "bias": -0.0175,
+        "crashed": 0
+      },
+      "mean of last 28 days": {
+        "wape": 0.5613,
+        "bias": -0.0357,
+        "crashed": 0
+      },
+      "forecasts": 26
+    }
+  }
+}

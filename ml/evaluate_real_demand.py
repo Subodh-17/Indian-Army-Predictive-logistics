@@ -80,7 +80,10 @@ def main() -> None:
         top = part.loc[(first > 0).sum(axis=1).sort_values(ascending=False, kind="stable").index[:ITEMS]].to_numpy()
         out[name] = {"from": str(part.columns[HISTORY].date()), "to": str(part.columns[-1].date()), "days without use": round(float((top == 0).mean()), 3),
                      "single items": score(top, methods), "whole shop": score(part.to_numpy().sum(axis=0, keepdims=True), methods)}
-    print(json.dumps(out, indent=2))
+    text = json.dumps(out, indent=2)
+    print(text)
+    if "--final" in sys.argv:
+        (ROOT / "ml" / "reports" / "real_demand_eval.json").write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

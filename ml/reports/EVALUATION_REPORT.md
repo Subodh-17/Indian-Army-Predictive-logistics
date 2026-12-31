@@ -68,3 +68,16 @@ Interpretation: the strong score is driven by the in-transit pipeline, i.e. by t
 ## 4. Supply optimisation CSV
 
 36,000 rows. Not suitable for training a demand-forecast, shortage or route-disruption model. There is no calendar year/date, no SKU/item identifier and no location identifier, so no time series can be formed. Every numeric column is consistent with an independent uniform draw over a fixed range (Quantity Sold is integer-valued, 450-599), the largest absolute pairwise correlation is about 0.01, no month effect survives a multiple-comparison correction (temperature has no seasonal cycle), and route distance is not stable within a route ID. These properties are typical of randomly generated tabular data and give no evidence of real-world provenance; the file documents no source or licence. It is therefore used only for schema validation/profiling, never for training or for any displayed metric.
+
+## 5. Real demand - daily sales of a UK gift wholesaler
+
+Source: Online Retail II, doi 10.24432/C5CG6D, CC BY 4.0. Shop sales, not military supply use. 50 items chosen on their first 110 days, forecasts for days 1-14. Methods were compared on the first year; the second year was scored once, after the choice.
+
+| Scored on | Series | statistical (used by the application) | trained model (not used) | same day last week | mean of last 28 days |
+|---|---|---|---|---|---|
+| first year (2010-03-21 to 2010-11-30) | whole shop, 18 forecasts | 38.6% | 50.4% | 54.1% | 53.6% |
+| first year (2010-03-21 to 2010-11-30) | single items, 887 forecasts | 90.9% | 98.0% | 106.9% | 97.3% |
+| second year (2010-12-01 to 2011-12-09) | whole shop, 26 forecasts | 36.6% | 52.4% | 41.9% | 56.1% |
+| second year (2010-12-01 to 2011-12-09) | single items, 1288 forecasts | 96.7% | 101.4% | 105.0% | 100.1% |
+
+Before 31 December 2026 the statistical method was unusable on this data: it crashed when a weekday had no sales and gave forecasts thousands of times too high after idle spells. Totals can be forecast usefully. Single items here cannot, by any of these methods.
