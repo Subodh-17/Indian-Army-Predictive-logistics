@@ -4,6 +4,7 @@ Weather-adjusted EWMA level (alpha 0.2) + damped linear trend (0.5 x recent 7-da
 History is de-weathered / de-seasonalised, smoothed, then re-weathered with the weather outlook. The weekly curve is the scenario's own unless the
 history clearly follows another one, which is then learned (see weekly_profile and ml/stress_statistical_forecast.py). One-day spikes and sudden
 lasting jumps are evened out before the level and trend are read (see steady_history).
+A supply that is not used every day takes another path (see _smooth_with_gaps), chosen on real sales in ml/evaluate_real_demand.py.
 """
 from __future__ import annotations
 
@@ -48,7 +49,13 @@ def weekly_profile(base: list) -> list | None:
         if around > 0:
             err_learned += abs(base[d] / around - seen[d % 7])
             err_curve += abs(base[d] / around - weekly_season(d))
-    return _weekday_means(base, 0, n) if err_learned < 0.7 * err_curve else None
+    factors = _weekday_means(base, 0, n)
+    return factors if err_learned < 0.7 * err_curve and min(factors) > 0.1 else None      # demand is divided by these
+
+
+def has_gaps(base: list) -> bool:
+    """More than one day in ten without any use."""
+    return sum(v <= 0 for v in base) > len(base) / 10
 
 
 def _median(a: list) -> float:
@@ -60,13 +67,15 @@ def steady_history(base: list) -> list:
     A spike is 30% and 7 times the usual scatter away from the median of the 7 days around it. A jump is 20% or more between the 14 days
     either side of a day, with t above 6, lasting at least 4 days. Limits tuned on seeds 1 and 2 of ml/stress_statistical_forecast.py."""
     n = len(base)
-    if n < 21:
+    if n < 21 or has_gaps(base):
         return base
     around = [_median(base[max(0, d - 3):d + 4]) for d in range(n)]
     off = [abs(b / m - 1) if m > 0 else 0.0 for b, m in zip(base, around, strict=True)]
     limit = max(0.3, 7 * 1.4826 * _median(off))
     out = [m if o > limit else b for b, m, o in zip(base, around, off, strict=True)]
-    logs = [math.log(max(v, 1e-9)) for v in out]
+    if min(out) <= 0:      # an idle spell is not a jump: there is no ratio to scale the days before it by
+        return out
+    logs = [math.log(v) for v in out]
     strongest, cut, jump = 6.0, 0, 0.0
     for c in range(max(4, n - 56), n - 3):
         a, b = logs[max(0, c - 14):c], logs[c:c + 14]
@@ -78,8 +87,24 @@ def steady_history(base: list) -> list:
     return [v * math.exp(jump) if d < cut else v for d, v in enumerate(out)]
 
 
+def _smooth_with_gaps(dry: list) -> tuple:
+    """_smooth() for demand that is zero on many days: mean of the last 28 days, half of the weekday pattern, no trend. A weekday that was never
+    used stays at zero. On the first year of real sales (ml/evaluate_real_demand.py) this beat the usual method, the plain mean and last week."""
+    n, mean = len(dry), sum(dry) / len(dry)
+    by_day = [sum(dry[k::7]) / len(dry[k::7]) if dry[k::7] else mean for k in range(7)]
+    factor = [(0.5 + 0.5 * x / mean if x > 0 else 0.0) if mean > 0 else 1.0 for x in by_day]
+    level = []
+    for d in range(n):
+        days = range(max(0, d - 27), d + 1)
+        expected = sum(factor[i % 7] for i in days)
+        level.append(sum(dry[i] for i in days) / expected if expected > 0 else 0.0)
+    return level, (lambda d: factor[d % 7]), 0.0
+
+
 def _smooth(dry: list) -> tuple:
     """(level per day, weekday factor by day, trend per day) of de-weathered demand."""
+    if has_gaps(dry):
+        return _smooth_with_gaps(dry)
     learned = weekly_profile(dry)
     season = (lambda d: learned[d % 7]) if learned else weekly_season
     base = [v / season(d) for d, v in enumerate(dry)]
