@@ -175,3 +175,34 @@ def test_a_lasting_jump_is_followed_within_days(factor):
 def test_steady_history_leaves_ordinary_demand_alone():
     for h in (_flat_curve(), [1000 * (1 + 0.01 * d) for d in range(110)], [0.0] * 110, [5.0] * 20):
         assert F.steady_history(h) == h
+
+
+@pytest.mark.parametrize(("name", "used"), [
+    ("closed one day a week", lambda d: d % 7 != 5),
+    ("closed two days a week", lambda d: d % 7 < 5),
+    ("used every third day", lambda d: d % 3 == 0),
+])
+def test_demand_with_unused_days_is_forecast_at_its_real_level(name, used):
+    """Real demand has days without use. The generated scenario has none, which hid a crash and forecasts thousands of times too high."""
+    hist = [100.0 + d % 5 if used(d) else 0.0 for d in range(110)]
+    fit, fut = F.fit_and_forecast(hist, 0.0, [0.0] * 140)
+    recent = sum(hist[-28:]) / 28
+    assert sum(fut[:28]) / 28 == pytest.approx(recent, rel=0.1), name
+    assert max(fut) < 2 * max(hist) and len(fit) == len(hist)
+
+
+def test_a_weekly_closing_day_stays_closed_in_the_forecast():
+    _, fut = F.fit_and_forecast([0.0 if d % 7 == 5 else 100.0 for d in range(110)], 0.0, [0.0] * 140)
+    assert [v == 0 for v in fut[:14]] == [(110 + k) % 7 == 5 for k in range(14)]
+
+
+def test_ten_idle_days_in_a_row_do_not_blow_up_the_forecast():
+    _, fut = F.fit_and_forecast([0.0 if 75 <= d < 85 else 100.0 for d in range(110)], 0.0, [0.0] * 140)
+    assert max(fut) < 130
+
+
+def test_a_closing_day_that_started_recently_errs_on_the_high_side():
+    """Eight weeks of closing is under one day in ten, so the usual method runs and reads the closed days as one-off dips."""
+    hist = [100.0 if d < 54 or d % 7 != 5 else 0.0 for d in range(110)]
+    _, fut = F.fit_and_forecast(hist, 0.0, [0.0] * 140)
+    assert 1 <= sum(fut[:28]) / sum(hist[-28:]) < 1.2
