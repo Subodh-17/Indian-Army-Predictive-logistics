@@ -1,0 +1,391 @@
+{
+ "fetched": "2027-01-01",
+ "elevation": "Copernicus DEM GLO-90 through Open-Meteo",
+ "weather": "Open-Meteo archive, CC BY 4.0",
+ "routes": {
+  "R01": {
+   "coords": [
+    [
+     21.938,
+     78.846
+    ],
+    [
+     22.06269,
+     79.05346
+    ],
+    [
+     22.234,
+     79.215
+    ]
+   ],
+   "elevation_min_m": 604,
+   "elevation_max_m": 734,
+   "cross_slope_mean_pct": 2.3,
+   "cross_slope_max_pct": 10.0,
+   "weather_points": [
+    [
+     21.938,
+     78.846
+    ],
+    [
+     22.0622,
+     79.0526
+    ],
+    [
+     22.234,
+     79.215
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 0.3,
+     "gust_kmh": 39.6
+    },
+    "2026-06-20": {
+     "rain_mm": 0.8,
+     "gust_kmh": 41.0
+    },
+    "2026-06-21": {
+     "rain_mm": 2.5,
+     "gust_kmh": 42.8
+    }
+   }
+  },
+  "R02": {
+   "coords": [
+    [
+     21.938,
+     78.846
+    ],
+    [
+     22.27877,
+     78.85584
+    ],
+    [
+     22.604,
+     78.969
+    ]
+   ],
+   "elevation_min_m": 668,
+   "elevation_max_m": 1014,
+   "cross_slope_mean_pct": 4.8,
+   "cross_slope_max_pct": 22.4,
+   "weather_points": [
+    [
+     21.938,
+     78.846
+    ],
+    [
+     22.2791,
+     78.856
+    ],
+    [
+     22.604,
+     78.969
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 0.1,
+     "gust_kmh": 39.6
+    },
+    "2026-06-20": {
+     "rain_mm": 0.1,
+     "gust_kmh": 41.0
+    },
+    "2026-06-21": {
+     "rain_mm": 3.6,
+     "gust_kmh": 42.8
+    }
+   }
+  },
+  "R03": {
+   "coords": [
+    [
+     21.938,
+     78.846
+    ],
+    [
+     22.26138,
+     79.2724
+    ],
+    [
+     22.678,
+     79.584
+    ]
+   ],
+   "elevation_min_m": 578,
+   "elevation_max_m": 789,
+   "cross_slope_mean_pct": 3.0,
+   "cross_slope_max_pct": 15.6,
+   "weather_points": [
+    [
+     21.938,
+     78.846
+    ],
+    [
+     22.26,
+     79.2706
+    ],
+    [
+     22.678,
+     79.584
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 0.4,
+     "gust_kmh": 39.6
+    },
+    "2026-06-20": {
+     "rain_mm": 0.4,
+     "gust_kmh": 41.0
+    },
+    "2026-06-21": {
+     "rain_mm": 1.8,
+     "gust_kmh": 46.8
+    }
+   }
+  },
+  "R04": {
+   "coords": [
+    [
+     21.7345,
+     79.42
+    ],
+    [
+     21.9713,
+     79.27875
+    ],
+    [
+     22.234,
+     79.215
+    ]
+   ],
+   "elevation_min_m": 402,
+   "elevation_max_m": 706,
+   "cross_slope_mean_pct": 2.0,
+   "cross_slope_max_pct": 12.0,
+   "weather_points": [
+    [
+     21.7345,
+     79.42
+    ],
+    [
+     21.9707,
+     79.2791
+    ],
+    [
+     22.234,
+     79.215
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 0.3,
+     "gust_kmh": 37.4
+    },
+    "2026-06-20": {
+     "rain_mm": 0.8,
+     "gust_kmh": 38.2
+    },
+    "2026-06-21": {
+     "rain_mm": 2.2,
+     "gust_kmh": 42.5
+    }
+   }
+  },
+  "R05": {
+   "coords": [
+    [
+     21.7345,
+     79.42
+    ],
+    [
+     21.90803,
+     79.61413
+    ],
+    [
+     22.123,
+     79.748
+    ]
+   ],
+   "elevation_min_m": 401,
+   "elevation_max_m": 633,
+   "cross_slope_mean_pct": 1.7,
+   "cross_slope_max_pct": 8.8,
+   "weather_points": [
+    [
+     21.7345,
+     79.42
+    ],
+    [
+     21.9073,
+     79.6134
+    ],
+    [
+     22.123,
+     79.748
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 0.1,
+     "gust_kmh": 32.0
+    },
+    "2026-06-20": {
+     "rain_mm": 0.0,
+     "gust_kmh": 34.2
+    },
+    "2026-06-21": {
+     "rain_mm": 2.8,
+     "gust_kmh": 42.1
+    }
+   }
+  },
+  "R06": {
+   "coords": [
+    [
+     21.827,
+     80.322
+    ],
+    [
+     21.93874,
+     80.01204
+    ],
+    [
+     22.123,
+     79.748
+    ]
+   ],
+   "elevation_min_m": 302,
+   "elevation_max_m": 555,
+   "cross_slope_mean_pct": 1.7,
+   "cross_slope_max_pct": 8.0,
+   "weather_points": [
+    [
+     21.827,
+     80.322
+    ],
+    [
+     21.9383,
+     80.0131
+    ],
+    [
+     22.123,
+     79.748
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 3.8,
+     "gust_kmh": 32.0
+    },
+    "2026-06-20": {
+     "rain_mm": 0.0,
+     "gust_kmh": 30.6
+    },
+    "2026-06-21": {
+     "rain_mm": 1.6,
+     "gust_kmh": 44.3
+    }
+   }
+  },
+  "R07": {
+   "coords": [
+    [
+     21.827,
+     80.322
+    ],
+    [
+     22.14409,
+     80.35029
+    ],
+    [
+     22.456,
+     80.281
+    ]
+   ],
+   "elevation_min_m": 482,
+   "elevation_max_m": 609,
+   "cross_slope_mean_pct": 2.8,
+   "cross_slope_max_pct": 13.6,
+   "weather_points": [
+    [
+     21.827,
+     80.322
+    ],
+    [
+     22.1442,
+     80.3503
+    ],
+    [
+     22.456,
+     80.281
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 7.0,
+     "gust_kmh": 34.2
+    },
+    "2026-06-20": {
+     "rain_mm": 0.0,
+     "gust_kmh": 36.4
+    },
+    "2026-06-21": {
+     "rain_mm": 1.9,
+     "gust_kmh": 44.3
+    }
+   }
+  },
+  "R08": {
+   "coords": [
+    [
+     21.7345,
+     79.42
+    ],
+    [
+     22.21661,
+     79.42882
+    ],
+    [
+     22.678,
+     79.584
+    ]
+   ],
+   "elevation_min_m": 402,
+   "elevation_max_m": 652,
+   "cross_slope_mean_pct": 2.0,
+   "cross_slope_max_pct": 12.8,
+   "weather_points": [
+    [
+     21.7345,
+     79.42
+    ],
+    [
+     22.2171,
+     79.429
+    ],
+    [
+     22.678,
+     79.584
+    ]
+   ],
+   "scenario_days": {
+    "2026-06-19": {
+     "rain_mm": 0.4,
+     "gust_kmh": 39.2
+    },
+    "2026-06-20": {
+     "rain_mm": 0.1,
+     "gust_kmh": 39.6
+    },
+    "2026-06-21": {
+     "rain_mm": 1.8,
+     "gust_kmh": 46.8
+    }
+   }
+  }
+ }
+}

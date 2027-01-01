@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import repository as repo
 from ..schemas import LocationOut, VehicleOut
 from ..serializers import insight_dict, item_dict, location_dict, route_dict
-from ..services import routing as rt
+from ..services import route_conditions as rc, routing as rt
 from ..services.allocation import allocate
 from ..services.explain import why_at_risk
 from ..services.inventory import by_cover
@@ -41,6 +43,16 @@ def routes(c: Ctx = Depends()):
     """Routes with terrain-, road- and weather-adjusted speed, ETA and risk; geometry comes from PostGIS."""
     lens = repo.route_geo_lengths(c.db)
     return [route_dict(e, c.res, lens.get(e.id)) for e in c.res.routes]
+
+
+@router.get("/routes/live-weather")
+def live_weather(c: Ctx = Depends()):
+    """Today's real forecast along the routes and the travel time in it. For information: the plan belongs to the scenario's own date and does not use it."""
+    try:
+        rows, fetched = rc.live(c.snap.routes)
+    except rc.LiveWeatherUnavailable:
+        raise HTTPException(503, "The weather service did not answer. The plan is not affected. Try again in a minute.") from None
+    return {"fetched_at": datetime.fromtimestamp(fetched, timezone.utc).isoformat(), "routes": rows}
 
 
 @router.get("/routes/compare")

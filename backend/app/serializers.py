@@ -50,7 +50,7 @@ def route_dict(ev, res, geo_len=None) -> dict:
     return {"id": r.id, "depot": r.depot_id, "destination": r.dest_id, "distance_km": r.distance_km, "geo_length_km": geo_len,
             "road_condition": round(ev.road, 3), "road_label": T.road_label(ev.road),
             "terrain": {"type": r.terrain_type, "difficulty": r.terrain_difficulty, "elevation_band": r.elevation_band,
-                        "elevation_label": r.elevation_label, "risk": round(ev.terrain_risk, 4)},
+                        "elevation_label": r.elevation_label, "risk": round(ev.terrain_risk, 4), "elevation_range_m": list(r.elevation_range_m) or None},
             "nominal_speed_kmh": r.nominal_speed, "effective_speed_kmh": round(ev.speed, 2), "eta_h": round(ev.eta, 2),
             "delay_h": round(ev.delay, 2), "weather_risk": round(ev.weather_risk, 3), "weather_level": T.risk_level(ev.weather_risk),
             "risk": round(ev.risk, 4), "risk_level": T.risk_level(ev.risk), "vehicle_capacity": cap, "feasible": not blocked, "blocked_reason": blocked,

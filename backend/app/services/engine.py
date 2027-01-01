@@ -77,6 +77,10 @@ class Result:
 
 
 def weather_now(snapshot: Snapshot) -> float:
+    """Weather index on the routes: the mean of the measured ones, or the scenario's simulated index where nothing was measured."""
+    on_routes = [r.weather for r in snapshot.routes]
+    if on_routes and None not in on_routes:
+        return sum(on_routes) / len(on_routes)
     w, nd = snapshot.weather, snapshot.nd
     return (w[nd] + w[nd + 1] + w[nd + 2]) / 3
 
@@ -100,9 +104,10 @@ def weather_scale(snapshot: Snapshot, fut: tuple, sensitivity: float, severity: 
 
 def compute(snap: Snapshot, p: Params) -> Result:
     wn = weather_now(snap)
-    w = wn + p.weather * max(0.0, 0.9 - wn)
+    worse = lambda index: index + p.weather * max(0.0, 0.9 - index)     # noqa: E731
+    w = worse(wn)
 
-    routes = [rt.evaluate_route(r, w, p) for r in snap.routes]
+    routes = [rt.evaluate_route(r, worse(wn if r.weather is None else r.weather), p) for r in snap.routes]
     veff = {v.id: (v.depot_id, js_round(v.capacity * p.vehicles) if v.available and v.depot_id not in p.closed_depots else 0) for v in snap.vehicles}
     cap = sum(c for _, c in veff.values())
 

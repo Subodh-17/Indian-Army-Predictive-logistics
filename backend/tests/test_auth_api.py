@@ -40,7 +40,7 @@ PUBLIC_EVALUATOR_ENDPOINTS = [
     "/api/dashboard", "/api/locations", "/api/locations/Base_04", "/api/inventory",
     "/api/inventory/projection?location=Base_04&supply=Medical",
     "/api/inventory/stock", "/api/inventory/risk-basis", "/api/alerts", "/api/forecast",
-    "/api/vehicles", "/api/routes", "/api/routes/compare?destination=Base_04",
+    "/api/vehicles", "/api/routes", "/api/routes/live-weather", "/api/routes/compare?destination=Base_04",
     "/api/priority", "/api/priority/weights", "/api/allocation", "/api/insights",
     "/api/iot/events", "/api/iot/feed", "/api/simulation/runs", "/api/simulation/preview?demand=0.1",
     "/api/ml/models", "/api/ml/evaluation", "/api/health/detail",

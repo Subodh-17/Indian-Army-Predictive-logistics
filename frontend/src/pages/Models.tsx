@@ -202,7 +202,7 @@ export default function Models() {
                     ['ISOMORPH Sample', <span className="font-normal">{b?.data.provenance.nature ?? 'simulator-generated research benchmark'}. Licence {b?.data.provenance.licence ?? 'CC-BY-4.0'}. {b?.data.provenance.attribution}</span>],
                     ['Training target', <span className="font-normal">Observed daily demand counts (daily_records.demand). The file demand_signals.npy holds the simulator's latent intensity and is not used as a target.</span>],
                     ['Supply optimisation CSV', <span className="font-normal">{c ? c.conclusion : 'Profile report unavailable.'}</span>],
-                    ['Illustrative scenario', <span className="font-normal">Fictional locations, simulated consumption, weather and IoT telemetry. Not operational records.</span>],
+                    ['Illustrative scenario', <span className="font-normal">Fictional locations, simulated consumption with its weather, and simulated IoT telemetry. Ground and weather on the routes are measured. Not operational records.</span>],
                     ['Not validated', <span className="font-normal">Route-disruption prediction (no outcome labels exist in any supplied dataset) and accuracy on real operations.</span>],
                   ]}
                 />

@@ -14,7 +14,7 @@ export interface Loc {
   n_critical: number; n_warning: number; n_normal: number; min_days: number | null; min_supply: string | null
   short_units: number; demand_per_day: number; best_route: string | null; best_route_risk: number | null; available_capacity: number | null
 }
-export interface Terrain { type: string; difficulty: number; elevation_band: number; elevation_label: string; risk: number }
+export interface Terrain { type: string; difficulty: number; elevation_band: number; elevation_label: string; risk: number; elevation_range_m?: [number, number] | null }
 export interface Route {
   id: string; depot: string; destination: string; distance_km: number; geo_length_km: number | null; road_condition: number; road_label: string
   terrain: Terrain; nominal_speed_kmh: number; effective_speed_kmh: number; eta_h: number; delay_h: number; weather_risk: number; weather_level: string

@@ -40,14 +40,14 @@ with sync_playwright() as p:
     check('Map', 'opening and immediately leaving the map 12 times raises no uncaught error', not errors, errors[:1])
     nav(pg, 'Map'); pg.wait_for_selector('[data-testid=leaflet-map]')
 
-    # blocked corridor: maximum weather severity closes R07, the only corridor serving Base_05
-    nav(pg, 'Simulation'); pg.wait_for_selector('#sw')
-    pg.evaluate(SET, ['sw', '100']); pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=Scenario applied', timeout=20000)
+    # blocked corridor: R07 is the only corridor serving Base_05
+    nav(pg, 'Simulation'); pg.wait_for_selector('[data-testid=closed_routes] button')
+    pg.click('[data-testid=closed_routes] button:has-text("R07")'); pg.click('button:has-text("APPLY TO ALL SCREENS")'); pg.wait_for_selector('text=Scenario applied', timeout=20000)
     nav(pg, 'Map'); pg.wait_for_selector('[data-testid=leaflet-map]')
     pg.locator('tr.row', has_text='R07').first.click(); pg.wait_for_selector('[data-testid=no-feasible-route]', timeout=15000)
     msg = pg.inner_text('[data-testid=no-feasible-route]')
     check('Blocked corridor', 'no feasible route to Base_05 is stated with its reason', 'no feasible route' in msg.lower() and 'closed' in msg.lower(), msg[:90])
-    api = pg.evaluate("fetch('/api/routes/compare?destination=Base_05&weather=1').then(r => r.json())")
+    api = pg.evaluate("fetch('/api/routes/compare?destination=Base_05&closed_routes=R07').then(r => r.json())")
     check('Blocked corridor', 'the page agrees with the API (no route selected, R07 ROUTE CLOSED)', api['selected'] is None and any(r['id'] == 'R07' and r['decision'] == 'ROUTE CLOSED' for r in api['routes']))
     check('Blocked corridor', 'route table marks the corridor as closed', 'ROUTE CLOSED' in pg.inner_text('main') or 'closed' in pg.inner_text('main').lower())
     nav(pg, 'Simulation'); pg.get_by_role('button', name='Clear', exact=True).click() if pg.get_by_role('button', name='Clear', exact=True).count() else None

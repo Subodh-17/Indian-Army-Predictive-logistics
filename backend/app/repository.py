@@ -16,7 +16,7 @@ from .errors import NotReadyError
 from .ml.features import eligibility
 from .serializers import alert_dict
 from .services import allocation as alloc_svc
-from .services import engine, forecasting as F, inventory as inv, iot as iot_svc, model_service as ms, snapshot_cache
+from .services import engine, forecasting as F, inventory as inv, iot as iot_svc, model_service as ms, route_conditions, snapshot_cache
 from .services.domain import (ND, NF, Location, Params, Position, Route, Snapshot, Supply, Vehicle, day_date)
 
 
@@ -85,7 +85,7 @@ def load_snapshot(db: Session) -> Snapshot:
                                           F.mean_range(f, b)))
     if not positions or len(weather) < ND + NF:
         raise NotReadyError("database is not seeded")
-    return Snapshot(locs, sups, routes, vehicles, positions, depot_stock, weather)
+    return Snapshot(locs, sups, route_conditions.apply(routes), vehicles, positions, depot_stock, weather)
 
 
 # ---------------------------------------------------------------- forecasts
