@@ -1,9 +1,47 @@
-"""Terrain, weather and road effects on route speed, ETA and risk (fictional model)."""
+"""Terrain, weather and road effects on route speed, ETA and risk.
+
+The class limits for ground and rain are published ones. The ratings 0..1 given to them, the gust limits and the effects on speed and risk are
+assumptions of this application and were not measured on real convoys."""
 from __future__ import annotations
+
+from bisect import bisect_right
 
 from .domain import clamp
 
 ELEVATION_LABELS = ["Low (<500 m)", "Moderate (500-1,500 m)", "High (1,500-3,000 m)", "Very high (>3,000 m)"]
+TERRAIN_CLASSES = ["Plain", "Rolling", "Mountainous", "Steep"]      # Indian Roads Congress, IRC:73: cross slope up to 10, 25, 60 % and above
+CROSS_SLOPE_LIMITS = (10, 25, 60)
+# Rating per day: 0.25 for each class passed. Rain in mm a day: the moderate, heavy, very heavy and extremely heavy classes of the India Meteorological
+# Department. Gusts in km/h: where the Beaufort scale has strong breeze (no effect yet), near gale, gale, storm and hurricane.
+RAIN_LIMITS = (0, 15.6, 64.5, 115.6, 204.5)
+GUST_LIMITS = (39, 50, 62, 89, 118)
+
+
+def terrain_class(cross_slope_pct: float) -> str:
+    return TERRAIN_CLASSES[sum(cross_slope_pct > x for x in CROSS_SLOPE_LIMITS)]
+
+
+def difficulty(cross_slope_pct: float) -> float:
+    """Terrain difficulty 0..1: 1 where the ground becomes "Steep"."""
+    return min(1.0, cross_slope_pct / CROSS_SLOPE_LIMITS[-1])
+
+
+def elevation_band(metres: float) -> int:
+    return bisect_right((500, 1500, 3000), metres)
+
+
+def _between(x: float, limits: tuple) -> float:
+    i = bisect_right(limits, x) - 1
+    if i < 0:
+        return 0.0
+    if i >= len(limits) - 1:
+        return 1.0
+    return (i + (x - limits[i]) / (limits[i + 1] - limits[i])) / (len(limits) - 1)
+
+
+def weather_index(rain_mm: float, gust_kmh: float) -> float:
+    """Weather index 0..1 of one day: the worse of rain and wind."""
+    return max(_between(rain_mm, RAIN_LIMITS), _between(gust_kmh, GUST_LIMITS))
 
 
 def terrain_risk(difficulty: float, elevation_band: int) -> float:

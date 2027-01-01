@@ -47,7 +47,7 @@ def test_route_comparison_selects_with_reason(client):
 
 def test_priority_allocation_insights(client):
     p = client.get("/api/priority").json()
-    assert len(p) == 14 and p[0]["score"] >= p[-1]["score"]
+    assert len(p) == 13 and p[0]["score"] >= p[-1]["score"]
     a = client.get("/api/allocation").json()
     assert a["allocated"] <= a["fleet_capacity"] and a["allocated"] + a["unmet"] == a["total_need"]
     i = client.get("/api/insights").json()
@@ -116,8 +116,8 @@ def test_simulator_seed_keeps_changing_after_200_events(client, monkeypatch):
 
 
 def test_dashboard_never_proposes_a_closed_corridor(client):
-    """Severe weather closes the only corridor to Base_05; its decisions must carry no route."""
-    s = client.get("/api/dashboard/summary?weather=1&limit=20").json()
+    """The only corridor to Base_05 is closed; its decisions must carry no route."""
+    s = client.get("/api/dashboard/summary?closed_routes=R07&limit=20").json()
     base5 = [d for d in s["decisions"] if d["location"] == "Base_05"]
     assert base5 and all(d["route_id"] is None and d["eta_h"] is None and d["depot"] is None and d["unmet_reason"] == "NO FEASIBLE ROUTE" for d in base5)
     assert s["transport"]["unmet_units"] > s["transport"]["short_units"]       # the closure strands need the pooled fleet figure hides
@@ -126,11 +126,11 @@ def test_dashboard_never_proposes_a_closed_corridor(client):
 
 def test_priority_and_allocation_endpoints_handle_closed_corridors(client):
     """R-01 & R-05: /api/priority and /api/allocation must not expose closed corridors as usable."""
-    prio = [p for p in client.get("/api/priority?weather=1").json() if p["location"] == "Base_05"]
+    prio = [p for p in client.get("/api/priority?closed_routes=R07").json() if p["location"] == "Base_05"]
     assert prio and all(p["best_route"] is None and p["route_feasible"] is False for p in prio)
-    alloc = [r for r in client.get("/api/allocation?weather=1").json()["rows"] if r["location"] == "Base_05"]
+    alloc = [r for r in client.get("/api/allocation?closed_routes=R07").json()["rows"] if r["location"] == "Base_05"]
     assert alloc and all(r["route_feasible"] is False and r["lead_days"] is None and r["theoretical_lead_days"] > 1.0 for r in alloc)
-    inv = [i for i in client.get("/api/inventory?weather=1").json() if i["location"] == "Base_05"]
+    inv = [i for i in client.get("/api/inventory?closed_routes=R07").json() if i["location"] == "Base_05"]
     assert inv and all(i["route_feasible"] is False and i["lead_days"] is None and i["theoretical_lead_days"] > 1.0 for i in inv)
 
 
@@ -206,7 +206,7 @@ def test_alerts_and_insights_never_give_a_lead_time_without_a_route(client, edit
         rows += [i for i in client.get("/api/insights" + qs).json()["dispatch"] if i["location"] == "Base_05"]
         rows += [i for w in client.get("/api/insights" + qs).json()["why_at_risk"] if w["location"] == "Base_05" for i in w["items"]]
         assert rows and all(r["lead_days"] is None and r["route_feasible"] is False and r["theoretical_lead_days"] > 1 for r in rows)
-    check("?weather=1")
+    check("?closed_routes=R07")
     assert all(a["route_feasible"] and a["lead_days"] == a["theoretical_lead_days"] for a in client.get("/api/alerts").json()["alerts"])
     m, edit = edit_db
     depots = {r["depot"] for r in client.get("/api/routes").json() if r["destination"] == "Base_05"}

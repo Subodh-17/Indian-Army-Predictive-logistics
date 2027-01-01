@@ -4,6 +4,7 @@ import { useApp } from '../state'
 import { Async, Btn, Card, DataTable, ErrorBox, KV, LevelTag, Note, PageHeader, StatusTag, Tag, act } from '../components/ui'
 import LogisticsMap from '../components/LogisticsMap'
 import { InsightPanel, WhyAtRisk } from '../components/Panels'
+import LiveWeather from '../components/LiveWeather'
 import RouteSelection, { type Compare } from '../components/RouteSelection'
 import type { MapFocus } from '../components/LogisticsMap'
 import { blockedText, formatCover, fx, NO_STOCKOUT, riskColor, statusGlyph } from '../format'
@@ -22,6 +23,7 @@ export default function Gis() {
   const focus: MapFocus | undefined = cmp.data && selRoute
     ? { selected: cmp.data.selected, alternatives: cmp.data.routes.filter(r => r.feasible && r.id !== cmp.data?.selected).map(r => r.id), source: selRoute.depot, dest: cmp.data.destination }
     : undefined
+  const measured = routes.data?.some(r => r.terrain.elevation_range_m)      // false on older API releases, whose terrain is invented
   const activeRoute = sel.kind === 'rt' ? routes.data?.find(r => r.id === sel.id) : undefined
 
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function Gis() {
       </div>
 
       <div className="grid gap-4 mb-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start">
-        <Card title="Network map" meta="All places, roads and terrain are fictional">
+        <Card title="Network map" meta={measured ? 'Places and roads are fictional, the ground is real' : 'All places, roads and terrain are fictional'}>
           {selRoute && cmp.data && (
             <div data-testid="route-banner" className="mb-2.5 text-sm text-soft tabular-nums">
               <b className="text-tx">{selRoute.id}</b> {selRoute.depot} to {selRoute.destination}: {fx(selRoute.distance_km)} km, {selRoute.eta_h.toFixed(1)} h, {selRoute.risk_level.toLowerCase()} risk{focus && focus.alternatives.length > 0 ? ` · dashed: ${focus.alternatives.join(', ')}` : ' · only open corridor'}{cmp.data.routes.filter(r => !r.feasible).map(r => ` · ${r.id} ${blockedText(r)}`).join('')}
@@ -138,7 +140,7 @@ export default function Gis() {
                 ['Est. travel time', `${activeRoute.eta_h.toFixed(1)} h (+${activeRoute.delay_h.toFixed(1)} h delay)`],
                 ['Terrain type', activeRoute.terrain.type],
                 ['Terrain difficulty', `${Math.round(activeRoute.terrain.difficulty * 100)} / 100`],
-                ['Elevation category', activeRoute.terrain.elevation_label],
+                ['Elevation', activeRoute.terrain.elevation_range_m ? `${activeRoute.terrain.elevation_range_m.map(m => fx(m)).join(' to ')} m` : activeRoute.terrain.elevation_label],
                 ['Terrain risk score', `${Math.round(activeRoute.terrain.risk * 100)} / 100`],
                 ['Effective speed', `${activeRoute.effective_speed_kmh.toFixed(0)} km/h (nominal ${activeRoute.nominal_speed_kmh})`],
                 ['Road condition', activeRoute.road_label],
@@ -175,7 +177,15 @@ export default function Gis() {
             </DataTable>
           )}
         </Async>
+        {measured && (
+          <p className="m-0 mt-2 text-xs text-mu">
+            Terrain is the measured ground under each straight route line, with the classes of the Indian Roads Congress. Weather is the rain and wind a weather archive gives for the scenario's three days.
+            {' '}Real roads, and banks shorter than about 90 m, are not in it.
+            {' '}Sources: <a className="underline" href="https://doi.org/10.5270/ESA-c5d3d65" target="_blank" rel="noreferrer">Copernicus DEM</a> and <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo.com</a>.
+          </p>
+        )}
       </Card>
+      <LiveWeather routes={routes.data ?? []} />
     </div>
   )
 }

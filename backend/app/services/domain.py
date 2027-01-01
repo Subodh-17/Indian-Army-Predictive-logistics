@@ -60,6 +60,8 @@ class Route:
     elevation_band: int         # 0..3
     elevation_label: str
     coords: tuple = ()          # ((lat, lon), ...) fictional polyline
+    weather: float | None = None        # measured weather index on the scenario's days; None = use the scenario's simulated index
+    elevation_range_m: tuple = ()       # (lowest, highest) measured point; empty = terrain values are the scenario's own
 
 
 @dataclass(frozen=True)

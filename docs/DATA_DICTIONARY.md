@@ -300,12 +300,14 @@ Constraints: `weather_kind_check`: CHECK ((kind = ANY (ARRAY['OBSERVED'::text, '
 | Data | Origin | Real or simulated | Notes |
 |---|---|---|---|
 | Locations, depots, vehicles, routes, terrain, weather, consumption, initial inventory | `backend/scripts/generate_seed.py` (deterministic, seed 2026) -> `db/seed.sql` | **Simulated, fictional** | Coordinates are fictional grid points. Units are abstract "units" per supply class; distances in km; speeds in km/h; times in hours/days. 5 forward locations x 10 supplies x 110 days of consumption. Nothing maps to a real place, unit or stock. |
-| Weather index | same generator | **Simulated** | No weather service is connected. |
+| Weather index per day (`weather` table) | same generator | **Simulated** | Used for the demand history and its forecast only. |
+| Terrain and weather on the routes | `backend/scripts/build_route_conditions.py` -> `backend/app/data/route_conditions.json` | **Measured** | Copernicus DEM GLO-90 and the Open-Meteo archive for 19 to 21 June 2026. Replaces the `terrain` table's labels when the application loads the routes. |
+| Weather now (`/api/routes/live-weather`) | Open-Meteo forecast | **Real forecast** | Shown on the Map page, not used by the plan, not stored. |
 | Inventory events (`iot_events`) | the built-in software simulator or a user's API call | **Simulated** | No ESP32/RFID hardware exists in this project. |
 | Forecasts, alerts, priorities, allocations, simulation runs | computed by the application | **Model/rule outputs** | Predictions and recommendations, not observations. |
 | ISOMORPH benchmark | external, CC-BY-4.0 (ISOMORPH Sample), documented in `ml/DATA_CARD.md` | **Simulator-generated benchmark** (13-node US supply chain digital twin) | Not bundled. Used only to train/evaluate the shipped model artefacts. Results are not observations of any real operation, least of all Indian Army operations. |
 | `Dataset_AI_Supply_Optimization.csv` | provided with the project | **Unknown provenance** | Profiled only (`ml/reports/supply_csv_profile.json`); not used for training, tuning or any displayed figure. No keys, dates or locations exist to form a time series. |
-| Public geographic/terrain data | **none used** | - | Terrain classes in the scenario are fictional labels. No elevation or road dataset is bundled; the schema (PostGIS geometry columns) allows one to be added later. |
+| Public road data | **none used** | - | The routes are straight lines. The schema (PostGIS geometry columns) allows a road dataset to be added later. |
 | Validated real-world operational observations | **none** | - | The project contains no such data. |
 
 Units: stock and demand in abstract units/day; `days_left` in days (`alerts.days_cover` = 365 with an empty `stockout_date`: no stock-out within 365 days); `days_earliest` and `days_latest` in days, from use at the top and the bottom of its 80% daily forecast range on every day, null beyond the 30-day forecast; ETA in hours; risk indices 0-100; weather index 0-1.
