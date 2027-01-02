@@ -15,17 +15,23 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    setBusy(true); setErr(null)
+    setBusy(true)
+    setErr(null)
     try {
       await login(u.trim(), p)
       onSuccess?.()
     } catch (x) {
       const a = x instanceof ApiError ? x : null
       setErr(
-        a?.code === 'INVALID_CREDENTIALS' ? 'Invalid user name or password.'
-          : a?.code === 'AUTH_BUSY' ? 'The sign-in service is busy. Try again in a few seconds.'
-          : a?.code === 'TOO_MANY_ATTEMPTS' ? 'Too many failed attempts. Wait a few minutes before trying again.'
-            : a?.code === 'BACKEND_UNREACHABLE' || a?.code === 'NOT_READY' || a?.code === 'DB_UNAVAILABLE' ? a.message : a?.message ?? 'Sign-in failed.',
+        a?.code === 'INVALID_CREDENTIALS'
+          ? 'Invalid user name or password.'
+          : a?.code === 'AUTH_BUSY'
+          ? 'The sign-in service is busy. Try again in a few seconds.'
+          : a?.code === 'TOO_MANY_ATTEMPTS'
+          ? 'Too many failed attempts. Wait a few minutes before trying again.'
+          : a?.code === 'BACKEND_UNREACHABLE' || a?.code === 'NOT_READY' || a?.code === 'DB_UNAVAILABLE'
+          ? a.message
+          : a?.message ?? 'Sign-in failed.'
       )
     } finally {
       setBusy(false)
@@ -34,7 +40,12 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
 
   const formContent = (
     <div className="w-full max-w-md">
-      <form onSubmit={submit} className="panel border-t-2 border-t-ac p-6 sm:p-8 relative" aria-labelledby="login-title" data-testid="login-form">
+      <form
+        onSubmit={submit}
+        className="panel border-t-2 border-t-ac p-6 sm:p-8 relative"
+        aria-labelledby="login-title"
+        data-testid="login-form"
+      >
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-ln">
           <div>
             <h1 id="login-title" className="text-lg font-semibold text-tx leading-tight m-0">
@@ -44,7 +55,12 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
           </div>
           <div className="flex items-center gap-2">
             {onClose && (
-              <button type="button" onClick={onClose} aria-label="Close sign-in" className="text-mu hover:text-tx text-md min-h-[44px] min-w-[44px] grid place-items-center font-mono cursor-pointer">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close sign-in"
+                className="text-mu hover:text-tx text-md min-h-[44px] min-w-[44px] grid place-items-center font-mono cursor-pointer"
+              >
                 ✕
               </button>
             )}
@@ -57,22 +73,50 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
           </p>
         </div>
 
-        {notice && <div role="status" className="border border-wr/60 bg-warnbg text-wr px-3 py-2 mb-3 text-sm rounded">{notice}</div>}
+        {notice && (
+          <div role="status" className="border border-wr/60 bg-warnbg text-wr px-3 py-2 mb-3 text-sm rounded">
+            {notice}
+          </div>
+        )}
 
         <div className="space-y-3.5 mb-4">
           <label htmlFor="lu" className="block text-sm text-soft">
             User name
-            <input id="lu" name="username" autoComplete="username" autoFocus required maxLength={64} value={u} onChange={e => setU(e.target.value)} className="w-full mt-1.5" />
+            <input
+              id="lu"
+              name="username"
+              autoComplete="username"
+              autoFocus
+              required
+              maxLength={64}
+              value={u}
+              onChange={(e) => setU(e.target.value)}
+              className="w-full mt-1.5"
+            />
           </label>
 
           <label htmlFor="lp" className="block text-sm text-soft">
             Password
-            <input id="lp" name="password" type="password" autoComplete="current-password" required maxLength={256} value={p} onChange={e => setP(e.target.value)} className="w-full mt-1.5" />
+            <input
+              id="lp"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              maxLength={256}
+              value={p}
+              onChange={(e) => setP(e.target.value)}
+              className="w-full mt-1.5"
+            />
           </label>
         </div>
 
         <div aria-live="polite" className="min-h-[1.5rem]">
-          {err && <div role="alert" className="text-cr text-sm bg-cr/10 border border-cr/30 px-3 py-1.5 rounded mb-3" data-testid="login-error">{err}</div>}
+          {err && (
+            <div role="alert" className="text-cr text-sm bg-cr/10 border border-cr/30 px-3 py-1.5 rounded mb-3" data-testid="login-error">
+              {err}
+            </div>
+          )}
         </div>
 
         <div className="pt-1">
@@ -80,7 +124,11 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
             {busy ? 'Signing in…' : 'Sign in'}
           </Btn>
           {onClose && (
-            <button type="button" onClick={onClose} className="mt-3 w-full text-center text-mu hover:text-tx text-sm underline py-2 cursor-pointer">
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-3 w-full text-center text-mu hover:text-tx text-sm underline py-2 cursor-pointer"
+            >
               Continue without signing in
             </button>
           )}
@@ -97,15 +145,17 @@ export default function Login({ onClose, onSuccess }: { onClose?: () => void; on
 
   if (onClose) {
     return (
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby="login-title" className="fixed inset-0 z-[3000] bg-black/60 grid place-items-center p-4">
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="login-title"
+        className="fixed inset-0 z-[3000] bg-black/60 grid place-items-center p-4"
+      >
         {formContent}
       </div>
     )
   }
 
-  return (
-    <main className="min-h-screen grid place-items-center p-4 bg-bg">
-      {formContent}
-    </main>
-  )
+  return <main className="min-h-screen grid place-items-center p-4 bg-bg">{formContent}</main>
 }

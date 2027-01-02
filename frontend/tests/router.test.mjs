@@ -18,13 +18,27 @@ test('parseRoute resolves all required canonical views and redirects root to /da
   assert.equal(parseRoute('/').view, 'dash')
   assert.equal(parseRoute('/dashboard').view, 'dash')
   assert.deepEqual(parseRoute('/map', '?loc=Base_04&route=R03'), {
-    view: 'gis', pathname: '/map', loc: 'Base_04', route: 'R03', scenario: undefined,
+    view: 'gis',
+    pathname: '/map',
+    loc: 'Base_04',
+    route: 'R03',
+    scenario: undefined,
   })
   assert.deepEqual(parseRoute('/forecast', '?loc=Base_02&sup=Medical&h=30'), {
-    view: 'fc', pathname: '/forecast', loc: 'Base_02', sup: 'Medical', h: 30, scenario: undefined,
+    view: 'fc',
+    pathname: '/forecast',
+    loc: 'Base_02',
+    sup: 'Medical',
+    h: 30,
+    scenario: undefined,
   })
   assert.deepEqual(parseRoute('/inventory', '?loc=Base_01&status=CRITICAL'), {
-    view: 'inv', pathname: '/inventory', loc: 'Base_01', sup: undefined, status: 'CRITICAL', scenario: undefined,
+    view: 'inv',
+    pathname: '/inventory',
+    loc: 'Base_01',
+    sup: undefined,
+    status: 'CRITICAL',
+    scenario: undefined,
   })
   assert.equal(parseRoute('/simulation').view, 'sim')
   assert.equal(parseRoute('/models').view, 'mdl')

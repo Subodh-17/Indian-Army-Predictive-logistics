@@ -1,4 +1,5 @@
 """Explainable risk ('Why at risk') and what-if explanations."""
+
 from __future__ import annotations
 
 from . import routing as rt
@@ -8,11 +9,11 @@ from .recommendation import fx
 
 
 def weather_label(v: float) -> str:
-    return "Normal" if v == 0 else "Elevated" if v < .5 else "Heavy" if v < 1 else "Severe"
+    return "Normal" if v == 0 else "Elevated" if v < 0.5 else "Heavy" if v < 1 else "Severe"
 
 
 def road_scenario_label(v: float) -> str:
-    return "Good" if v == 0 else "Fair" if v < .5 else "Poor"
+    return "Good" if v == 0 else "Fair" if v < 0.5 else "Poor"
 
 
 def best_route(result, loc_id):
@@ -45,17 +46,30 @@ def why_at_risk(result, loc_id) -> dict | None:
     )
     route_txt = f"route risk {T.risk_level(br.risk)}" if br else "no usable route"
     return {
-        "location": loc_id, "status": loc.status, "weather_index": round(result.weather, 2),
-        "best_route": br.id if br else None, "best_route_risk_level": T.risk_level(br.risk) if br else None,
+        "location": loc_id,
+        "status": loc.status,
+        "weather_index": round(result.weather, 2),
+        "best_route": br.id if br else None,
+        "best_route_risk_level": T.risk_level(br.risk) if br else None,
         "best_route_risk": round(br.risk * 100) if br else None,
-        "items": [{"supply": i.supply_id, "demand_change_pct": round(demand_change_pct(i), 1), "stock": round(i.stock),
-                   "days_cover": None if i.days is None else round(i.days, 1), "safety": round(i.safety),
-                   "below_safety": i.stock < i.safety,
-                   "lead_days": round(i.lead, 1) if i.route_feasible else None,
-                   "theoretical_lead_days": round(i.lead, 1),
-                   "route_feasible": i.route_feasible} for i in items],
-        "summary": (f"{t.supply_id}: forecast demand is {'+' if ch >= 0 else ''}{ch:.0f}% vs the last 7 days; {fx(t.stock)} scenario units "
-                    f"on hand is {'below' if t.stock < t.safety else 'above'} the {fx(t.safety)} safety stock, giving {cover_txt} "
-                    f"against {lead_txt}, with {route_txt} "
-                    f"at weather index {result.weather:.2f}."),
+        "items": [
+            {
+                "supply": i.supply_id,
+                "demand_change_pct": round(demand_change_pct(i), 1),
+                "stock": round(i.stock),
+                "days_cover": None if i.days is None else round(i.days, 1),
+                "safety": round(i.safety),
+                "below_safety": i.stock < i.safety,
+                "lead_days": round(i.lead, 1) if i.route_feasible else None,
+                "theoretical_lead_days": round(i.lead, 1),
+                "route_feasible": i.route_feasible,
+            }
+            for i in items
+        ],
+        "summary": (
+            f"{t.supply_id}: forecast demand is {'+' if ch >= 0 else ''}{ch:.0f}% vs the last 7 days; {fx(t.stock)} scenario units "
+            f"on hand is {'below' if t.stock < t.safety else 'above'} the {fx(t.safety)} safety stock, giving {cover_txt} "
+            f"against {lead_txt}, with {route_txt} "
+            f"at weather index {result.weather:.2f}."
+        ),
     }

@@ -6,6 +6,7 @@ Ground: 33 points along each route and one 125 m to each side, from the Copernic
 two sides over 250 m, which is how the Indian Roads Congress classifies terrain. The height model has one value per 90 m, so short steep banks are missed.
 Weather: daily rain and strongest gust at the start, the middle and the end of each route, from the Open-Meteo archive.
 """
+
 import json
 import math
 import sys
@@ -43,19 +44,38 @@ def main():
     out = {}
     for r in routes():
         line = along(r.coords, POINTS)
-        sides = [(la + k * SIDE_KM * n / KM_PER_DEG, lo + k * SIDE_KM * e / (KM_PER_DEG * math.cos(math.radians(la)))) for la, lo, n, e in line for k in (-1, 0, 1)]
+        sides = [
+            (la + k * SIDE_KM * n / KM_PER_DEG, lo + k * SIDE_KM * e / (KM_PER_DEG * math.cos(math.radians(la)))) for la, lo, n, e in line for k in (-1, 0, 1)
+        ]
         z = http_json(f"{ELEVATION_URL}?latitude={','.join(f'{p[0]:.5f}' for p in sides)}&longitude={','.join(f'{p[1]:.5f}' for p in sides)}")["elevation"]
         slopes = [abs(z[3 * i + 2] - z[3 * i]) / (2000 * SIDE_KM) * 100 for i in range(POINTS)]
         points = [[round(line[i][0], 4), round(line[i][1], 4)] for i in (0, POINTS // 2, POINTS - 1)]
         weather = worst_by_day(http_json(weather_url(ARCHIVE_URL, points, f"start_date={days[0]}&end_date={days[-1]}")))
-        out[r.id] = {"coords": [list(c) for c in r.coords], "elevation_min_m": round(min(z[1::3])), "elevation_max_m": round(max(z[1::3])),
-                     "cross_slope_mean_pct": round(sum(slopes) / POINTS, 1), "cross_slope_max_pct": round(max(slopes), 1),
-                     "weather_points": points, "scenario_days": weather}
+        out[r.id] = {
+            "coords": [list(c) for c in r.coords],
+            "elevation_min_m": round(min(z[1::3])),
+            "elevation_max_m": round(max(z[1::3])),
+            "cross_slope_mean_pct": round(sum(slopes) / POINTS, 1),
+            "cross_slope_max_pct": round(max(slopes), 1),
+            "weather_points": points,
+            "scenario_days": weather,
+        }
         print(r.id, {k: v for k, v in out[r.id].items() if k not in ("coords", "weather_points")}, flush=True)
         time.sleep(11)
     DATA.parent.mkdir(exist_ok=True)
-    DATA.write_text(json.dumps({"fetched": date.today().isoformat(), "elevation": "Copernicus DEM GLO-90 through Open-Meteo", "weather": "Open-Meteo archive, CC BY 4.0",
-                                "routes": out}, indent=1) + "\n", encoding="utf-8")
+    DATA.write_text(
+        json.dumps(
+            {
+                "fetched": date.today().isoformat(),
+                "elevation": "Copernicus DEM GLO-90 through Open-Meteo",
+                "weather": "Open-Meteo archive, CC BY 4.0",
+                "routes": out,
+            },
+            indent=1,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

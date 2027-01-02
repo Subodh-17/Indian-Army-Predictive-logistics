@@ -17,7 +17,13 @@ const { VEHICLE_SLIDER, vehiclesToSlider, sliderToVehicles } = require(path.join
 
 test('checkApiBase accepts only same-origin values (F-01)', () => {
   for (const ok of [undefined, null, '', '   ', '/', '/backend']) assert.equal(checkApiBase(ok).ok, true, String(ok))
-  for (const bad of ['https://predictive-logistics-sih-26251.onrender.com', 'http://localhost:8000', '//api.example.com', 'HTTPS://x.y', 'api.example.com']) {
+  for (const bad of [
+    'https://predictive-logistics-sih-26251.onrender.com',
+    'http://localhost:8000',
+    '//api.example.com',
+    'HTTPS://x.y',
+    'api.example.com',
+  ]) {
     const v = checkApiBase(bad)
     assert.equal(v.ok, false, bad)
     assert.match(v.reason, /VITE_API_BASE/)
@@ -33,12 +39,12 @@ test('shortSha shortens hex commit ids and rejects anything else', () => {
 
 test('vehicle slider moves in the same direction as its readout (F-15)', () => {
   assert.deepEqual(VEHICLE_SLIDER, { min: 50, max: 100 })
-  assert.equal(vehiclesToSlider(1), 100)                       // baseline: full availability sits at the right-hand end
+  assert.equal(vehiclesToSlider(1), 100) // baseline: full availability sits at the right-hand end
   assert.equal(vehiclesToSlider(0.5), 50)
   assert.equal(sliderToVehicles(80), 0.8)
-  assert.ok(sliderToVehicles(90) > sliderToVehicles(60))      // moving right increases availability
+  assert.ok(sliderToVehicles(90) > sliderToVehicles(60)) // moving right increases availability
   for (let n = VEHICLE_SLIDER.min; n <= VEHICLE_SLIDER.max; n++) assert.equal(vehiclesToSlider(sliderToVehicles(n)), n)
-  assert.equal(sliderToVehicles(10), 0.5)                      // clamped to the API's accepted range [0.5, 1.0]
+  assert.equal(sliderToVehicles(10), 0.5) // clamped to the API's accepted range [0.5, 1.0]
   assert.equal(sliderToVehicles(150), 1)
 })
 

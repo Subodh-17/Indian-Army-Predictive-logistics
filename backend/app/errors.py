@@ -1,4 +1,5 @@
 """Application exception types with a defined HTTP mapping (see main.py error handlers)."""
+
 from __future__ import annotations
 
 

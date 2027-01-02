@@ -1,4 +1,5 @@
 """Features, metrics, baselines: leakage safety, zero-demand handling, input validation."""
+
 import math
 
 import numpy as np
@@ -19,15 +20,18 @@ def test_feature_names_match_matrix_width():
 @pytest.mark.parametrize("h", [1, 6, 7, 8, 14, 15, 29, 30])
 def test_features_never_read_the_future(h):
     """Changing every observation after the origin must not change a single feature."""
-    Y = _Y(); o = 120
+    Y = _Y()
+    o = 120
     X1, _ = F.build(Y, np.array([1]), np.array([o]), np.array([h]))
-    Y2 = Y.copy(); Y2[o + 1:, 1] = 1e6
+    Y2 = Y.copy()
+    Y2[o + 1 :, 1] = 1e6
     X2, _ = F.build(Y2, np.array([1]), np.array([o]), np.array([h]))
     assert np.array_equal(X1, X2)
 
 
 def test_seasonal_lag_index_is_in_the_past_and_same_weekday():
-    o = np.full(30, 100); h = np.arange(1, 31)
+    o = np.full(30, 100)
+    h = np.arange(1, 31)
     for j in range(1, F.N_SEASONAL + 1):
         idx = F.seasonal_lag_index(o, h, j)
         assert np.all(idx <= o) and np.all((o + h - idx) % 7 == 0) and np.all(idx >= o - 27)
@@ -37,11 +41,11 @@ def test_target_only_read_when_requested_and_bounds_checked():
     Y = _Y(T=100)
     with pytest.raises(F.InputError):
         F.build(Y, np.array([0]), np.array([95]), np.array([10]), with_target=True)
-    F.build(Y, np.array([0]), np.array([95]), np.array([10]))          # fine without target (inference)
+    F.build(Y, np.array([0]), np.array([95]), np.array([10]))  # fine without target (inference)
     with pytest.raises(F.InputError):
-        F.build(Y, np.array([0]), np.array([5]), np.array([1]))         # not enough history
+        F.build(Y, np.array([0]), np.array([5]), np.array([1]))  # not enough history
     with pytest.raises(F.InputError):
-        F.build(Y, np.array([0]), np.array([50]), np.array([31]))       # horizon too long
+        F.build(Y, np.array([0]), np.array([50]), np.array([31]))  # horizon too long
 
 
 @pytest.mark.parametrize("bad", [[1.0] * 10, [1.0] * 27 + [float("nan")], [1.0] * 27 + [-1.0], [[1.0] * 30]])

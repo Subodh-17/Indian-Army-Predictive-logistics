@@ -1,6 +1,7 @@
 """Safe artefact handling. Models are stored as LightGBM *text* files plus JSON metadata - never pickles - and are
 verified (SHA-256, schema version, feature list) before use. Any failure raises ArtifactError so callers can fall
 back to the statistical baseline and say so."""
+
 from __future__ import annotations
 
 import hashlib

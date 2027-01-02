@@ -13,8 +13,25 @@ export default function ReportButton({ scenario }: { scenario: Scenario }) {
       await download('/api/report' + qs(scenarioQs(scenario)), 'logistics-planning-report.html')
       push('Planning report downloaded', 'ok')
     } catch (e) {
-      push(e instanceof ApiError && e.status === 404 ? 'The planning report needs a newer server version.' : `The planning report could not be created. ${(e as Error).message}`, 'cr')
-    } finally { setBusy(false) }
+      push(
+        e instanceof ApiError && e.status === 404
+          ? 'The planning report needs a newer server version.'
+          : `The planning report could not be created. ${(e as Error).message}`,
+        'cr'
+      )
+    } finally {
+      setBusy(false)
+    }
   }
-  return <Btn disabled={busy} onClick={() => { void save() }} data-testid="planning-report">{busy ? 'Preparing…' : 'Download planning report'}</Btn>
+  return (
+    <Btn
+      disabled={busy}
+      onClick={() => {
+        void save()
+      }}
+      data-testid="planning-report"
+    >
+      {busy ? 'Preparing…' : 'Download planning report'}
+    </Btn>
+  )
 }

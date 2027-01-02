@@ -1,14 +1,15 @@
 """Operational commands.
 
-    python -m app.cli check-config                      validate the environment (exit 1 and list every problem)
-    python -m app.cli migrate                           apply pending migrations
-    python -m app.cli seed-scenario                     load the illustrative scenario into an EMPTY database
-    python -m app.cli grant-app-role ROLE               least-privilege grants for the application's database role
-    python -m app.cli verify-schema                     read-only check that migrations are current
-    python -m app.cli create-user NAME --role admin     create a user (password is read from the prompt or PLSD_NEW_PASSWORD)
-    python -m app.cli set-password NAME                 change a user's password (revokes their sessions)
-    python -m app.cli reset-database --confirm NAME     DESTRUCTIVE, development/test databases only
+python -m app.cli check-config                      validate the environment (exit 1 and list every problem)
+python -m app.cli migrate                           apply pending migrations
+python -m app.cli seed-scenario                     load the illustrative scenario into an EMPTY database
+python -m app.cli grant-app-role ROLE               least-privilege grants for the application's database role
+python -m app.cli verify-schema                     read-only check that migrations are current
+python -m app.cli create-user NAME --role admin     create a user (password is read from the prompt or PLSD_NEW_PASSWORD)
+python -m app.cli set-password NAME                 change a user's password (revokes their sessions)
+python -m app.cli reset-database --confirm NAME     DESTRUCTIVE, development/test databases only
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     from . import config
+
     if config.settings.is_production and config.settings.allow_db_sslmode_require:
         print(
             "WARNING: ALLOW_DB_SSLMODE_REQUIRE=1 is enabled: database TLS server certificate verification is bypassed; "
@@ -44,9 +46,12 @@ def main(argv: list[str] | None = None) -> int:
         )
     if a.cmd == "check-config":
         s = config.settings
-        print(f"configuration OK: env={s.app_env} database={config.database_target(s.database_url)} cors={list(s.cors_origins)} docs={s.enable_api_docs} cookie_secure={s.cookie_secure}")
+        print(
+            f"configuration OK: env={s.app_env} database={config.database_target(s.database_url)} cors={list(s.cors_origins)} docs={s.enable_api_docs} cookie_secure={s.cookie_secure}"
+        )
         return 0
     from . import migrate
+
     if a.cmd == "migrate":
         done = migrate.migrate()
         print("applied:", ", ".join(done) if done else "nothing (up to date)", "| version:", migrate.current_version(migrate.migration_url()))
@@ -67,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     from . import auth, models as m, security as sec
     from .database import system_session
+
     password = os.environ.get("PLSD_NEW_PASSWORD") or getpass.getpass("Password: ")
     with system_session() as db:
         if a.cmd == "create-user":
@@ -76,13 +82,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "set-password":
             from sqlalchemy import select
+
             u = db.scalar(select(m.UserRow).where(m.UserRow.username == a.username.strip().lower()))
             if u is None:
                 print("no such user", file=sys.stderr)
                 return 1
             sec.validate_new_password(password, u.username)
             u.password_hash = sec.hash_password(password, config.settings.password_scrypt_log_n)
-            u.token_version = m.UserRow.token_version + 1          # in SQL: a session issued while we were hashing must be revoked too
+            u.token_version = m.UserRow.token_version + 1  # in SQL: a session issued while we were hashing must be revoked too
             db.commit()
             auth.audit(None, "password_set_cli", "success", target=u.username)
             print("password updated; existing sessions revoked")
@@ -92,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def run() -> int:
     from .observability import scrub
+
     try:
         return main()
     except Exception as e:  # noqa: BLE001 - print a clean message instead of a traceback for operational errors

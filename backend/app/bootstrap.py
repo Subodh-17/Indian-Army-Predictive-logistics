@@ -1,5 +1,6 @@
 """Start-up: wait for PostgreSQL, apply migrations, seed an empty database (only when allowed), ensure an administrator exists,
 compute forecasts and refresh the baseline tables."""
+
 from __future__ import annotations
 
 import logging
@@ -13,8 +14,8 @@ from .database import AUTH_RETRY_INTERVAL_SECONDS, engine, is_auth_or_breaker_er
 from .observability import metrics, scrub
 
 log = logging.getLogger("logistics.bootstrap")
-_lock = threading.Lock()          # one bootstrap at a time (start-up attempt vs. background retry)
-_state_lock = threading.Lock()    # protects _state reads/writes across threads
+_lock = threading.Lock()  # one bootstrap at a time (start-up attempt vs. background retry)
+_state_lock = threading.Lock()  # protects _state reads/writes across threads
 _state = {"ready": False, "attempts": 0, "retrying": False, "last_success_at": None, "last_error": None}
 RETRY_INTERVAL_SECONDS = 5.0
 
@@ -62,13 +63,15 @@ def initialise() -> dict:
         if config.settings.auto_migrate:
             applied = migrate.migrate()
         else:
-            migrate.verify_schema()          # least-privilege mode: the application role never alters the schema
+            migrate.verify_schema()  # least-privilege mode: the application role never alters the schema
             applied = []
         seeded = False
         if not _scenario_present():
             if not config.AUTO_SEED_SCENARIO:
-                raise RuntimeError("the database holds no scenario data and AUTO_SEED_SCENARIO=0; load data first or set AUTO_SEED_SCENARIO=1 "
-                                   "to load the illustrative scenario (it is fictional and is not operational data)")
+                raise RuntimeError(
+                    "the database holds no scenario data and AUTO_SEED_SCENARIO=0; load data first or set AUTO_SEED_SCENARIO=1 "
+                    "to load the illustrative scenario (it is fictional and is not operational data)"
+                )
             seeded = migrate.seed_scenario()
         with system_session() as db:
             admin_state = auth.ensure_bootstrap_admin(db)
@@ -83,7 +86,14 @@ def initialise() -> dict:
         return {"migrations_applied": applied, "scenario_seeded": seeded, "forecast_rows_created": n, "admin": admin_state}
 
 
-def retry_until_ready(interval: float = RETRY_INTERVAL_SECONDS, max_attempts: int | None = None, sleep=time.sleep, backoff: bool = False, max_interval: float = 30.0, auth_interval: float = AUTH_RETRY_INTERVAL_SECONDS) -> int:
+def retry_until_ready(
+    interval: float = RETRY_INTERVAL_SECONDS,
+    max_attempts: int | None = None,
+    sleep=time.sleep,
+    backoff: bool = False,
+    max_interval: float = 30.0,
+    auth_interval: float = AUTH_RETRY_INTERVAL_SECONDS,
+) -> int:
     """Keep calling initialise() until it succeeds (returns the number of retries used). Raises RuntimeError after max_attempts."""
     tries = 0
     current_interval = interval

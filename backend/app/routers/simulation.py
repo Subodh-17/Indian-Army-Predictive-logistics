@@ -18,8 +18,15 @@ def run(body: ScenarioIn, request: Request, p: auth.Principal = Depends(auth.ope
     """Recalculate shortage locations, inventory risk, ETA, route risk, transport capacity, allocation and recommendations
     for a scenario; returns before/after metrics and explanations. The run is stored in simulation_runs."""
     snap = snapshot_cache.get_snapshot(db)
-    prm = Params(body.demand_increase, body.weather_severity, body.road_degradation, body.vehicle_availability,
-                 id_tuple(body.closed_routes), id_tuple(body.closed_depots), body.delay_days)
+    prm = Params(
+        body.demand_increase,
+        body.weather_severity,
+        body.road_degradation,
+        body.vehicle_availability,
+        id_tuple(body.closed_routes),
+        id_tuple(body.closed_depots),
+        body.delay_days,
+    )
     check_ids(snap, prm)
     out = sim.run(snap, prm)
     # Only `simulation_runs` is written, which the cached Snapshot never reads, so the cache stays warm.
@@ -43,11 +50,22 @@ def runs(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
 
 HIGHER_IS_BETTER = {"mean_days_cover", "transport_capacity"}
 # Only figures that do not add quantities of different supplies together.
-LABELS = {"critical_items": "Critical items", "warning_items": "Warning items", "shortage_locations": "Locations at shortage risk", "overall_risk_index": "Overall risk index",
-          "mean_days_cover": "Mean days of supply", "transport_capacity": "Fleet capacity (scenario units)",
-          "unmet_items": "Needs not fully covered", "critical_below_minimum": "Critical items below minimum",
-          "smaller_deliveries": "Deliveries smaller than in the baseline plan", "out_before_delivery": "Needs that run out before a delivery arrives",
-          "unreachable_needs": "Needs that no route can reach", "mean_route_risk": "Mean route risk", "mean_eta_delay_h": "Mean ETA delay (h)", "weather_index": "Weather index"}
+LABELS = {
+    "critical_items": "Critical items",
+    "warning_items": "Warning items",
+    "shortage_locations": "Locations at shortage risk",
+    "overall_risk_index": "Overall risk index",
+    "mean_days_cover": "Mean days of supply",
+    "transport_capacity": "Fleet capacity (scenario units)",
+    "unmet_items": "Needs not fully covered",
+    "critical_below_minimum": "Critical items below minimum",
+    "smaller_deliveries": "Deliveries smaller than in the baseline plan",
+    "out_before_delivery": "Needs that run out before a delivery arrives",
+    "unreachable_needs": "Needs that no route can reach",
+    "mean_route_risk": "Mean route risk",
+    "mean_eta_delay_h": "Mean ETA delay (h)",
+    "weather_index": "Weather index",
+}
 
 
 @router.get("/compare")
@@ -69,10 +87,16 @@ def compare(a: int = Query(..., ge=1), b: int = Query(..., ge=1), db: Session = 
                 d = round(vb - va, 3)
                 pct = None if va == 0 else round(100 * d / abs(va), 1)
                 better = "same" if d == 0 else (("b" if d > 0 else "a") if k in HIGHER_IS_BETTER else ("a" if d > 0 else "b"))
-            metrics.append({"metric": k, "label": LABELS[k], "a": va, "b": vb, "delta": d, "delta_pct": pct,
-                            "better": better if k != "weather_index" else "same"})
+            metrics.append(
+                {"metric": k, "label": LABELS[k], "a": va, "b": vb, "delta": d, "delta_pct": pct, "better": better if k != "weather_index" else "same"}
+            )
     same = ra["before"] == rb["before"]
-    return {"a": {"id": a, "created_at": ra["created_at"], "params": ra["params"]}, "b": {"id": b, "created_at": rb["created_at"], "params": rb["params"]},
-            "same_baseline": same, "metrics": metrics,
-            "note": "Both runs start from the same baseline state; differences are caused by the scenario settings. Critical items and the risk index measure days of stock and routes; they do not show how much is delivered." if same else
-                    "WARNING: the baseline state differed between the two runs (stock, events or the planning rules changed in between), so differences mix scenario effects and baseline changes."}
+    return {
+        "a": {"id": a, "created_at": ra["created_at"], "params": ra["params"]},
+        "b": {"id": b, "created_at": rb["created_at"], "params": rb["params"]},
+        "same_baseline": same,
+        "metrics": metrics,
+        "note": "Both runs start from the same baseline state; differences are caused by the scenario settings. Critical items and the risk index measure days of stock and routes; they do not show how much is delivered."
+        if same
+        else "WARNING: the baseline state differed between the two runs (stock, events or the planning rules changed in between), so differences mix scenario effects and baseline changes.",
+    }

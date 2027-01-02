@@ -1,6 +1,7 @@
 [tool.ruff]
 line-length = 160
 target-version = "py311"
+extend-exclude = ["*.md"]  # reports stay as they were written
 
 [tool.ruff.lint]
 select = ["E9", "F", "B"]

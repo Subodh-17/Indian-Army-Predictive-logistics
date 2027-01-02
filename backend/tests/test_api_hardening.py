@@ -1,4 +1,5 @@
 """API error handling, input validation, security headers, CORS, rate limiting, transactional behaviour, health layering and observability."""
+
 import json
 import logging
 
@@ -14,17 +15,39 @@ IOT = dict(device_id="ESP32-SIM-01", tag_id="RFID-SIM-1234", event_type="ISSUE",
 
 
 # --------------------------------------------------------------------------------------------------------------- unseen identifiers
-@pytest.mark.parametrize("url", ["/api/forecast?location=NOPE", "/api/forecast?supply=NOPE", "/api/inventory?location=NOPE", "/api/inventory?supply=NOPE",
-                                 "/api/locations/NOPE", "/api/routes/compare?destination=NOPE", "/api/inventory/projection?location=NOPE&supply=Food"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/forecast?location=NOPE",
+        "/api/forecast?supply=NOPE",
+        "/api/inventory?location=NOPE",
+        "/api/inventory?supply=NOPE",
+        "/api/locations/NOPE",
+        "/api/routes/compare?destination=NOPE",
+        "/api/inventory/projection?location=NOPE&supply=Food",
+    ],
+)
 def test_unknown_identifiers_give_404_not_500_or_empty_success(client, url):
     r = client.get(url)
     assert r.status_code == 404, (url, r.status_code, r.text[:100])
     assert r.json()["code"] == "HTTP_404"
 
 
-@pytest.mark.parametrize("url", ["/api/forecast?horizon=999", "/api/forecast?horizon=0", "/api/forecast?horizon=abc", "/api/iot/events?limit=-5",
-                                 "/api/iot/events?limit=100000", "/api/simulation/runs?limit=0", "/api/priority?limit=-1", "/api/inventory?demand=9",
-                                 "/api/inventory?risk=EXPLODING", "/api/inventory?vehicles=0.1"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/forecast?horizon=999",
+        "/api/forecast?horizon=0",
+        "/api/forecast?horizon=abc",
+        "/api/iot/events?limit=-5",
+        "/api/iot/events?limit=100000",
+        "/api/simulation/runs?limit=0",
+        "/api/priority?limit=-1",
+        "/api/inventory?demand=9",
+        "/api/inventory?risk=EXPLODING",
+        "/api/inventory?vehicles=0.1",
+    ],
+)
 def test_out_of_range_parameters_are_rejected_not_silently_corrected(client, url):
     assert client.get(url).status_code == 422, url
 
@@ -37,9 +60,18 @@ def test_sql_metacharacters_in_filters_are_inert(client):
 
 
 def test_request_bodies_are_validated_strictly(operator_client):
-    bad = [dict(IOT, quantity=-1), dict(IOT, quantity=1e12), dict(IOT, event_type="STEAL"), dict(IOT, device_id="<script>alert(1)</script>"),
-           dict(IOT, tag_id="a b"), dict(IOT, location_id="x'; drop"), dict(IOT, simulated=False), dict(IOT, id=1), dict(IOT, note="n" * 500),
-           {k: v for k, v in IOT.items() if k != "supply_id"}]
+    bad = [
+        dict(IOT, quantity=-1),
+        dict(IOT, quantity=1e12),
+        dict(IOT, event_type="STEAL"),
+        dict(IOT, device_id="<script>alert(1)</script>"),
+        dict(IOT, tag_id="a b"),
+        dict(IOT, location_id="x'; drop"),
+        dict(IOT, simulated=False),
+        dict(IOT, id=1),
+        dict(IOT, note="n" * 500),
+        {k: v for k, v in IOT.items() if k != "supply_id"},
+    ]
     for b in bad:
         assert operator_client.post("/api/iot/update", json=b).status_code == 422, b
     for b in [{"demand_increase": 0.9}, {"demand_increase": "abc"}, {"vehicle_availability": 0.1}, {"unknown": 1}]:
@@ -77,11 +109,12 @@ def test_failure_after_the_stock_update_rolls_everything_back(operator_client, c
 
     def boom(*a, **k):
         raise ValueError("simulated failure while refreshing derived tables")
+
     monkeypatch.setattr(repo, "persist_baseline", boom)
     r = operator_client.post("/api/iot/update", json=IOT)
     assert r.status_code == 500 and r.json()["code"] == "INTERNAL_ERROR"
-    assert "simulated failure" not in r.text and "Traceback" not in r.text            # no internals to the caller
-    assert _stock() == stock0 and _n_events() == ev0                                   # stock and event log untouched
+    assert "simulated failure" not in r.text and "Traceback" not in r.text  # no internals to the caller
+    assert _stock() == stock0 and _n_events() == ev0  # stock and event log untouched
     monkeypatch.undo()
     assert operator_client.post("/api/iot/update", json=IOT).status_code == 200 and _stock() == stock0 - 50
 
@@ -97,10 +130,11 @@ def test_batch_simulation_is_all_or_nothing(operator_client, client, monkeypatch
         if calls["n"] == 3:
             raise RuntimeError("boom")
         return real(*a, **k)
+
     monkeypatch.setattr(repo, "persist_baseline", fail_on_third)
     assert operator_client.post("/api/iot/simulate", json={"count": 5}).status_code in (500, 503)
     monkeypatch.undo()
-    assert _n_events() == ev0 and _stock() == stock0                                   # events 1 and 2 were rolled back as well
+    assert _n_events() == ev0 and _stock() == stock0  # events 1 and 2 were rolled back as well
 
 
 def test_inventory_reset_is_atomic(client, operator_client, monkeypatch):
@@ -109,7 +143,7 @@ def test_inventory_reset_is_atomic(client, operator_client, monkeypatch):
     monkeypatch.setattr(repo, "persist_baseline", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
     assert client.post("/api/iot/reset").status_code in (500, 503)
     monkeypatch.undo()
-    assert _stock() == low and _n_events() >= 1                                        # nothing half-reset
+    assert _stock() == low and _n_events() >= 1  # nothing half-reset
     assert client.post("/api/iot/reset").status_code == 200 and _n_events() == 0
 
 
@@ -119,7 +153,7 @@ def test_security_headers_and_request_id(anon_client):
     h = r.headers
     assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY" and h["referrer-policy"] == "strict-origin-when-cross-origin"
     assert h["cache-control"] == "no-store" and "permissions-policy" in h and h["x-request-id"] == "abcd-1234-efgh"
-    assert anon_client.get("/api/health/live", headers={"X-Request-ID": "bad id\r\ninjected"}).headers["x-request-id"] != "bad id"   # unsafe ids replaced
+    assert anon_client.get("/api/health/live", headers={"X-Request-ID": "bad id\r\ninjected"}).headers["x-request-id"] != "bad id"  # unsafe ids replaced
 
 
 def test_cors_allows_only_configured_origins_and_never_wildcard(anon_client):
@@ -135,11 +169,12 @@ def test_unhandled_exception_returns_generic_error_with_reference(client, monkey
     monkeypatch.setattr(repo, "load_snapshot", lambda db: (_ for _ in ()).throw(ZeroDivisionError("internal detail /srv/app/secret.py")))
     r = client.get("/api/locations")
     assert r.status_code == 500 and r.json()["code"] == "INTERNAL_ERROR" and "secret.py" not in r.text
-    assert r.headers["x-request-id"] in r.json()["detail"]                              # the reference matches the log line
+    assert r.headers["x-request-id"] in r.json()["detail"]  # the reference matches the log line
 
 
 def test_runtime_not_ready_message_is_generic(client, monkeypatch):
     from app.errors import NotReadyError
+
     monkeypatch.setattr(repo, "load_snapshot", lambda db: (_ for _ in ()).throw(NotReadyError("PostgreSQL not reachable at 10.1.2.3 user=svc")))
     r = client.get("/api/locations")
     assert r.status_code == 503 and r.json()["code"] == "NOT_READY" and "10.1.2.3" not in r.text
@@ -156,10 +191,10 @@ def test_plain_runtime_error_is_a_500_defect_not_a_503_outage(client, monkeypatc
 def test_general_and_write_rate_limits(anon_client, operator_client, monkeypatch):
     monkeypatch.setattr(app_main, "_rate", SlidingWindowLimiter(5, 60))
     codes = [anon_client.get("/api/auth/me").status_code for _ in range(8)]
-    assert codes[:5] == [401] * 5 and codes[5:] == [429] * 3                           # throttled before authentication work is done
+    assert codes[:5] == [401] * 5 and codes[5:] == [429] * 3  # throttled before authentication work is done
     r = anon_client.get("/api/auth/me")
     assert r.json()["code"] == "RATE_LIMITED" and int(r.headers["retry-after"]) >= 1
-    assert anon_client.get("/api/health/live").status_code == 200                      # probes are never throttled
+    assert anon_client.get("/api/health/live").status_code == 200  # probes are never throttled
     monkeypatch.setattr(app_main, "_rate", SlidingWindowLimiter(1000, 60))
     monkeypatch.setattr(app_main, "_rate_write", SlidingWindowLimiter(2, 60))
     codes = [operator_client.post("/api/simulation/run", json={}).status_code for _ in range(4)]
@@ -242,6 +277,7 @@ def test_adversarial_backslash_path_does_not_freeze_api_or_liveness(anon_client)
 def test_inference_failures_and_fallbacks_are_counted(client, monkeypatch):
     from app.services import model_service as ms
     from app.observability import metrics
+
     before = metrics.snapshot()["counters"].get("forecast_fallbacks_to_statistical", 0)
     ms.force_statistical("RuntimeError: simulated")
     try:
@@ -249,7 +285,7 @@ def test_inference_failures_and_fallbacks_are_counted(client, monkeypatch):
         assert c["model_state"]["fallback_reason"].startswith("trained model failed at run time")
         assert client.get("/api/health").json()["components"]["forecast_model"]["status"] == "fallback_to_statistical"
     finally:
-        client.post("/api/forecast/recompute")                                              # admin recompute clears the sticky fallback
+        client.post("/api/forecast/recompute")  # admin recompute clears the sticky fallback
     assert metrics.snapshot()["counters"]["forecast_fallbacks_to_statistical"] == before + 1
     assert client.get("/api/health").json()["components"]["forecast_model"]["status"] != "fallback_to_statistical"
 
@@ -257,6 +293,7 @@ def test_inference_failures_and_fallbacks_are_counted(client, monkeypatch):
 # ----------------------------------------------------------------------------------------------------------------- logging hygiene
 def test_logs_never_contain_credentials(client, caplog):
     from app.observability import scrub
+
     assert "hunter2" not in scrub("password=hunter2 token: abc.def.ghi") and "s3cr3t" not in scrub("postgresql+psycopg://svc:s3cr3t@db:5432/x")
     with caplog.at_level(logging.DEBUG):
         client.post("/api/auth/login", json={"username": "t_viewer", "password": "wrong-password-LOGGED?"})
@@ -277,6 +314,7 @@ def test_cli_errors_are_scrubbed(monkeypatch, capsys):
 
 def test_json_log_line_shape_and_redaction():
     from app.observability import JsonFormatter, request_id_var
+
     request_id_var.set("req-123")
     rec = logging.LogRecord("x", logging.INFO, __file__, 1, "login attempt token=abc123", (), None)
     rec.password = "hunter2"
@@ -286,14 +324,21 @@ def test_json_log_line_shape_and_redaction():
 
 # ------------------------------------------------------------------------------------------------------------ production profile
 def test_production_profile_disables_interactive_docs_and_enables_hsts():
-    s = config.load({"APP_ENV": "production", "DATABASE_URL": "postgresql+psycopg://svc:Zk7!pQ2vL9xTn4Rw@db:5432/x", "JWT_SECRET": "k3J9-vB2mQx7LpZ4tR8nW1yH6cF0dS5aG-uE",
-                     "CORS_ORIGINS": "https://a.example.org"})
+    s = config.load(
+        {
+            "APP_ENV": "production",
+            "DATABASE_URL": "postgresql+psycopg://svc:Zk7!pQ2vL9xTn4Rw@db:5432/x",
+            "JWT_SECRET": "k3J9-vB2mQx7LpZ4tR8nW1yH6cF0dS5aG-uE",
+            "CORS_ORIGINS": "https://a.example.org",
+        }
+    )
     assert s.enable_api_docs is False and s.cookie_secure is True
 
 
 def test_docs_are_not_exposed_when_disabled(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     off = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     c = TestClient(off)
     assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
@@ -301,6 +346,7 @@ def test_docs_are_not_exposed_when_disabled(monkeypatch):
 
 def test_public_registry_status_strips_sha256_without_mutating_source():
     from app.services import model_service as ms
+
     full = ms.registry_status()
     pub = app_main._public_registry_status()
     for sec_name in ("demand_forecast", "shortage_risk"):

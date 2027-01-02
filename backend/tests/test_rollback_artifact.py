@@ -12,6 +12,7 @@ Covers:
   5. Fail-closed preconditions: clean 0004, missing 0004, future version 0007, owned object on plsd_app,
      and SUPERUSER flag on plsd_app (all abort atomically without mutation).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -51,17 +52,38 @@ def _handle_setup_error(label: str, exc: psycopg.Error) -> None:
         pytest.fail("REQUIRE_DB=1 and " + msg)
     pytest.skip(msg)
 
+
 ALL_APP_TABLES = (
-    "alerts", "allocations", "audit_log", "consumption", "depots", "forecasts",
-    "inventory", "iot_events", "locations", "priority_scores", "routes",
-    "schema_migrations", "simulation_runs", "supplies", "terrain", "users",
-    "vehicles", "weather",
+    "alerts",
+    "allocations",
+    "audit_log",
+    "consumption",
+    "depots",
+    "forecasts",
+    "inventory",
+    "iot_events",
+    "locations",
+    "priority_scores",
+    "routes",
+    "schema_migrations",
+    "simulation_runs",
+    "supplies",
+    "terrain",
+    "users",
+    "vehicles",
+    "weather",
 )
 
 ALL_SEQUENCES = (
-    "alerts_id_seq", "allocations_id_seq", "audit_log_id_seq",
-    "consumption_id_seq", "forecasts_id_seq", "iot_events_id_seq",
-    "priority_scores_id_seq", "simulation_runs_id_seq", "users_id_seq",
+    "alerts_id_seq",
+    "allocations_id_seq",
+    "audit_log_id_seq",
+    "consumption_id_seq",
+    "forecasts_id_seq",
+    "iot_events_id_seq",
+    "priority_scores_id_seq",
+    "simulation_runs_id_seq",
+    "users_id_seq",
 )
 
 
@@ -103,23 +125,10 @@ def _copy_migrations_up_to(tmp_path: Path, max_version: str, label: str) -> Path
 
 def _snapshot_app_data(dsn: str) -> dict:
     with psycopg.connect(dsn, autocommit=True) as c:
-        counts = {
-            t: c.execute(f'SELECT count(*) FROM public."{t}"').fetchone()[0]
-            for t in ALL_APP_TABLES
-            if t != "schema_migrations"
-        }
-        migrations = c.execute(
-            "SELECT version, name, checksum, applied_at, adopted "
-            "FROM public.schema_migrations ORDER BY version"
-        ).fetchall()
-        users = c.execute(
-            "SELECT id, username, password_hash, role, is_active, token_version "
-            "FROM public.users ORDER BY id"
-        ).fetchall()
-        audit = c.execute(
-            "SELECT id, actor, action, target, outcome, client_ip, detail "
-            "FROM public.audit_log ORDER BY id"
-        ).fetchall()
+        counts = {t: c.execute(f'SELECT count(*) FROM public."{t}"').fetchone()[0] for t in ALL_APP_TABLES if t != "schema_migrations"}
+        migrations = c.execute("SELECT version, name, checksum, applied_at, adopted FROM public.schema_migrations ORDER BY version").fetchall()
+        users = c.execute("SELECT id, username, password_hash, role, is_active, token_version FROM public.users ORDER BY id").fetchall()
+        audit = c.execute("SELECT id, actor, action, target, outcome, client_ip, detail FROM public.audit_log ORDER BY id").fetchall()
     return {"counts": counts, "migrations": migrations, "users": users, "audit": audit}
 
 
@@ -171,9 +180,9 @@ def _assert_no_public_or_api_grants(dsn: str, check_api_roles: bool = True) -> N
             for r in ("anon", "authenticated"):
                 if not c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)).fetchone():
                     continue
-                assert not c.execute(
-                    "SELECT pg_catalog.has_schema_privilege(%s, 'public', 'USAGE, CREATE')", (r,)
-                ).fetchone()[0], f"{r} unexpectedly regained schema public privilege"
+                assert not c.execute("SELECT pg_catalog.has_schema_privilege(%s, 'public', 'USAGE, CREATE')", (r,)).fetchone()[0], (
+                    f"{r} unexpectedly regained schema public privilege"
+                )
                 for t in ALL_APP_TABLES + ("v_consumption_enriched",):
                     assert not c.execute(
                         "SELECT pg_catalog.has_table_privilege(%s, %s, %s)",
@@ -204,8 +213,7 @@ def _assert_runtime_roles_locked(dsn: str, db_name: str) -> None:
     with psycopg.connect(dsn, autocommit=True) as c:
         for r in ("plsd_app", "plsd_worker"):
             row = c.execute(
-                "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls "
-                "FROM pg_catalog.pg_roles WHERE rolname = %s",
+                "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = %s",
                 (r,),
             ).fetchone()
             if row is None:
@@ -213,9 +221,7 @@ def _assert_runtime_roles_locked(dsn: str, db_name: str) -> None:
             assert row == (False, False, False, False, False), f"role {r} flags not locked: {row}"
 
             owned = c.execute(
-                "SELECT count(*) FROM pg_catalog.pg_shdepend sh "
-                "JOIN pg_catalog.pg_roles gr ON gr.oid = sh.refobjid "
-                "WHERE gr.rolname = %s AND sh.deptype = 'o'",
+                "SELECT count(*) FROM pg_catalog.pg_shdepend sh JOIN pg_catalog.pg_roles gr ON gr.oid = sh.refobjid WHERE gr.rolname = %s AND sh.deptype = 'o'",
                 (r,),
             ).fetchone()[0]
             assert owned == 0, f"role {r} unexpectedly owns {owned} object(s)"
@@ -268,8 +274,7 @@ def _role_snapshot(extra_roles: tuple[str, ...] = ()):
     with psycopg.connect(_admin_dsn(), autocommit=True) as c:
         for r in tracked:
             row = c.execute(
-                "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls "
-                "FROM pg_catalog.pg_roles WHERE rolname = %s",
+                "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = %s",
                 (r,),
             ).fetchone()
             saved[r] = tuple(row) if row is not None else None
@@ -282,13 +287,15 @@ def _role_snapshot(extra_roles: tuple[str, ...] = ()):
                     c.execute(f"DROP ROLE IF EXISTS {r}")
                 else:
                     if c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)).fetchone():
-                        flags = " ".join([
-                            "LOGIN" if prev[0] else "NOLOGIN",
-                            "SUPERUSER" if prev[1] else "NOSUPERUSER",
-                            "CREATEDB" if prev[2] else "NOCREATEDB",
-                            "CREATEROLE" if prev[3] else "NOCREATEROLE",
-                            "BYPASSRLS" if prev[4] else "NOBYPASSRLS",
-                        ])
+                        flags = " ".join(
+                            [
+                                "LOGIN" if prev[0] else "NOLOGIN",
+                                "SUPERUSER" if prev[1] else "NOSUPERUSER",
+                                "CREATEDB" if prev[2] else "NOCREATEDB",
+                                "CREATEROLE" if prev[3] else "NOCREATEROLE",
+                                "BYPASSRLS" if prev[4] else "NOBYPASSRLS",
+                            ]
+                        )
                         c.execute(f"ALTER ROLE {r} {flags}")
 
 
@@ -314,17 +321,11 @@ def test_rollback_artifact_location_static_safety_and_drift_guard():
     assert not re.search(r"\bGRANT\b[^;]*\bTO\b[^;]*\b(PUBLIC|anon|authenticated)\b", code, re.IGNORECASE), (
         "rollback must NEVER grant privileges back to PUBLIC, anon, or authenticated"
     )
-    assert not re.search(r"\bDROP\s+ROLE\b", code, re.IGNORECASE), (
-        "rollback must lock roles with NOLOGIN instead of blind DROP ROLE"
-    )
+    assert not re.search(r"\bDROP\s+ROLE\b", code, re.IGNORECASE), "rollback must lock roles with NOLOGIN instead of blind DROP ROLE"
     assert "audit_backup_20261212" not in code.lower(), "rollback must not depend on ad-hoc backup schema"
-    assert not re.search(r"security_invoker\s*=\s*false", code, re.IGNORECASE), (
-        "rollback must not downgrade v_consumption_enriched back to SECURITY DEFINER"
-    )
+    assert not re.search(r"security_invoker\s*=\s*false", code, re.IGNORECASE), "rollback must not downgrade v_consumption_enriched back to SECURITY DEFINER"
     code_no_literals = re.sub(r"'(?:''|[^'])*'", "''", code)
-    assert not re.search(r"\bTRUNCATE\b|\bDROP\s+TABLE\b", code_no_literals, re.IGNORECASE), (
-        "rollback must never truncate or drop application tables"
-    )
+    assert not re.search(r"\bTRUNCATE\b|\bDROP\s+TABLE\b", code_no_literals, re.IGNORECASE), "rollback must never truncate or drop application tables"
 
 
 def test_hosted_like_full_rollback_least_privilege_and_reapply(db_available, tmp_path):
@@ -457,9 +458,7 @@ def test_hosted_like_full_rollback_least_privilege_and_reapply(db_available, tmp
                 c.execute("ALTER ROLE plsd_app NOLOGIN")
 
             with psycopg.connect(owner_url, autocommit=True) as c:
-                assert c.execute(
-                    "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'app_internal'"
-                ).fetchone() is None
+                assert c.execute("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'app_internal'").fetchone() is None
                 rls_rows = c.execute(
                     "SELECT c.relname, c.relrowsecurity FROM pg_catalog.pg_class c "
                     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
@@ -468,8 +467,7 @@ def test_hosted_like_full_rollback_least_privilege_and_reapply(db_available, tmp
                 ).fetchall()
                 assert len(rls_rows) == 18 and all(r[1] is False for r in rls_rows)
                 pols = c.execute(
-                    "SELECT policyname, tablename FROM pg_catalog.pg_policies "
-                    "WHERE schemaname = 'public' AND tablename = ANY(%s)",
+                    "SELECT policyname, tablename FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = ANY(%s)",
                     (list(ALL_APP_TABLES),),
                 ).fetchall()
                 assert not pols
@@ -564,8 +562,7 @@ def test_superuser_ci_topology_terminates_sessions_and_cleans_memberships(db_ava
                 ).fetchone()[0]
                 assert srs_rls is False
                 srs_pols = c.execute(
-                    "SELECT policyname FROM pg_catalog.pg_policies "
-                    "WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' AND policyname LIKE 'plsd_%'"
+                    "SELECT policyname FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' AND policyname LIKE 'plsd_%'"
                 ).fetchall()
                 assert not srs_pols
 
@@ -626,13 +623,8 @@ def test_partial_migration_0005_only_and_manual_artifact_recovery(db_available, 
                 c.execute(rollback_sql)
 
             with psycopg.connect(url, autocommit=True) as c:
-                assert c.execute(
-                    "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'app_internal'"
-                ).fetchone() is None
-                assert not c.execute(
-                    "SELECT policyname FROM pg_catalog.pg_policies "
-                    "WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'"
-                ).fetchall()
+                assert c.execute("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'app_internal'").fetchone() is None
+                assert not c.execute("SELECT policyname FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'").fetchall()
             assert _snapshot_app_data(url) == before
 
             # Full forward migration succeeds after partial recovery.
@@ -681,10 +673,7 @@ def test_precondition_failures_abort_atomically_without_mutation(db_available, t
 
             # Subtest C: unexpected future version 0007 blocks rollback atomically.
             with psycopg.connect(url, autocommit=True) as c:
-                c.execute(
-                    "INSERT INTO public.schema_migrations (version, name, checksum) "
-                    "VALUES ('0007', 'future_probe', '00')"
-                )
+                c.execute("INSERT INTO public.schema_migrations (version, name, checksum) VALUES ('0007', 'future_probe', '00')")
                 with pytest.raises(psycopg.errors.RaiseException, match="newer than 0006"):
                     c.execute(rollback_sql)
                 c.execute("ROLLBACK")
@@ -700,9 +689,7 @@ def test_precondition_failures_abort_atomically_without_mutation(db_available, t
                 c.execute("ROLLBACK")
                 # Confirm zero side effects occurred.
                 assert c.execute("SELECT max(version) FROM public.schema_migrations").fetchone()[0] == "0006"
-                assert c.execute(
-                    "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'app_internal'"
-                ).fetchone() is not None
+                assert c.execute("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'app_internal'").fetchone() is not None
                 c.execute("DROP TABLE public._rb_owned_probe")
 
             # Subtest E: SUPERUSER role flag on plsd_app blocks rollback atomically.

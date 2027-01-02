@@ -1,4 +1,5 @@
 """Regression tests for degraded forecast metadata and location insight selection (no DB required)."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

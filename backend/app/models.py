@@ -1,4 +1,5 @@
 """SQLAlchemy ORM models for the PostgreSQL/PostGIS schema defined by db/migrations (all scenario data is fictional and simulated)."""
+
 from __future__ import annotations
 
 from datetime import date, datetime

@@ -1,5 +1,6 @@
 """Fresh initialisation, repeatability, checksum protection, atomicity, adoption of a V5 database, guarded seeding and referential integrity.
 Runs in a throw-away database created (and dropped) by the test itself; the application's own test database is never touched."""
+
 import re
 import shutil
 import threading
@@ -51,8 +52,8 @@ def q(url, sql, *a):
 def test_fresh_database_initialises_and_is_repeatable(scratch):
     done = migrate.migrate(scratch)
     assert done == ["0001", "0002", "0003", "0004", "0005", "0006"] and migrate.current_version(scratch) == "0006"
-    assert migrate.migrate(scratch) == []                                    # second run: nothing to do
-    assert migrate.seed_scenario(scratch) is True and migrate.seed_scenario(scratch) is False     # seeding is also repeatable
+    assert migrate.migrate(scratch) == []  # second run: nothing to do
+    assert migrate.seed_scenario(scratch) is True and migrate.seed_scenario(scratch) is False  # seeding is also repeatable
     assert q(scratch, "select count(*) from consumption")[0][0] == 5500
     assert q(scratch, "select count(*) from schema_migrations")[0][0] == 6
 
@@ -73,10 +74,10 @@ def test_failed_migration_rolls_back_completely(scratch, tmp_path):
     (d / "0099_broken.sql").write_text("CREATE TABLE half_done (id int);\nINSERT INTO half_done VALUES (1);\nSELECT 1/0;\n")
     with pytest.raises(psycopg.Error):
         migrate.migrate(scratch, d)
-    assert q(scratch, "select to_regclass('public.half_done')")[0][0] is None            # nothing from the failed file survives
+    assert q(scratch, "select to_regclass('public.half_done')")[0][0] is None  # nothing from the failed file survives
     assert q(scratch, "select count(*) from schema_migrations where version='0099'")[0][0] == 0
     (d / "0099_broken.sql").write_text("CREATE TABLE fixed_ok (id int);\n")
-    assert migrate.migrate(scratch, d) == ["0099"]                                         # and it can be retried once fixed
+    assert migrate.migrate(scratch, d) == ["0099"]  # and it can be retried once fixed
 
 
 def test_migration_is_retried_after_a_deadlock(scratch, tmp_path, caplog):
@@ -86,7 +87,7 @@ def test_migration_is_retried_after_a_deadlock(scratch, tmp_path, caplog):
     (tmp_path / "0002_locks.sql").write_text("LOCK TABLE a;\nSELECT pg_sleep(1);\nLOCK TABLE b;\nCREATE TABLE done (id int);\n")
     errors = []
     with psycopg.connect(migrate.dsn_of(scratch)) as other, psycopg.connect(migrate.dsn_of(scratch), autocommit=True) as watch:
-        other.execute("SET deadlock_timeout = '60s'")                                      # so PostgreSQL always cancels the migration, not this session
+        other.execute("SET deadlock_timeout = '60s'")  # so PostgreSQL always cancels the migration, not this session
         other.execute("LOCK TABLE b")
 
         def take_a():
@@ -106,7 +107,7 @@ def test_migration_is_retried_after_a_deadlock(scratch, tmp_path, caplog):
         finally:
             t.join(30)
         assert errors == []
-    assert "deadlock" in caplog.text                                                       # the first attempt really was cancelled
+    assert "deadlock" in caplog.text  # the first attempt really was cancelled
     assert q(scratch, "select to_regclass('public.done') is not null")[0][0] is True
 
 
@@ -164,12 +165,12 @@ def test_unexpected_or_duplicate_files_are_rejected(tmp_path):
 
 
 def test_v5_database_is_adopted_not_recreated(scratch):
-    q(scratch, (MIGRATIONS / "0001_baseline.sql").read_text())            # what V5 had: tables, no history table
+    q(scratch, (MIGRATIONS / "0001_baseline.sql").read_text())  # what V5 had: tables, no history table
     q(scratch, "INSERT INTO supplies (id, base_daily_demand, weather_sensitivity, criticality_weight) VALUES ('Keep', 1, 0.1, 0.5)")
     done = migrate.migrate(scratch)
-    assert done == ["0002", "0003", "0004", "0005", "0006"]                                # baseline recorded as adopted, newer ones applied
+    assert done == ["0002", "0003", "0004", "0005", "0006"]  # baseline recorded as adopted, newer ones applied
     assert q(scratch, "select adopted from schema_migrations where version='0001'")[0][0] is True
-    assert q(scratch, "select count(*) from supplies where id='Keep'")[0][0] == 1       # existing data untouched
+    assert q(scratch, "select count(*) from supplies where id='Keep'")[0][0] == 1  # existing data untouched
 
 
 def test_v5_legacy_database_without_forecast_intervals_migrates_cleanly(scratch):
@@ -192,8 +193,10 @@ def test_partially_populated_scenario_is_never_overwritten(scratch):
 def test_seed_failure_leaves_no_partial_data(scratch, tmp_path):
     migrate.migrate(scratch)
     bad = tmp_path / "seed.sql"
-    bad.write_text("BEGIN;\nINSERT INTO supplies (id, base_daily_demand, weather_sensitivity, criticality_weight) VALUES ('A', 1, 0.1, 0.5);\n"
-                   "INSERT INTO locations (id, name, kind, geom) VALUES ('L', 'L', 'NOT_A_KIND', ST_SetSRID(ST_MakePoint(1,1),4326));\nCOMMIT;\n")
+    bad.write_text(
+        "BEGIN;\nINSERT INTO supplies (id, base_daily_demand, weather_sensitivity, criticality_weight) VALUES ('A', 1, 0.1, 0.5);\n"
+        "INSERT INTO locations (id, name, kind, geom) VALUES ('L', 'L', 'NOT_A_KIND', ST_SetSRID(ST_MakePoint(1,1),4326));\nCOMMIT;\n"
+    )
     with pytest.raises(psycopg.Error):
         migrate.seed_scenario(scratch, bad)
     assert q(scratch, "select count(*) from supplies")[0][0] == 0
@@ -257,17 +260,20 @@ def seeded(scratch):
     return scratch
 
 
-@pytest.mark.parametrize("sql", [
-    "INSERT INTO consumption (location_id, supply_id, day_index, consumption_date, quantity) VALUES ('NOPE', 'Food', 0, '2026-01-01', 1)",       # FK
-    "INSERT INTO inventory (location_id, supply_id, stock, initial_stock) VALUES ('Base_01', 'Food', -1, 0)",                                  # CHECK / PK
-    "INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after, simulated) VALUES ('d','t','COUNT','Base_01','Food',1,1,1,false)",
-    "INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) VALUES ('d','t','STEAL','Base_01','Food',1,1,1)",
-    "INSERT INTO routes (id, depot_id, destination_id, distance_km, road_condition, nominal_speed_kmh, geom) VALUES ('RX','Depot_A','Depot_A',5,0.5,40,ST_GeomFromText('LINESTRING(1 1,2 2)',4326))",
-    "INSERT INTO forecasts (location_id, supply_id, day_index, forecast_date, kind, value, lo, hi) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',5,9,1)",
-    "INSERT INTO users (username, password_hash, role) VALUES ('Bad Name', 'x', 'viewer')",
-    "INSERT INTO users (username, password_hash, role) VALUES ('good_name', 'x', 'root')",
-    "DELETE FROM locations WHERE id = 'Base_01'",                                                                                              # still referenced
-])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO consumption (location_id, supply_id, day_index, consumption_date, quantity) VALUES ('NOPE', 'Food', 0, '2026-01-01', 1)",  # FK
+        "INSERT INTO inventory (location_id, supply_id, stock, initial_stock) VALUES ('Base_01', 'Food', -1, 0)",  # CHECK / PK
+        "INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after, simulated) VALUES ('d','t','COUNT','Base_01','Food',1,1,1,false)",
+        "INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) VALUES ('d','t','STEAL','Base_01','Food',1,1,1)",
+        "INSERT INTO routes (id, depot_id, destination_id, distance_km, road_condition, nominal_speed_kmh, geom) VALUES ('RX','Depot_A','Depot_A',5,0.5,40,ST_GeomFromText('LINESTRING(1 1,2 2)',4326))",
+        "INSERT INTO forecasts (location_id, supply_id, day_index, forecast_date, kind, value, lo, hi) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',5,9,1)",
+        "INSERT INTO users (username, password_hash, role) VALUES ('Bad Name', 'x', 'viewer')",
+        "INSERT INTO users (username, password_hash, role) VALUES ('good_name', 'x', 'root')",
+        "DELETE FROM locations WHERE id = 'Base_01'",  # still referenced
+    ],
+)
 def test_database_rejects_invalid_or_orphaning_changes(seeded, sql):
     with pytest.raises(psycopg.errors.IntegrityError):
         q(seeded, sql)
@@ -276,7 +282,10 @@ def test_database_rejects_invalid_or_orphaning_changes(seeded, sql):
 def test_duplicate_series_rows_are_rejected(seeded):
     q(seeded, "INSERT INTO forecasts (location_id, supply_id, day_index, forecast_date, kind, value) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',5)")
     with pytest.raises(psycopg.errors.UniqueViolation):
-        q(seeded, "INSERT INTO forecasts (location_id, supply_id, day_index, forecast_date, kind, value) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',6)")
+        q(
+            seeded,
+            "INSERT INTO forecasts (location_id, supply_id, day_index, forecast_date, kind, value) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',6)",
+        )
 
 
 def test_users_table_stores_no_plain_text_and_usernames_are_unique(seeded):
@@ -305,7 +314,7 @@ def app_role(seeded):
         yield name, url
     finally:
         with psycopg.connect(_admin_dsn(), autocommit=True) as c:
-            c.execute(f'DROP DATABASE IF EXISTS "{config.database_name(seeded)}" WITH (FORCE)')       # the scratch fixture drops it again harmlessly
+            c.execute(f'DROP DATABASE IF EXISTS "{config.database_name(seeded)}" WITH (FORCE)')  # the scratch fixture drops it again harmlessly
             c.execute(f"DROP ROLE IF EXISTS {name}")
 
 
@@ -320,19 +329,33 @@ def test_application_role_can_do_everything_the_application_does(app_role):
     with psycopg.connect(migrate.dsn_of(url), autocommit=False) as c:
         c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
         c.execute("UPDATE inventory SET stock = stock WHERE location_id = 'Base_01'")
-        c.execute("INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) VALUES ('d-1','t-1','COUNT','Base_01','Food',1,1,1)")
+        c.execute(
+            "INSERT INTO iot_events (device_id, tag_id, event_type, location_id, supply_id, quantity, stock_before, stock_after) VALUES ('d-1','t-1','COUNT','Base_01','Food',1,1,1)"
+        )
         c.execute("INSERT INTO audit_log (action, outcome) VALUES ('x', 'success')")
         c.execute("INSERT INTO users (username, password_hash, role) VALUES ('role_check', 'h', 'viewer')")
         c.execute("DELETE FROM iot_events")
         c.execute("DELETE FROM forecasts")
         c.commit()
-    assert migrate.verify_schema(url) == "0006"                                   # reads the migration history without write access
+    assert migrate.verify_schema(url) == "0006"  # reads the migration history without write access
 
 
-@pytest.mark.parametrize("sql", ["CREATE TABLE evil (id int)", "DROP TABLE inventory", "ALTER TABLE inventory ADD COLUMN x int", "TRUNCATE inventory",
-                                 "DROP TABLE schema_migrations", "DELETE FROM schema_migrations", "UPDATE schema_migrations SET checksum = 'x'",
-                                 "INSERT INTO schema_migrations (version, name, checksum) VALUES ('0009','x','x')", "CREATE EXTENSION IF NOT EXISTS hstore",
-                                 "CREATE ROLE sneaky", "DROP SCHEMA public CASCADE"])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE TABLE evil (id int)",
+        "DROP TABLE inventory",
+        "ALTER TABLE inventory ADD COLUMN x int",
+        "TRUNCATE inventory",
+        "DROP TABLE schema_migrations",
+        "DELETE FROM schema_migrations",
+        "UPDATE schema_migrations SET checksum = 'x'",
+        "INSERT INTO schema_migrations (version, name, checksum) VALUES ('0009','x','x')",
+        "CREATE EXTENSION IF NOT EXISTS hstore",
+        "CREATE ROLE sneaky",
+        "DROP SCHEMA public CASCADE",
+    ],
+)
 def test_application_role_cannot_change_the_schema_history_or_privileges(app_role, sql):
     _, url = app_role
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -363,10 +386,10 @@ def test_deferred_hardening_accepts_0004_only_when_enabled_and_never_a_missing_t
     with monkeypatch.context() as m:
         m.setattr(config, "settings", settings)
         with pytest.raises(migrate.MigrationError, match="version none"):
-            migrate.verify_schema(scratch)                                       # an empty database is never "only missing the hardening"
+            migrate.verify_schema(scratch)  # an empty database is never "only missing the hardening"
     migrate.migrate(scratch, pre_hardening)
     with pytest.raises(migrate.MigrationError, match="needs 0006"):
-        migrate.verify_schema(scratch)                                           # off by default
+        migrate.verify_schema(scratch)  # off by default
     monkeypatch.setattr(config, "settings", settings)
     assert migrate.verify_schema(scratch) == "0004" and "without the database hardening" in caplog.text
     with pytest.raises(migrate.MigrationError, match="needs 0007"):
@@ -390,12 +413,13 @@ def test_cli_migrate_reports_the_version_with_the_migration_connection(scratch, 
     when DATABASE_URL was the restricted role and MIGRATION_DATABASE_URL the owner."""
     from dataclasses import replace
     from app import cli
+
     name = "plsd_cli_" + uuid.uuid4().hex[:8]
     with psycopg.connect(_admin_dsn(), autocommit=True) as c:
         c.execute(f"CREATE ROLE {name} LOGIN PASSWORD 'Pw-{name}' NOSUPERUSER NOCREATEDB NOCREATEROLE")
     try:
         app_url = re.sub(r"//[^@]+@", f"//{name}:Pw-{name}@", scratch)
-        monkeypatch.setattr(config, "DATABASE_URL", app_url)                                               # the restricted role, NOT yet granted anything
+        monkeypatch.setattr(config, "DATABASE_URL", app_url)  # the restricted role, NOT yet granted anything
         monkeypatch.setattr(config, "settings", replace(config.settings, database_url=app_url, migration_database_url=scratch))
         assert cli.main(["migrate"]) == 0
         assert "version: 0006" in capsys.readouterr().out
@@ -409,6 +433,7 @@ def test_cli_migrate_reports_the_version_with_the_migration_connection(scratch, 
 
 def test_migration_checksums_are_lf_deterministic_and_gitattributes_pinned():
     import hashlib
+
     expected_lf = {
         "0001": "5ab5d7e16de40948679784e31df6326177925694a3f287befab5bebe2a491e0b",
         "0002": "7439d05f3f52e23aa05d027155e35e4c064953f2ff3007f7046f25674b0a895b",
@@ -430,6 +455,7 @@ def test_migration_checksums_are_lf_deterministic_and_gitattributes_pinned():
 
 def test_migrate_aborts_on_lock_timeout(scratch):
     import threading
+
     migrate.migrate(scratch)
     lock_held = threading.Event()
     release_lock = threading.Event()
@@ -446,6 +472,7 @@ def test_migrate_aborts_on_lock_timeout(scratch):
     try:
         from pathlib import Path
         import tempfile
+
         with tempfile.TemporaryDirectory() as td:
             m = Path(td)
             shutil.copytree(MIGRATIONS, m, dirs_exist_ok=True)

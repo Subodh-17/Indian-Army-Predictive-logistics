@@ -1,5 +1,6 @@
 """API integration of the trained model: attribution, consistency across engines, opt-in mode, run-time fallback, input validation.
 Needs PostgreSQL/PostGIS (skipped without it; fails when REQUIRE_DB=1)."""
+
 import json
 
 import pytest
@@ -76,6 +77,7 @@ def test_switching_back_regenerates_with_the_statistical_model(client, restore):
 def test_runtime_model_failure_degrades_visibly(client, restore, monkeypatch):
     def boom(self, *a, **k):
         raise RuntimeError("simulated inference failure")
+
     monkeypatch.setattr(MLForecaster, "predict", boom)
     config.FORECAST_MODEL_MODE = "ml"
     ms.reset_cache()

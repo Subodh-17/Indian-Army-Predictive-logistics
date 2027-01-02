@@ -13,6 +13,7 @@ Coherence:
 - Tables the token does not cover (locations, supplies, routes, terrain, vehicles, weather, consumption)
   change only through CLI seeding / reset-database in another process; the TTL bounds staleness there.
 """
+
 from __future__ import annotations
 
 import threading
@@ -128,9 +129,7 @@ class SnapshotCache:
             gen = self._generation
         return gen, self._version_fn(db)
 
-    def _get_or_load_snapshot_for_version(
-        self, db: Session, ver: object, *, ver_gen: int, allow_retry: bool
-    ) -> tuple[Snapshot, float]:
+    def _get_or_load_snapshot_for_version(self, db: Session, ver: object, *, ver_gen: int, allow_retry: bool) -> tuple[Snapshot, float]:
         while True:
             is_leader = False
             stale_ver = False
@@ -233,18 +232,14 @@ class SnapshotCache:
                 return inflight.value  # type: ignore[return-value]
 
             try:
-                snap, snap_stored_at = self._get_or_load_snapshot_for_version(
-                    db, ver, ver_gen=gen, allow_retry=False
-                )
+                snap, snap_stored_at = self._get_or_load_snapshot_for_version(db, ver, ver_gen=gen, allow_retry=False)
                 res = self._compute_fn(snap, p)
                 value = (snap, res)
                 done_at = self._clock()
                 with self._lock:
                     self._release(self._inflight_res, key, inflight)
                     if self._generation == gen and self._ttl_s > 0.0:
-                        self._results[key] = _ResEntry(
-                            snap=snap, res=res, stored_at=min(done_at, snap_stored_at)
-                        )
+                        self._results[key] = _ResEntry(snap=snap, res=res, stored_at=min(done_at, snap_stored_at))
                         self._results.move_to_end(key)
                         while len(self._results) > self._max_entries:
                             self._results.popitem(last=False)

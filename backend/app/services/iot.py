@@ -1,4 +1,5 @@
 """Simulated ESP32 / RFID inventory events. All telemetry is simulated; no hardware is connected."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -50,10 +51,20 @@ def feed_from_allocation(alloc, t0_epoch_minutes: int = 0) -> list:
     legs = [(r.prio.item, g) for r in alloc.rows for g in r.legs]
     out = []
     for k, (item, g) in enumerate(legs[:8]):
-        out.append({"container_id": f"CTN-{4000 + k * 37 + int(item.location_id[-1]) * 11}", "source": g.depot,
-                    "destination": item.location_id, "supply": item.supply_id, "quantity": g.quantity,
-                    "status": states[k % 3], "minutes_before_sim_clock": k * 7 + 3, "route": g.route, "vehicle": g.vehicle,
-                    "simulated": True})
+        out.append(
+            {
+                "container_id": f"CTN-{4000 + k * 37 + int(item.location_id[-1]) * 11}",
+                "source": g.depot,
+                "destination": item.location_id,
+                "supply": item.supply_id,
+                "quantity": g.quantity,
+                "status": states[k % 3],
+                "minutes_before_sim_clock": k * 7 + 3,
+                "route": g.route,
+                "vehicle": g.vehicle,
+                "simulated": True,
+            }
+        )
     return out
 
 
@@ -61,6 +72,7 @@ def generate_events(result, alloc, n: int, seed: int) -> list:
     """Deterministic simulated ESP32/RFID scans: container arrivals (RECEIVE) for planned dispatches and consumption scans (ISSUE)."""
     from .domain import js_round
     import random
+
     rng = random.Random(seed)
     legs = [(r.prio.item, g) for r in alloc.rows for g in r.legs]
     fwd = [i for i in result.items]
@@ -70,12 +82,28 @@ def generate_events(result, alloc, n: int, seed: int) -> list:
         tag = f"RFID-SIM-{rng.randint(1000, 9999)}"
         if legs and rng.random() < 0.45:
             item, g = rng.choice(legs)
-            out.append({"device_id": dev, "tag_id": tag, "event_type": "RECEIVE", "location_id": item.location_id,
-                        "supply_id": item.supply_id, "quantity": max(50, js_round(g.quantity * rng.uniform(0.2, 0.5) / 10) * 10),
-                        "note": f"simulated container arrival via {g.route}/{g.vehicle}"})
+            out.append(
+                {
+                    "device_id": dev,
+                    "tag_id": tag,
+                    "event_type": "RECEIVE",
+                    "location_id": item.location_id,
+                    "supply_id": item.supply_id,
+                    "quantity": max(50, js_round(g.quantity * rng.uniform(0.2, 0.5) / 10) * 10),
+                    "note": f"simulated container arrival via {g.route}/{g.vehicle}",
+                }
+            )
         else:
             item = rng.choice(fwd)
-            out.append({"device_id": dev, "tag_id": tag, "event_type": "ISSUE", "location_id": item.location_id,
-                        "supply_id": item.supply_id, "quantity": max(10, js_round(item.dem * rng.uniform(0.3, 1.0) / 10) * 10),
-                        "note": "simulated issue scan"})
+            out.append(
+                {
+                    "device_id": dev,
+                    "tag_id": tag,
+                    "event_type": "ISSUE",
+                    "location_id": item.location_id,
+                    "supply_id": item.supply_id,
+                    "quantity": max(10, js_round(item.dem * rng.uniform(0.3, 1.0) / 10) * 10),
+                    "note": "simulated issue scan",
+                }
+            )
     return out
