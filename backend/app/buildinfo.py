@@ -3,6 +3,7 @@
 Set GIT_SHA at image build time (`docker build --build-arg GIT_SHA=$(git rev-parse HEAD)`) or at run time. Render also exposes
 RENDER_GIT_COMMIT, which is used as a fallback. Anything that is not a hex commit id is reported as "unknown", never echoed.
 """
+
 from __future__ import annotations
 
 import os

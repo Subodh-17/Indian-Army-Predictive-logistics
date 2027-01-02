@@ -1,7 +1,11 @@
 import { fx } from './format'
 
 export type EntryType = 'COUNT' | 'RECEIVE' | 'ISSUE'
-export const ENTRY_LABELS: Record<EntryType, string> = { COUNT: 'Count: what is there now', RECEIVE: 'Delivery received', ISSUE: 'Issued to users' }
+export const ENTRY_LABELS: Record<EntryType, string> = {
+  COUNT: 'Count: what is there now',
+  RECEIVE: 'Delivery received',
+  ISSUE: 'Issued to users',
+}
 
 const parse = (text: string) => (/^\d+(\.\d)?$/.test(text.trim()) ? Number(text) : null)
 
@@ -29,4 +33,5 @@ export function submitDisabled(busy: boolean, after: number | null, emptying: bo
 }
 
 /** getRandomValues, not randomUUID: the latter is missing on plain-HTTP addresses. */
-export const newEntryId = () => 'entry-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('')
+export const newEntryId = () =>
+  'entry-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')

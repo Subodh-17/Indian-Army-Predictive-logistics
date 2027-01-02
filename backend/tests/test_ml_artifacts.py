@@ -1,4 +1,5 @@
 """Artefact verification, inference behaviour, model selection and fallback (no database needed)."""
+
 import json
 import shutil
 
@@ -51,11 +52,15 @@ def test_tampered_model_file_is_rejected(art):
 
 
 def test_incompatible_schema_or_features_are_rejected(art):
-    p = _meta_path(art); meta = json.loads(p.read_text())
-    meta["schema_version"] = 99; p.write_text(json.dumps(meta))
+    p = _meta_path(art)
+    meta = json.loads(p.read_text())
+    meta["schema_version"] = 99
+    p.write_text(json.dumps(meta))
     with pytest.raises(ArtifactError, match="schema"):
         MLForecaster.load(art)
-    meta["schema_version"] = F.SCHEMA_VERSION; meta["feature_names"] = meta["feature_names"][:-1]; p.write_text(json.dumps(meta))
+    meta["schema_version"] = F.SCHEMA_VERSION
+    meta["feature_names"] = meta["feature_names"][:-1]
+    p.write_text(json.dumps(meta))
     with pytest.raises(ArtifactError, match="feature list"):
         MLForecaster.load(art)
 
@@ -71,6 +76,7 @@ def test_missing_or_invalid_registry_is_rejected(tmp_path, art):
 def test_wrong_kind_is_rejected(art):
     with pytest.raises(ArtifactError, match="kind"):
         from app.ml.artifacts import current_version_dir, read_verified
+
         read_verified(current_version_dir(art, "forecast"), expected_kind="shortage_risk")
 
 
@@ -87,8 +93,8 @@ def test_one_step_fit_equals_direct_prediction_at_the_same_origin():
     f = MLForecaster.load(ARTS)
     h = np.random.default_rng(2).poisson(150, 90).astype(float)
     fits = f.one_step_fits(h)
-    assert np.all(np.isnan(fits[:F.MIN_HISTORY])) and np.all(np.isfinite(fits[F.MIN_HISTORY:]))
-    assert fits[60] == pytest.approx(f.predict(h[:60], 1).values[0])      # fit at day 60 uses days 0..59 only
+    assert np.all(np.isnan(fits[: F.MIN_HISTORY])) and np.all(np.isfinite(fits[F.MIN_HISTORY :]))
+    assert fits[60] == pytest.approx(f.predict(h[:60], 1).values[0])  # fit at day 60 uses days 0..59 only
 
 
 @pytest.mark.parametrize("bad", [[1.0] * 5, [float("nan")] * 40, [-3.0] * 40])
@@ -174,6 +180,7 @@ def test_shortage_model_declines_when_backlog_exists_and_rejects_bad_input():
 
 def test_shortage_features_ignore_the_future():
     from app.ml import shortage as S
+
     rng = np.random.default_rng(0)
     d, o, b, t, n = (rng.poisson(100, (200, 2)).astype(float) for _ in range(5))
     X1 = S.build(d, o, b, t, n, [1], [120])
@@ -181,6 +188,7 @@ def test_shortage_features_ignore_the_future():
     for a in (d2, o2, b2, t2, n2):
         a[121:, 1] = 9e5
     assert np.array_equal(X1, S.build(d2, o2, b2, t2, n2, [1], [120]))
+
 
 def test_malformed_metadata_raises_artifact_error(monkeypatch, art):
     p = _meta_path(art)
@@ -207,6 +215,7 @@ def test_malformed_metadata_raises_artifact_error(monkeypatch, art):
     r = ms.resolve_forecast()
     assert r.family == "statistical" and r.is_fallback is True
     assert "malformed" in (r.reason or "")
+
 
 def test_interval_array_length_and_value_validation(monkeypatch, art):
     p = _meta_path(art)
@@ -246,7 +255,6 @@ def test_interval_array_length_and_value_validation(monkeypatch, art):
     p.write_text(json.dumps(meta_str))
     with pytest.raises(ArtifactError, match="incomplete or malformed"):
         MLForecaster.load(art)
-
 
 
 @pytest.mark.parametrize(

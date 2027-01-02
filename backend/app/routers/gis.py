@@ -67,15 +67,38 @@ def compare(destination: IdQuery, c: Ctx = Depends()):
     out = []
     for r in rows:
         d = route_dict(r["ev"], c.res, lens.get(r["ev"].id))
-        d.update({"combined_score": round(r["score"], 3), "decision": r["blocked_reason"].replace("NO AVAILABLE VEHICLE", "NO VEHICLE") if not r["feasible"] else "SELECTED" if r["ev"].id == selected else "ALTERNATIVE"})
+        d.update(
+            {
+                "combined_score": round(r["score"], 3),
+                "decision": r["blocked_reason"].replace("NO AVAILABLE VEHICLE", "NO VEHICLE")
+                if not r["feasible"]
+                else "SELECTED"
+                if r["ev"].id == selected
+                else "ALTERNATIVE",
+            }
+        )
         out.append(d)
-    return {"destination": destination, "required_units": required, "routes": out, "selected": selected,
-            "plan_routes": sorted({g.route for r in allocate(c.res, c.snap).rows if r.prio.item.location_id == destination for g in r.legs}),
-            "reason": rt.explain_selection(rows, destination),
-            "formula": "route risk = 0.25 road + 0.25 weather + 0.30 terrain + 0.20 distance; combined score = route risk + ETA/24 h + capacity penalty (<=0.2)"}
+    return {
+        "destination": destination,
+        "required_units": required,
+        "routes": out,
+        "selected": selected,
+        "plan_routes": sorted({g.route for r in allocate(c.res, c.snap).rows if r.prio.item.location_id == destination for g in r.legs}),
+        "reason": rt.explain_selection(rows, destination),
+        "formula": "route risk = 0.25 road + 0.25 weather + 0.30 terrain + 0.20 distance; combined score = route risk + ETA/24 h + capacity penalty (<=0.2)",
+    }
 
 
 @router.get("/vehicles", response_model=list[VehicleOut])
 def vehicles(c: Ctx = Depends()):
-    return [{"id": v.id, "depot_id": v.depot_id, "vehicle_type": v.vehicle_type, "capacity": v.capacity,
-             "effective_capacity": c.res.vehicles_eff[v.id][1], "available": v.available} for v in c.snap.vehicles]
+    return [
+        {
+            "id": v.id,
+            "depot_id": v.depot_id,
+            "vehicle_type": v.vehicle_type,
+            "capacity": v.capacity,
+            "effective_capacity": c.res.vehicles_eff[v.id][1],
+            "available": v.available,
+        }
+        for v in c.snap.vehicles
+    ]

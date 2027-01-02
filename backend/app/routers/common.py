@@ -17,13 +17,15 @@ def id_tuple(ids) -> tuple:
     return tuple(sorted({i for i in ids if i}))
 
 
-def scenario(demand: float = Query(0.0, ge=0.0, le=0.5, description="demand increase, 0..0.5"),
-             weather: float = Query(0.0, ge=0.0, le=1.0, description="weather severity, 0..1"),
-             road: float = Query(0.0, ge=0.0, le=1.0, description="road degradation, 0..1"),
-             vehicles: float = Query(1.0, ge=0.5, le=1.0, description="vehicle availability, 0.5..1"),
-             closed_routes: str = Query("", pattern=ID_LIST, max_length=400, description="comma-separated routes that cannot be used"),
-             closed_depots: str = Query("", pattern=ID_LIST, max_length=200, description="comma-separated depots out of use"),
-             delay_days: float = Query(0.0, ge=0.0, le=7.0, description="extra days before any resupply arrives, 0..7")) -> Params:
+def scenario(
+    demand: float = Query(0.0, ge=0.0, le=0.5, description="demand increase, 0..0.5"),
+    weather: float = Query(0.0, ge=0.0, le=1.0, description="weather severity, 0..1"),
+    road: float = Query(0.0, ge=0.0, le=1.0, description="road degradation, 0..1"),
+    vehicles: float = Query(1.0, ge=0.5, le=1.0, description="vehicle availability, 0.5..1"),
+    closed_routes: str = Query("", pattern=ID_LIST, max_length=400, description="comma-separated routes that cannot be used"),
+    closed_depots: str = Query("", pattern=ID_LIST, max_length=200, description="comma-separated depots out of use"),
+    delay_days: float = Query(0.0, ge=0.0, le=7.0, description="extra days before any resupply arrives, 0..7"),
+) -> Params:
     return Params(demand, weather, road, vehicles, id_tuple(closed_routes.split(",")), id_tuple(closed_depots.split(",")), delay_days)
 
 

@@ -9,6 +9,7 @@ Three profiles, selected by ``APP_ENV``:
 
 ``load(env)`` is a pure function over a mapping so the validation rules are unit-tested without touching ``os.environ``.
 """
+
 from __future__ import annotations
 
 import os
@@ -26,8 +27,10 @@ _REQUIRED_SSL_MODES = {"verify-full"}
 _TEMP_COMPAT_SSL_MODES = {"require"}
 _PLACEHOLDER = re.compile(r"(change[-_ ]?me|replace[-_ ]?me|your[-_ ]?(secret|password)|example|placeholder|todo|password123|secret123)", re.I)
 _KNOWN_WEAK_PASSWORDS = {"logistics", "postgres", "password", "admin", "root", "changeme", "123456", "letmein"}
-DATA_NOTICE = ("Illustrative scenario: fictional locations and simulated telemetry, not operational records. "
-               "Decision support only: the application does not approve or dispatch anything.")
+DATA_NOTICE = (
+    "Illustrative scenario: fictional locations and simulated telemetry, not operational records. "
+    "Decision support only: the application does not approve or dispatch anything."
+)
 
 
 class ConfigError(RuntimeError):
@@ -76,7 +79,7 @@ def normalise_database_url(url: str) -> str:
     result never depends on SQLAlchemy's default-driver choice."""
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):
-            return "postgresql+psycopg://" + url[len(prefix):]
+            return "postgresql+psycopg://" + url[len(prefix) :]
     return url
 
 
@@ -145,26 +148,21 @@ def _validate_prod_tls(url: str, key: str, problems: list[str], *, allow_require
         certs = [v.strip() for v in query.get("sslrootcert", []) if v.strip()]
         if not certs:
             problems.append(
-                f"{key} with sslmode=verify-full must specify sslrootcert=<path> "
-                f"(or sslrootcert=system for publicly trusted CAs) for non-local host {host!r}"
+                f"{key} with sslmode=verify-full must specify sslrootcert=<path> (or sslrootcert=system for publicly trusted CAs) for non-local host {host!r}"
             )
         elif len(certs) > 1:
             problems.append(f"{key} must not specify multiple sslrootcert parameters")
         elif certs[0].lower() == "system":
             if host.endswith(".supabase.com") or host.endswith(".supabase.co"):
                 problems.append(
-                    f"{key} host {host!r} uses a private CA (Supabase Root 2021 CA); "
-                    "provide sslrootcert=<path to prod-ca-2021.crt> instead of 'system'"
+                    f"{key} host {host!r} uses a private CA (Supabase Root 2021 CA); provide sslrootcert=<path to prod-ca-2021.crt> instead of 'system'"
                 )
         else:
             cert_path = Path(certs[0])
             try:
                 is_file = cert_path.is_file()
             except OSError:
-                problems.append(
-                    f"{key} sslrootcert file {certs[0]!r} is not accessible "
-                    "(check directory permissions and container group access)"
-                )
+                problems.append(f"{key} sslrootcert file {certs[0]!r} is not accessible (check directory permissions and container group access)")
             else:
                 if not is_file:
                     problems.append(f"{key} sslrootcert file {certs[0]!r} does not exist")
@@ -172,10 +170,7 @@ def _validate_prod_tls(url: str, key: str, problems: list[str], *, allow_require
                     try:
                         head = cert_path.read_bytes()[:4096]
                     except OSError:
-                        problems.append(
-                            f"{key} sslrootcert file {certs[0]!r} is not readable "
-                            "(check file permissions and container group access)"
-                        )
+                        problems.append(f"{key} sslrootcert file {certs[0]!r} is not readable (check file permissions and container group access)")
                     else:
                         if b"-----BEGIN CERTIFICATE-----" not in head:
                             problems.append(f"{key} sslrootcert file {certs[0]!r} does not contain a PEM certificate")
@@ -228,7 +223,7 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
     app_env = (env.get("APP_ENV") or "development").strip().lower()
     if app_env not in ENVIRONMENTS:
         problems.append(f"APP_ENV must be one of {', '.join(ENVIRONMENTS)} (got {app_env!r})")
-        app_env = "production"          # validate as strictly as possible when the profile itself is unclear
+        app_env = "production"  # validate as strictly as possible when the profile itself is unclear
     prod = app_env == "production"
 
     # ---- database ---------------------------------------------------------------------------------------------
@@ -265,7 +260,7 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
     defer_hardening = _bool(env, "DEFER_HARDENING_MIGRATIONS", False)
     auto_migrate = _bool(env, "AUTO_MIGRATE", True) and not defer_hardening
     if not auto_migrate and mig_url is None and prod:
-        pass        # allowed: migrations are then applied by a separate release step (python -m app.cli migrate with MIGRATION_DATABASE_URL)
+        pass  # allowed: migrations are then applied by a separate release step (python -m app.cli migrate with MIGRATION_DATABASE_URL)
 
     # ---- CORS -------------------------------------------------------------------------------------------------
     cors_raw = env.get("CORS_ORIGINS")
@@ -288,8 +283,8 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
     ephemeral = False
     if not jwt_secret:
         if prod:
-            problems.append("JWT_SECRET is required in production (generate: python -c \"import secrets; print(secrets.token_urlsafe(48))\")")
-        jwt_secret, ephemeral = secrets.token_urlsafe(48), True      # development/test: random per process, never a fixed value
+            problems.append('JWT_SECRET is required in production (generate: python -c "import secrets; print(secrets.token_urlsafe(48))")')
+        jwt_secret, ephemeral = secrets.token_urlsafe(48), True  # development/test: random per process, never a fixed value
     else:
         if len(jwt_secret) < 32:
             problems.append("JWT_SECRET must be at least 32 characters")
@@ -342,17 +337,38 @@ def load(env: Mapping[str, str] | None = None, *, root: Path | None = None) -> S
         raise ConfigError(problems)
     db_dir = Path(env.get("DB_DIR") or str(root / "db"))
     return Settings(
-        app_env=app_env, database_url=db_url, cors_origins=cors, db_dir=db_dir,
-        migrations_dir=Path(env.get("MIGRATIONS_DIR") or str(db_dir / "migrations")), migration_database_url=mig_url, auto_migrate=auto_migrate,
-        auto_seed_scenario=seed, db_wait_seconds=wait, jwt_secret=jwt_secret, jwt_secret_is_ephemeral=ephemeral,
-        access_token_minutes=ttl, cookie_secure=cookie_secure, enable_api_docs=docs, trusted_proxy_hops=hops,
-        rate_limit_per_minute=rl, rate_limit_write_per_minute=rlw, login_max_failures=lmax, login_window_seconds=lwin,
-        password_scrypt_log_n=logn, bootstrap_admin_username=admin_u, bootstrap_admin_password=admin_p,
+        app_env=app_env,
+        database_url=db_url,
+        cors_origins=cors,
+        db_dir=db_dir,
+        migrations_dir=Path(env.get("MIGRATIONS_DIR") or str(db_dir / "migrations")),
+        migration_database_url=mig_url,
+        auto_migrate=auto_migrate,
+        auto_seed_scenario=seed,
+        db_wait_seconds=wait,
+        jwt_secret=jwt_secret,
+        jwt_secret_is_ephemeral=ephemeral,
+        access_token_minutes=ttl,
+        cookie_secure=cookie_secure,
+        enable_api_docs=docs,
+        trusted_proxy_hops=hops,
+        rate_limit_per_minute=rl,
+        rate_limit_write_per_minute=rlw,
+        login_max_failures=lmax,
+        login_window_seconds=lwin,
+        password_scrypt_log_n=logn,
+        bootstrap_admin_username=admin_u,
+        bootstrap_admin_password=admin_p,
         ml_artifact_dir=Path(env.get("ML_ARTIFACT_DIR") or str(ml_dir / "artifacts")),
         ml_reports_dir=Path(env.get("ML_REPORTS_DIR") or str(ml_dir / "reports")),
-        ml_pins=pins, forecast_model_mode=mode, ml_recompute_timeout_s=timeout, log_level=level,
-        log_json=_bool(env, "LOG_JSON", True), allow_db_sslmode_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False),
-        defer_hardening_migrations=defer_hardening)
+        ml_pins=pins,
+        forecast_model_mode=mode,
+        ml_recompute_timeout_s=timeout,
+        log_level=level,
+        log_json=_bool(env, "LOG_JSON", True),
+        allow_db_sslmode_require=_bool(env, "ALLOW_DB_SSLMODE_REQUIRE", False),
+        defer_hardening_migrations=defer_hardening,
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------------

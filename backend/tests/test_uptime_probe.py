@@ -1,4 +1,5 @@
 """scripts/uptime_probe.py reports healthy only for a verified healthy answer. Runs against a throw-away local HTTP server."""
+
 import importlib.util
 import threading
 import time
@@ -23,6 +24,7 @@ HANG = (None, "", {})
 
 class Site:
     """Answers "/" and "/api/health" from lists; the last entry repeats."""
+
     def __init__(self):
         self.page, self.health, self.slept, self.hits = [(200, "<html>", {})], [OK], [], 0
 
@@ -70,9 +72,18 @@ def test_200_with_a_healthy_database_is_healthy(site, capsys):
     assert site.headline().startswith("headline=HEALTHY") and "::error" not in capsys.readouterr().out and site.slept == []
 
 
-@pytest.mark.parametrize("body", [
-    '{"status": "degraded", "database": {"connected": false}}', '{"status": "ok", "database": {"connected": false}}',
-    '{"status": "ok", "database": {"connected": "false"}}', '{"status": "ok"}', "[]", "<html>Just a moment</html>", ""])
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"status": "degraded", "database": {"connected": false}}',
+        '{"status": "ok", "database": {"connected": false}}',
+        '{"status": "ok", "database": {"connected": "false"}}',
+        '{"status": "ok"}',
+        "[]",
+        "<html>Just a moment</html>",
+        "",
+    ],
+)
 def test_200_without_a_healthy_database_is_down(site, body):
     site.health = [(200, body, {})]
     assert site.run() == 1
@@ -149,11 +160,11 @@ def test_retry_after_formats():
 def test_the_workflow_cannot_turn_a_failed_probe_green():
     text = (ROOT / ".github/workflows/uptime.yml").read_text(encoding="utf-8")
     wf = yaml.safe_load(text)
-    assert wf[True]["schedule"] == [{"cron": "17 */6 * * *"}] and wf["permissions"] == {}       # YAML 1.1 reads the key `on` as True
+    assert wf[True]["schedule"] == [{"cron": "17 */6 * * *"}] and wf["permissions"] == {}  # YAML 1.1 reads the key `on` as True
     assert "continue-on-error" not in text and "exit 0" not in text and "|| true" not in text
     assert wf["jobs"]["probe"]["steps"][-1]["run"].startswith("python3 scripts/uptime_probe.py https://")
     assert "needs.probe.outputs.headline" in wf["jobs"]["verdict"]["name"] and wf["jobs"]["verdict"]["if"] == "always()"
     assert wf["jobs"]["verdict"]["steps"][0]["run"] == 'test "${{ needs.probe.result }}" = success'
     attempts = len(up.BACKOFF) + 1
     worst = 2 * (min(up.BUDGET, sum(up.BACKOFF) + attempts * up.TIMEOUT) + up.TIMEOUT)
-    assert worst < wf["jobs"]["probe"]["timeout-minutes"] * 60          # the probe always reaches its own verdict
+    assert worst < wf["jobs"]["probe"]["timeout-minutes"] * 60  # the probe always reaches its own verdict

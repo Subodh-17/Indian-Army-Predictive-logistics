@@ -1,4 +1,5 @@
 """Shared helpers for the training scripts: dataset loading + validation, chronological splits, provenance."""
+
 from __future__ import annotations
 
 import hashlib
@@ -14,8 +15,15 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.ml import features as F  # noqa: E402
 
-REQUIRED_DAILY = {"day": "int", "item": "str", "demand": "int", "served_from_stock": "int", "new_backlog_today": "int",
-                  "dest_on_hand_end_before_ship": "int", "dest_backlog_end_before_ship": "int"}
+REQUIRED_DAILY = {
+    "day": "int",
+    "item": "str",
+    "demand": "int",
+    "served_from_stock": "int",
+    "new_backlog_today": "int",
+    "dest_on_hand_end_before_ship": "int",
+    "dest_backlog_end_before_ship": "int",
+}
 
 
 class DatasetError(ValueError):
@@ -50,6 +58,7 @@ def validate_daily_schema(columns: list) -> None:
 def load_daily(rollout: Path, columns: list):
     """Read selected columns of daily_records.parquet and validate structure. Returns a pandas DataFrame."""
     import pyarrow.parquet as pq
+
     pf = pq.ParquetFile(rollout / "daily_records.parquet")
     validate_daily_schema(pf.schema_arrow.names)
     df = pf.read(columns=columns).to_pandas()
@@ -90,10 +99,12 @@ def provenance(rollout: Path) -> dict:
     scen = json.loads((rollout / "scenario.json").read_text())
     lic = root / "LICENSE"
     return {
-        "dataset": "ISOMORPH Sample (single baseline rollout)", "licence": "CC-BY-4.0",
-        "attribution": "\"ISOMORPH Sample\" dataset by the ISOMORPH authors, licensed under CC-BY-4.0 (paper under submission, NeurIPS 2026 Datasets & Benchmarks).",
+        "dataset": "ISOMORPH Sample (single baseline rollout)",
+        "licence": "CC-BY-4.0",
+        "attribution": '"ISOMORPH Sample" dataset by the ISOMORPH authors, licensed under CC-BY-4.0 (paper under submission, NeurIPS 2026 Datasets & Benchmarks).',
         "nature": "simulator-generated research benchmark (digital-twin supply chain); not observed operational data",
-        "scenario": scen, "licence_file_sha256": sha256(lic) if lic.is_file() else None,
+        "scenario": scen,
+        "licence_file_sha256": sha256(lic) if lic.is_file() else None,
         "files_sha256": {n: sha256(rollout / n) for n in ("daily_records.parquet", "scenario.json", "demand_signals_cols.txt")},
     }
 
@@ -114,7 +125,7 @@ def sample_triples(rng, n_items: int, seg_start: int, seg_end: int, n: int):
     """
     lo = max(seg_start, F.MIN_HISTORY - 1)
     h = rng.integers(1, F.MAX_HORIZON + 1, n)
-    hi = seg_end - h                              # exclusive upper bound for origin so that origin + h <= seg_end - 1
+    hi = seg_end - h  # exclusive upper bound for origin so that origin + h <= seg_end - 1
     o = lo + np.floor(rng.random(n) * (hi - lo)).astype(np.int64)
     return rng.integers(0, n_items, n), o, h
 
@@ -135,12 +146,20 @@ def load_destination_state(data_dir: Path):
     inventory_history / backlog_history. in_transit is the (destination-only) intransit_history table.
     """
     import pyarrow.parquet as pq
+
     rollout = find_rollout(data_dir)
     items = (rollout / "demand_signals_cols.txt").read_text().strip().split(",")
     df = load_daily(rollout, list(REQUIRED_DAILY))
     T = int(df["day"].max()) + 1
-    out = {k: pivot(df, c, items, T).astype(np.float64) for k, c in
-           (("demand", "demand"), ("on_hand", "dest_on_hand_end_before_ship"), ("backlog", "dest_backlog_end_before_ship"), ("new_backlog", "new_backlog_today"))}
+    out = {
+        k: pivot(df, c, items, T).astype(np.float64)
+        for k, c in (
+            ("demand", "demand"),
+            ("on_hand", "dest_on_hand_end_before_ship"),
+            ("backlog", "dest_backlog_end_before_ship"),
+            ("new_backlog", "new_backlog_today"),
+        )
+    }
     it = pq.read_table(rollout / "intransit_history.parquet", columns=["day", "item", "in_transit"]).to_pandas()
     it["item"] = it["item"].astype(str)
     out["in_transit"] = pivot(it, "in_transit", items, T).astype(np.float64)

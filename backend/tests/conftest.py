@@ -7,13 +7,14 @@ never be the target by accident. Create one with, for example:
     createdb logistics_test && psql logistics_test -c 'CREATE EXTENSION postgis'
     export DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/logistics_test
 """
+
 import os
 import re
 import secrets
 
 # --- environment for the whole test session: must be set BEFORE any `app` module is imported -------------------------------------
 os.environ["APP_ENV"] = "test"
-os.environ.setdefault("PASSWORD_SCRYPT_LOG_N", "10")                 # fast hashing in tests only (production requires >= 15)
+os.environ.setdefault("PASSWORD_SCRYPT_LOG_N", "10")  # fast hashing in tests only (production requires >= 15)
 os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
 os.environ["RATE_LIMIT_WRITE_PER_MINUTE"] = "5000"
 os.environ["RATE_LIMIT_PER_MINUTE"] = "50000"
@@ -46,6 +47,7 @@ def _isolated_snapshot_cache():
     """Start and end every test with an empty process-wide snapshot cache, so a monkeypatched loader or a fake snapshot cached
     by one test can never be served to another under the real database version token."""
     from app.services import snapshot_cache
+
     snapshot_cache.invalidate()
     yield
     snapshot_cache.invalidate()
@@ -68,9 +70,9 @@ def db_available():
 
 def _require(db_available):
     if not db_available:
-        target = config.database_target(config.DATABASE_URL)       # host/db only - never credentials
+        target = config.database_target(config.DATABASE_URL)  # host/db only - never credentials
         msg = f"PostgreSQL/PostGIS test database not reachable or DATABASE_URL not set (target {target})"
-        if os.getenv("REQUIRE_DB") == "1":                          # release verification: a missing DB is a FAILURE, not a skip
+        if os.getenv("REQUIRE_DB") == "1":  # release verification: a missing DB is a FAILURE, not a skip
             pytest.fail("REQUIRE_DB=1 but " + msg)
         pytest.skip(msg)
 
@@ -82,6 +84,7 @@ def prepared_db(db_available):
     from app import auth, migrate, models as m
     from app.database import SessionLocal
     from sqlalchemy import select
+
     migrate.migrate()
     migrate.seed_scenario()
     with SessionLocal() as db:
@@ -92,8 +95,9 @@ def prepared_db(db_available):
             u = db.scalar(select(m.UserRow).where(m.UserRow.username == name))
             if u is None:
                 auth.create_user(db, name, TEST_PASSWORD, role)
-            else:                                   # re-runs against a kept test database: refresh the password for this session
+            else:  # re-runs against a kept test database: refresh the password for this session
                 from app import security as sec
+
                 u.password_hash = sec.hash_password(TEST_PASSWORD, config.settings.password_scrypt_log_n)
                 u.role, u.is_active = role, True
                 u.token_version += 1
@@ -104,7 +108,7 @@ def prepared_db(db_available):
 def _token(c, name):
     r = c.post("/api/auth/login", json={"username": name, "password": TEST_PASSWORD})
     assert r.status_code == 200, r.text
-    c.cookies.clear()                                      # use the bearer token only; cookie/CSRF behaviour has its own tests
+    c.cookies.clear()  # use the bearer token only; cookie/CSRF behaviour has its own tests
     return r.json()["access_token"]
 
 
@@ -113,6 +117,7 @@ def app_ctx(prepared_db):
     """One application lifespan per test module (bootstrap, forecasts, baseline tables)."""
     from fastapi.testclient import TestClient
     from app.main import app
+
     with TestClient(app) as boot:
         tokens = {n: _token(boot, n) for n in USERS}
         boot.headers["Authorization"] = "Bearer " + tokens["t_admin"]
@@ -123,6 +128,7 @@ def app_ctx(prepared_db):
 
 def _client(app, token=None):
     from fastapi.testclient import TestClient
+
     c = TestClient(app, raise_server_exceptions=False)
     if token:
         c.headers["Authorization"] = "Bearer " + token

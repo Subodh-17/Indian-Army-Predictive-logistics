@@ -1,4 +1,5 @@
 """Planning report: one printable HTML file built from the same engine results the screens show."""
+
 from __future__ import annotations
 
 from html import escape
@@ -22,20 +23,34 @@ def table(head: list, rows: list) -> str:
     """Numbers are right-aligned; every value is escaped."""
     if not rows:
         return "<p>None.</p>"
-    cell = lambda v: f'<td class="n">{escape(fx(v) if isinstance(v, int) else f"{v:,.1f}")}</td>' if isinstance(v, (int, float)) else f"<td>{escape(str(v))}</td>"
-    return ('<div class="wrap"><table><thead><tr>' + "".join(f"<th>{escape(h)}</th>" for h in head) + "</tr></thead><tbody>"
-            + "".join("<tr>" + "".join(map(cell, r)) + "</tr>" for r in rows) + "</tbody></table></div>")
+    cell = lambda v: (
+        f'<td class="n">{escape(fx(v) if isinstance(v, int) else f"{v:,.1f}")}</td>' if isinstance(v, (int, float)) else f"<td>{escape(str(v))}</td>"
+    )
+    return (
+        '<div class="wrap"><table><thead><tr>'
+        + "".join(f"<th>{escape(h)}</th>" for h in head)
+        + "</tr></thead><tbody>"
+        + "".join("<tr>" + "".join(map(cell, r)) + "</tr>" for r in rows)
+        + "</tbody></table></div>"
+    )
 
 
 def scenario_lines(p) -> list:
     out = []
-    if p.demand: out.append(f"Demand +{round(p.demand * 100)}%")
-    if p.weather: out.append(f"Weather: {weather_label(p.weather)}")
-    if p.road: out.append(f"Road condition: {road_scenario_label(p.road)}")
-    if p.vehicles < 1: out.append(f"Vehicle availability {round(p.vehicles * 100)}%")
-    if p.closed_routes: out.append(f"Closed routes: {', '.join(p.closed_routes)}")
-    if p.closed_depots: out.append(f"Depots out of use: {', '.join(p.closed_depots)}")
-    if p.delay_days: out.append(f"Supply delay {p.delay_days:g} days")
+    if p.demand:
+        out.append(f"Demand +{round(p.demand * 100)}%")
+    if p.weather:
+        out.append(f"Weather: {weather_label(p.weather)}")
+    if p.road:
+        out.append(f"Road condition: {road_scenario_label(p.road)}")
+    if p.vehicles < 1:
+        out.append(f"Vehicle availability {round(p.vehicles * 100)}%")
+    if p.closed_routes:
+        out.append(f"Closed routes: {', '.join(p.closed_routes)}")
+    if p.closed_depots:
+        out.append(f"Depots out of use: {', '.join(p.closed_depots)}")
+    if p.delay_days:
+        out.append(f"Supply delay {p.delay_days:g} days")
     return out or ["Baseline: no disruption"]
 
 
@@ -46,18 +61,59 @@ def build(res, alloc, sim: dict, vehicles: list, uneven: list, forecast_model: s
     plan = {(r.prio.item.location_id, r.prio.item.supply_id): r for r in alloc.rows}
     at_risk = sorted((i for i in res.items if i.status != "NORMAL"), key=by_cover)
     b, a = sim["before"], sim["after"]
-    metrics = [("Critical items", "critical_items"), ("Warning items", "warning_items"), ("Bases at risk", "shortage_locations"), ("Needs not fully covered", "unmet_items"),
-               ("Critical items below minimum", "critical_below_minimum"), ("Needs that run out before a delivery arrives", "out_before_delivery"), ("Mean ETA delay (hours)", "mean_eta_delay_h"), ("Overall risk index (0 to 100)", "overall_risk_index")]
+    metrics = [
+        ("Critical items", "critical_items"),
+        ("Warning items", "warning_items"),
+        ("Bases at risk", "shortage_locations"),
+        ("Needs not fully covered", "unmet_items"),
+        ("Critical items below minimum", "critical_below_minimum"),
+        ("Needs that run out before a delivery arrives", "out_before_delivery"),
+        ("Mean ETA delay (hours)", "mean_eta_delay_h"),
+        ("Overall risk index (0 to 100)", "overall_risk_index"),
+    ]
     legs = lambda r: "; ".join(f"{g.vehicle} from {g.depot} by {g.route}: {fx(g.quantity)}" for g in r.legs) or "No delivery possible"
     dry = {id(r) for r in out_before_delivery(alloc)}
-    why = lambda r, i: f"{i.status.capitalize()}: {days(i)} days of stock, " + (f"{i.lead:.1f} days to resupply" if i.route_feasible else "no usable route") + (". Runs out before a delivery can arrive" if id(r) in dry and i.route_feasible else "")
+    why = lambda r, i: (
+        f"{i.status.capitalize()}: {days(i)} days of stock, "
+        + (f"{i.lead:.1f} days to resupply" if i.route_feasible else "no usable route")
+        + (". Runs out before a delivery can arrive" if id(r) in dry and i.route_feasible else "")
+    )
     dispatch = []
     for k, pr in enumerate(prioritise(res), 1):
         r = plan.get((pr.item.location_id, pr.item.supply_id))
         if r:
-            dispatch.append([k, pr.item.location_id, pr.item.supply_id, r.need, r.allocated, r.unmet, legs(r) + (f" (short: {r.unmet_reason.lower()})" if r.unmet else ""), why(r, pr.item)])
-    routes = [[r.id, r.depot_id, r.dest_id, "—" if (blk := rt.blocked_reason(r, rt.depot_capacity(res.vehicles_eff, r.depot_id))) else round(r.eta, 1), "—" if blk else round(r.risk * 100), (blk or "Open").capitalize()] for r in res.routes]
-    changed = "" if p.is_baseline else "<h2>What the disruption changes</h2>" + table(["Measure", "Baseline", "This scenario"], [[l, b[k], a[k]] for l, k in metrics]) + "<ul>" + "".join(f"<li>{escape(x)}</li>" for x in sim["explanation"]) + "</ul>"
+            dispatch.append(
+                [
+                    k,
+                    pr.item.location_id,
+                    pr.item.supply_id,
+                    r.need,
+                    r.allocated,
+                    r.unmet,
+                    legs(r) + (f" (short: {r.unmet_reason.lower()})" if r.unmet else ""),
+                    why(r, pr.item),
+                ]
+            )
+    routes = [
+        [
+            r.id,
+            r.depot_id,
+            r.dest_id,
+            "—" if (blk := rt.blocked_reason(r, rt.depot_capacity(res.vehicles_eff, r.depot_id))) else round(r.eta, 1),
+            "—" if blk else round(r.risk * 100),
+            (blk or "Open").capitalize(),
+        ]
+        for r in res.routes
+    ]
+    changed = (
+        ""
+        if p.is_baseline
+        else "<h2>What the disruption changes</h2>"
+        + table(["Measure", "Baseline", "This scenario"], [[l, b[k], a[k]] for l, k in metrics])
+        + "<ul>"
+        + "".join(f"<li>{escape(x)}</li>" for x in sim["explanation"])
+        + "</ul>"
+    )
     parts = lambda rows: "; ".join(f"{r['location']} {fx(r['quantity'])}" for r in rows)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Logistics planning report</title><style>{CSS}</style></head><body>
 <h1>Logistics planning report</h1><p>Scenario clock: {T0:%d %b %Y %H:%M} UTC</p>

@@ -1,4 +1,5 @@
 """Model registry, evaluation reports and benchmark-format shortage scoring."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -23,15 +24,25 @@ def models():
 @router.get("/evaluation")
 def evaluation():
     """Measured evaluation reports produced by the training pipeline (benchmark test split, illustrative-scenario holdout, shortage model)."""
-    reports = {"benchmark_forecast": ms.read_report("forecast_benchmark_eval.json"), "scenario_forecast": ms.read_report("forecast_scenario_eval.json"),
-               "shortage_benchmark": ms.read_report("shortage_benchmark_eval.json"), "supply_csv_profile": ms.read_report("supply_csv_profile.json")}
-    return {"available": any(reports.values()), "reports": reports,
-            "disclosure": ("ISOMORPH is a simulator-generated research benchmark (CC-BY-4.0); results measure performance on that benchmark and on the "
-                           "illustrative scenario in this application, not on real operations.")}
+    reports = {
+        "benchmark_forecast": ms.read_report("forecast_benchmark_eval.json"),
+        "scenario_forecast": ms.read_report("forecast_scenario_eval.json"),
+        "shortage_benchmark": ms.read_report("shortage_benchmark_eval.json"),
+        "supply_csv_profile": ms.read_report("supply_csv_profile.json"),
+    }
+    return {
+        "available": any(reports.values()),
+        "reports": reports,
+        "disclosure": (
+            "ISOMORPH is a simulator-generated research benchmark (CC-BY-4.0); results measure performance on that benchmark and on the "
+            "illustrative scenario in this application, not on real operations."
+        ),
+    }
 
 
 class ShortageRequest(BaseModel):
     """Five equally long daily histories at one node for one item (oldest first, last element = today)."""
+
     demand: list[float] = Field(min_length=WINDOW, max_length=MAX_HISTORY)
     on_hand: list[float] = Field(min_length=WINDOW, max_length=MAX_HISTORY)
     in_transit: list[float] = Field(min_length=WINDOW, max_length=MAX_HISTORY)

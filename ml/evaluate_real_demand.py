@@ -9,6 +9,7 @@ any use, one very large order, seasons, and items that fade out. The file is not
 
 Needs openpyxl. .github/workflows/real-demand.yml downloads the file and runs this.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,15 +23,16 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app.ml.forecaster import MLForecaster  # noqa: E402
 from app.services.forecasting import fit_and_forecast  # noqa: E402
 
-HISTORY, H, STEP, ITEMS = 110, 14, 14, 50      # 110 days of history is what the application keeps
+HISTORY, H, STEP, ITEMS = 110, 14, 14, 50  # 110 days of history is what the application keeps
 
 
 def daily_sales(path: Path):
     """(units sold, items x calendar days) from the workbook. Cancelled invoices and non-product codes (postage, fees) are left out."""
     import pandas as pd
+
     df = pd.concat(pd.read_excel(path, sheet_name=None, usecols=["Invoice", "StockCode", "Quantity", "InvoiceDate"], dtype={"Invoice": str, "StockCode": str}))
     df = df[~df.Invoice.str.startswith("C") & (df.Quantity > 0) & df.StockCode.str.match(r"^\d{5}")]
-    df = df.drop_duplicates()                      # the two sheets share nine days
+    df = df.drop_duplicates()  # the two sheets share nine days
     df["day"] = df.InvoiceDate.dt.normalize()
     table = df.pivot_table(index="StockCode", columns="day", values="Quantity", aggfunc="sum", fill_value=0)
     return table.reindex(columns=pd.date_range(table.columns.min(), table.columns.max()), fill_value=0)
@@ -42,7 +44,7 @@ def score(rows: np.ndarray, methods: dict) -> dict:
     crashed, scored = dict.fromkeys(methods, 0), 0
     for y in rows.astype(float):
         for t in range(HISTORY, y.size - H + 1, STEP):
-            past, future = y[t - HISTORY:t], y[t:t + H]
+            past, future = y[t - HISTORY : t], y[t : t + H]
             size = past[-28:].mean()
             if size <= 0:
                 continue
@@ -73,13 +75,18 @@ def main() -> None:
     year = 365
     spans = {"first year": table.iloc[:, :year]}
     if "--final" in sys.argv:
-        spans["second year"] = table.iloc[:, year - HISTORY:]
+        spans["second year"] = table.iloc[:, year - HISTORY :]
     out = {"source": "Online Retail II, doi 10.24432/C5CG6D, CC BY 4.0", "items": ITEMS, "horizon_days": H, "history_days": HISTORY}
     for name, part in spans.items():
-        first = part.iloc[:, :HISTORY]             # items are chosen on the first history window only, never on days that are scored
+        first = part.iloc[:, :HISTORY]  # items are chosen on the first history window only, never on days that are scored
         top = part.loc[(first > 0).sum(axis=1).sort_values(ascending=False, kind="stable").index[:ITEMS]].to_numpy()
-        out[name] = {"from": str(part.columns[HISTORY].date()), "to": str(part.columns[-1].date()), "days without use": round(float((top == 0).mean()), 3),
-                     "single items": score(top, methods), "whole shop": score(part.to_numpy().sum(axis=0, keepdims=True), methods)}
+        out[name] = {
+            "from": str(part.columns[HISTORY].date()),
+            "to": str(part.columns[-1].date()),
+            "days without use": round(float((top == 0).mean()), 3),
+            "single items": score(top, methods),
+            "whole shop": score(part.to_numpy().sum(axis=0, keepdims=True), methods),
+        }
     text = json.dumps(out, indent=2)
     print(text)
     if "--final" in sys.argv:

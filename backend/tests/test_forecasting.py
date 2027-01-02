@@ -36,8 +36,8 @@ def test_model_generated_series_has_low_backtest_error():
 def test_confidence_formula_and_labels():
     assert F.confidence(3.7, 7)["value"] == round(100 - 3.7 * (1 + 7 / 30))
     assert F.confidence(0.0, 30)["label"] == "HIGH"
-    assert F.confidence(20, 30)["value"] < F.confidence(20, 7)["value"]      # longer horizon -> lower confidence
-    assert F.confidence(80, 30)["value"] == 0 and F.confidence(80, 30)["label"] == "LOW"   # clamped at 0
+    assert F.confidence(20, 30)["value"] < F.confidence(20, 7)["value"]  # longer horizon -> lower confidence
+    assert F.confidence(80, 30)["value"] == 0 and F.confidence(80, 30)["label"] == "LOW"  # clamped at 0
 
 
 def test_interval_band_widens_with_horizon():
@@ -48,6 +48,7 @@ def test_interval_band_widens_with_horizon():
 
 def test_forecast_matches_v3_golden(snap):
     import json, pathlib
+
     g = json.loads((pathlib.Path(__file__).parent / "golden_v3.json").read_text())
     for it in g["items"]:
         p = next(p for p in snap.positions if p.location_id == it["l"] and p.supply_id == it["t"])
@@ -90,6 +91,7 @@ def test_a_weekly_pattern_that_differs_from_the_built_in_curve_is_learned():
 
 def test_the_scenario_and_one_off_spikes_keep_the_built_in_curve():
     from app import seed_data as SD
+
     ds, sens = SD.build_dataset(), {n: s for n, _, s in SD.SUPPLY_ROWS}
     for (loc, sup), h in ds["history"].items():
         dry = [v / F.weather_adj(sens[sup], ds["weather"][d]) for d, v in enumerate(h)]
@@ -104,8 +106,10 @@ def test_the_scenario_and_one_off_spikes_keep_the_built_in_curve():
 def test_on_demand_it_did_not_generate_the_forecaster_beats_repeating_last_week():
     import sys
     from pathlib import Path
+
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ml"))
     import stress_statistical_forecast as X
+
     for breaks in ({"week"}, {"week", "weather", "outlook", "shift", "spikes"}):
         s = X.score(breaks)
         assert s["statistical"] < s["same day last week"], (breaks, s)
@@ -130,9 +134,11 @@ def test_committed_forecast_stress_report_matches_current_forecaster():
     import json
     import sys
     from pathlib import Path
+
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "ml"))
     import stress_statistical_forecast as X
+
     saved = json.loads((root / "ml" / "reports" / "forecast_stress_eval.json").read_text(encoding="utf-8"))
     got = {name: X.score(b) for name, b in X.CASES.items()}
     assert got == saved["wape"], "ml/reports/forecast_stress_eval.json is stale; re-run python ml/stress_statistical_forecast.py"
@@ -177,11 +183,14 @@ def test_steady_history_leaves_ordinary_demand_alone():
         assert F.steady_history(h) == h
 
 
-@pytest.mark.parametrize(("name", "used"), [
-    ("closed one day a week", lambda d: d % 7 != 5),
-    ("closed two days a week", lambda d: d % 7 < 5),
-    ("used every third day", lambda d: d % 3 == 0),
-])
+@pytest.mark.parametrize(
+    ("name", "used"),
+    [
+        ("closed one day a week", lambda d: d % 7 != 5),
+        ("closed two days a week", lambda d: d % 7 < 5),
+        ("used every third day", lambda d: d % 3 == 0),
+    ],
+)
 def test_demand_with_unused_days_is_forecast_at_its_real_level(name, used):
     """Real demand has days without use. The generated scenario has none, which hid a crash and forecasts thousands of times too high."""
     hist = [100.0 + d % 5 if used(d) else 0.0 for d in range(110)]
