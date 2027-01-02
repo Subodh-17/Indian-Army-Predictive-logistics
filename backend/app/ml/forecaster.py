@@ -1,7 +1,7 @@
 """Inference wrapper for the trained direct multi-horizon LightGBM demand model."""
+
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,9 +29,7 @@ class MLForecaster:
         q = meta["interval"]
         q_lo, q_hi = np.asarray(q["ratio_lo"], float), np.asarray(q["ratio_hi"], float)
         if q_lo.shape != (F.MAX_HORIZON,) or q_hi.shape != (F.MAX_HORIZON,):
-            raise ValueError(
-                f"interval ratio_lo and ratio_hi must have exactly {F.MAX_HORIZON} elements, got {q_lo.shape} and {q_hi.shape}"
-            )
+            raise ValueError(f"interval ratio_lo and ratio_hi must have exactly {F.MAX_HORIZON} elements, got {q_lo.shape} and {q_hi.shape}")
         if not np.all(np.isfinite(q_lo)) or not np.all(np.isfinite(q_hi)):
             raise ValueError("interval ratio_lo and ratio_hi must contain finite numeric values")
         self._q_lo, self._q_hi = q_lo, q_hi
@@ -98,8 +96,3 @@ class MLForecaster:
             X, scale = F.build(base[:, None], np.zeros(origins.size, int), origins, np.ones(origins.size, int))
             out[origins + 1] = self._predict_ratio(X) * scale * pf[origins + 1]
         return out
-
-    def timed_predict(self, history, horizon: int = F.MAX_HORIZON):
-        t0 = time.perf_counter()
-        r = self.predict(history, horizon)
-        return r, (time.perf_counter() - t0) * 1000

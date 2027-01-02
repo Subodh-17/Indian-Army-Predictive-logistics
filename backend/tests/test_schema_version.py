@@ -1,4 +1,5 @@
 """Release gate M-2: the AUTO_MIGRATE=0 schema check refuses an older schema and accepts a newer one (migrate-first releases, code rollback)."""
+
 import logging
 
 import pytest

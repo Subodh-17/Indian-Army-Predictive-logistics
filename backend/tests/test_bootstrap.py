@@ -1,4 +1,5 @@
 """Start-up self-healing: a failed bootstrap (e.g. DB unreachable) is retried instead of leaving the API permanently unready."""
+
 import socket
 import struct
 import threading
@@ -115,7 +116,7 @@ def test_is_auth_or_breaker_error_traverses_both_orig_and_cause():
 class RefusingServer:
     """Speaks only the PostgreSQL start-up handshake and refuses every login, so the tests see the errors psycopg really raises."""
 
-    accept_after = None                      # accept logins once this many were refused
+    accept_after = None  # accept logins once this many were refused
 
     def __init__(self, sqlstate, message, hint=""):
         body = f"SFATAL\0VFATAL\0C{sqlstate}\0M{message}\0".encode() + (f"H{hint}\0".encode() if hint else b"") + b"\0"
@@ -129,14 +130,14 @@ class RefusingServer:
         while True:
             try:
                 conn, _ = self.sock.accept()
-            except OSError:                  # closed at the end of the test
+            except OSError:  # closed at the end of the test
                 return
             with conn:
                 conn.recv(4096)
                 self.logins += 1
                 if self.accept_after is not None and self.logins > self.accept_after:
-                    conn.sendall(b"R" + struct.pack("!II", 8, 0) + b"Z" + struct.pack("!I", 5) + b"I")      # AuthenticationOk, ReadyForQuery
-                    conn.recv(4096)                                                                         # until the client disconnects
+                    conn.sendall(b"R" + struct.pack("!II", 8, 0) + b"Z" + struct.pack("!I", 5) + b"I")  # AuthenticationOk, ReadyForQuery
+                    conn.recv(4096)  # until the client disconnects
                 else:
                     conn.sendall(self.reply)
 
@@ -161,22 +162,25 @@ def refusing(monkeypatch):
         srv.engine.dispose()
 
 
-@pytest.mark.parametrize("sqlstate, message", [
-    ("28P01", 'password authentication failed for user "plsd_app"'),
-    ("28000", 'role "plsd_app" is not permitted to log in'),
-    ("28000", 'role "plsd_app" does not exist'),
-    ("28000", 'no pg_hba.conf entry for host "10.0.0.1", user "plsd_app", database "postgres", no encryption'),
-    ("XX000", "Tenant or user not found"),
-    ("XX000", "(ENOTFOUND) tenant/user plsd_app.ref not found"),
-    ("XX000", "(EAUTHQUERY) user not found in the database"),
-    ("XX000", "(EAUTHQUERY) unsupported or invalid secret format"),
-    ("XX000", '(EINVALIDUSERINFO) Authentication error, reason: "Invalid format for user or db_name"'),
-    ("XX000", "(ENOIDENTIFIER) no tenant identifier provided (external_id or sni_hostname required)"),
-    ("XX000", "(EADDRNOTALLOWED) address not in tenant allow_list: {10, 0, 0, 1}"),
-    ("XX000", "(ESSLREQUIRED) SSL connection is required for user: plsd_app"),
-    ("XX000", "(ECIRCUITBREAKER) too many authentication failures, new connections are temporarily blocked"),
-    ("XX000", "Circuit breaker open: too many failed attempts to connect to the database, new connections are temporarily blocked"),
-])
+@pytest.mark.parametrize(
+    "sqlstate, message",
+    [
+        ("28P01", 'password authentication failed for user "plsd_app"'),
+        ("28000", 'role "plsd_app" is not permitted to log in'),
+        ("28000", 'role "plsd_app" does not exist'),
+        ("28000", 'no pg_hba.conf entry for host "10.0.0.1", user "plsd_app", database "postgres", no encryption'),
+        ("XX000", "Tenant or user not found"),
+        ("XX000", "(ENOTFOUND) tenant/user plsd_app.ref not found"),
+        ("XX000", "(EAUTHQUERY) user not found in the database"),
+        ("XX000", "(EAUTHQUERY) unsupported or invalid secret format"),
+        ("XX000", '(EINVALIDUSERINFO) Authentication error, reason: "Invalid format for user or db_name"'),
+        ("XX000", "(ENOIDENTIFIER) no tenant identifier provided (external_id or sni_hostname required)"),
+        ("XX000", "(EADDRNOTALLOWED) address not in tenant allow_list: {10, 0, 0, 1}"),
+        ("XX000", "(ESSLREQUIRED) SSL connection is required for user: plsd_app"),
+        ("XX000", "(ECIRCUITBREAKER) too many authentication failures, new connections are temporarily blocked"),
+        ("XX000", "Circuit breaker open: too many failed attempts to connect to the database, new connections are temporarily blocked"),
+    ],
+)
 def test_refused_logins_from_the_real_driver_stop_the_tight_retry(refusing, sqlstate, message):
     srv = refusing(sqlstate, message)
     with pytest.raises(OperationalError) as ei:
@@ -187,14 +191,17 @@ def test_refused_logins_from_the_real_driver_stop_the_tight_retry(refusing, sqls
     assert srv.logins == 1
 
 
-@pytest.mark.parametrize("sqlstate, message", [
-    ("57P03", "the database system is starting up"),
-    ("53300", "sorry, too many clients already"),
-    ("3D000", 'database "x_test" does not exist'),
-    ("XX000", "(EMAXCONNSESSION) max clients reached in session mode - max clients are limited to pool_size: 15"),
-    ("08006", "(EAUTHTIMEOUT) timeout while waiting for message"),
-    ("XX000", "(EAUTHQUERY) auth_query secret check timed out"),
-])
+@pytest.mark.parametrize(
+    "sqlstate, message",
+    [
+        ("57P03", "the database system is starting up"),
+        ("53300", "sorry, too many clients already"),
+        ("3D000", 'database "x_test" does not exist'),
+        ("XX000", "(EMAXCONNSESSION) max clients reached in session mode - max clients are limited to pool_size: 15"),
+        ("08006", "(EAUTHTIMEOUT) timeout while waiting for message"),
+        ("XX000", "(EAUTHQUERY) auth_query secret check timed out"),
+    ],
+)
 def test_other_connection_errors_do_not_block_later_attempts(refusing, sqlstate, message):
     srv = refusing(sqlstate, message)
     for _ in range(2):
@@ -222,7 +229,7 @@ def test_one_login_attempt_until_the_backoff_ends(refusing, monkeypatch):
             assert c.get(path).status_code == 503
         assert srv.logins == 1
 
-        monkeypatch.setattr(database, "_blocked_until", time.monotonic() - 1)      # the back-off is over: one new attempt, then blocked again
+        monkeypatch.setattr(database, "_blocked_until", time.monotonic() - 1)  # the back-off is over: one new attempt, then blocked again
         for _ in range(3):
             assert c.get("/api/health/ready").status_code == 503
         assert srv.logins == 2
@@ -284,7 +291,7 @@ def test_waiting_for_another_login_is_bounded_and_is_not_an_auth_failure(monkeyp
     monkeypatch.setattr(database, "LOGIN_WAIT_SECONDS", 0.05)
     monkeypatch.setattr(database, "_blocked_until", 0.0)
     dialect = SimpleNamespace(connect=lambda: "connection")
-    with database._login_lock:                                                    # another caller's login hangs
+    with database._login_lock:  # another caller's login hangs
         with pytest.raises(database.psycopg.OperationalError, match="still waiting") as ei:
             database.guarded_connect(dialect, None, (), {})
     assert not database.is_auth_or_breaker_error(ei.value) and database._blocked_until == 0.0
@@ -299,7 +306,7 @@ def test_only_one_caller_tests_the_login_when_the_backoff_ends(monkeypatch):
     class Dialect:
         def connect(self):
             calls.append(1)
-            if len(calls) == 1:                                                   # a second request arrives while the first login is in progress
+            if len(calls) == 1:  # a second request arrives while the first login is in progress
                 started = time.monotonic()
                 with pytest.raises(database.psycopg.OperationalError, match="still waiting"):
                     database.guarded_connect(self, None, (), {})
@@ -307,10 +314,10 @@ def test_only_one_caller_tests_the_login_when_the_backoff_ends(monkeypatch):
             return "connection"
 
     assert database.guarded_connect(Dialect(), None, (), {}) == "connection"
-    assert calls == [1] and database._blocked_until == 0.0                         # success ends the single-caller mode
+    assert calls == [1] and database._blocked_until == 0.0  # success ends the single-caller mode
 
 
-STALE_POOLER = "The password for this user was recently changed. Retry the connection."       # Supavisor's hint when its cached secret was old
+STALE_POOLER = "The password for this user was recently changed. Retry the connection."  # Supavisor's hint when its cached secret was old
 
 
 def test_a_login_refused_because_the_pooler_was_stale_is_retried_at_once(refusing):

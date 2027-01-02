@@ -1,4 +1,5 @@
 """Integration tests: FastAPI + PostgreSQL/PostGIS (skipped automatically if the database is unreachable)."""
+
 import pytest
 
 pytestmark = pytest.mark.db
@@ -47,7 +48,7 @@ def test_route_comparison_selects_with_reason(client):
 
 def test_priority_allocation_insights(client):
     p = client.get("/api/priority").json()
-    assert len(p) == 14 and p[0]["score"] >= p[-1]["score"]
+    assert len(p) == 13 and p[0]["score"] >= p[-1]["score"]
     a = client.get("/api/allocation").json()
     assert a["allocated"] <= a["fleet_capacity"] and a["allocated"] + a["unmet"] == a["total_need"]
     i = client.get("/api/insights").json()
@@ -95,18 +96,21 @@ def test_iot_simulator_endpoint(client):
 
 def test_scenario_forecast_chart_uses_the_same_demand_as_the_inventory_engine(client):
     """The chart used to scale by the demand setting only and ignored the weather effect the inventory figures include."""
+
     def next7(q):
         pts = [p["forecast"] for p in client.get("/api/dashboard" + q).json()["forecast_chart"] if p["actual"] is None]
         return sum(pts[:7]) / 7
 
     def daily_use(q):
         return sum(i["daily_use"] for i in client.get("/api/inventory" + q).json())
+
     for q in ("", "?weather=1", "?demand=0.3&weather=0.6"):
         assert abs(next7(q) - daily_use(q)) < 1.0, q
 
 
 def test_simulator_seed_keeps_changing_after_200_events(client, monkeypatch):
     from app.routers import iot
+
     seeds = []
     monkeypatch.setattr(iot.iot_svc, "generate_events", lambda res, alloc, n, seed: seeds.append(seed) or [])
     for count in (200, 201):
@@ -116,26 +120,37 @@ def test_simulator_seed_keeps_changing_after_200_events(client, monkeypatch):
 
 
 def test_dashboard_never_proposes_a_closed_corridor(client):
-    """Severe weather closes the only corridor to Base_05; its decisions must carry no route."""
-    s = client.get("/api/dashboard/summary?weather=1&limit=20").json()
+    """The only corridor to Base_05 is closed; its decisions must carry no route."""
+    s = client.get("/api/dashboard/summary?closed_routes=R07&limit=20").json()
     base5 = [d for d in s["decisions"] if d["location"] == "Base_05"]
     assert base5 and all(d["route_id"] is None and d["eta_h"] is None and d["depot"] is None and d["unmet_reason"] == "NO FEASIBLE ROUTE" for d in base5)
-    assert s["transport"]["unmet_units"] > s["transport"]["short_units"]       # the closure strands need the pooled fleet figure hides
+    assert s["transport"]["unmet_units"] > s["transport"]["short_units"]  # the closure strands need the pooled fleet figure hides
     assert "scenario_now" in s["freshness"] and s["freshness"]["scenario_now"]
 
 
 def test_priority_and_allocation_endpoints_handle_closed_corridors(client):
     """R-01 & R-05: /api/priority and /api/allocation must not expose closed corridors as usable."""
-    prio = [p for p in client.get("/api/priority?weather=1").json() if p["location"] == "Base_05"]
+    prio = [p for p in client.get("/api/priority?closed_routes=R07").json() if p["location"] == "Base_05"]
     assert prio and all(p["best_route"] is None and p["route_feasible"] is False for p in prio)
-    alloc = [r for r in client.get("/api/allocation?weather=1").json()["rows"] if r["location"] == "Base_05"]
+    alloc = [r for r in client.get("/api/allocation?closed_routes=R07").json()["rows"] if r["location"] == "Base_05"]
     assert alloc and all(r["route_feasible"] is False and r["lead_days"] is None and r["theoretical_lead_days"] > 1.0 for r in alloc)
-    inv = [i for i in client.get("/api/inventory?weather=1").json() if i["location"] == "Base_05"]
+    inv = [i for i in client.get("/api/inventory?closed_routes=R07").json() if i["location"] == "Base_05"]
     assert inv and all(i["route_feasible"] is False and i["lead_days"] is None and i["theoretical_lead_days"] > 1.0 for i in inv)
 
 
-DATA_ENDPOINTS = ["/api/dashboard", "/api/dashboard/summary", "/api/inventory", "/api/alerts", "/api/priority", "/api/allocation", "/api/insights",
-                  "/api/locations", "/api/locations/Base_01", "/api/routes", "/api/forecast"]
+DATA_ENDPOINTS = [
+    "/api/dashboard",
+    "/api/dashboard/summary",
+    "/api/inventory",
+    "/api/alerts",
+    "/api/priority",
+    "/api/allocation",
+    "/api/insights",
+    "/api/locations",
+    "/api/locations/Base_01",
+    "/api/routes",
+    "/api/forecast",
+]
 
 
 @pytest.fixture()
@@ -144,6 +159,7 @@ def edit_db(client):
     from sqlalchemy import inspect, select
     from app import models as m, repository as repo
     from app.database import SessionLocal
+
     saved = []
 
     def rebuild(db):
@@ -159,6 +175,7 @@ def edit_db(client):
                         setattr(row, k, v)
             db.commit()
             rebuild(db)
+
     yield m, edit
     with SessionLocal() as db:
         for model, pk, old in reversed(saved):
@@ -173,14 +190,17 @@ def edit_db(client):
 def test_an_unused_item_below_safety_breaks_no_endpoint(client, edit_db, idle_from):
     from sqlalchemy import text
     from app.database import SessionLocal
+
     m, edit = edit_db
     food = lambda t: [t.location_id == "Base_01", t.supply_id == "Food"]
-    edit((m.InventoryRow, food(m.InventoryRow), {"stock": 10}),
-         (m.ConsumptionRow, [*food(m.ConsumptionRow), m.ConsumptionRow.day_index >= idle_from], {"quantity": 0}))
+    edit(
+        (m.InventoryRow, food(m.InventoryRow), {"stock": 10}),
+        (m.ConsumptionRow, [*food(m.ConsumptionRow), m.ConsumptionRow.day_index >= idle_from], {"quantity": 0}),
+    )
     for path in DATA_ENDPOINTS:
         r = client.get(path)
         assert r.status_code == 200, (path, r.text)
-    with SessionLocal() as db:       # older releases read this column without a guard, so it must stay a finite number
+    with SessionLocal() as db:  # older releases read this column without a guard, so it must stay a finite number
         assert db.scalar(text("SELECT max(days_cover) FROM alerts")) <= 365
     if idle_from == 0:
         alert = next(a for a in client.get("/api/alerts").json()["alerts"] if (a["location"], a["supply"]) == ("Base_01", "Food"))
@@ -201,12 +221,14 @@ def test_a_very_large_stock_count_does_not_distort_cover(client):
 
 def test_alerts_and_insights_never_give_a_lead_time_without_a_route(client, edit_db):
     """Both the scenario path (closed corridor) and the stored baseline path (no vehicle available at the only depot)."""
+
     def check(qs):
         rows = [a for a in client.get("/api/alerts" + qs).json()["alerts"] if a["location"] == "Base_05"]
         rows += [i for i in client.get("/api/insights" + qs).json()["dispatch"] if i["location"] == "Base_05"]
         rows += [i for w in client.get("/api/insights" + qs).json()["why_at_risk"] if w["location"] == "Base_05" for i in w["items"]]
         assert rows and all(r["lead_days"] is None and r["route_feasible"] is False and r["theoretical_lead_days"] > 1 for r in rows)
-    check("?weather=1")
+
+    check("?closed_routes=R07")
     assert all(a["route_feasible"] and a["lead_days"] == a["theoretical_lead_days"] for a in client.get("/api/alerts").json()["alerts"])
     m, edit = edit_db
     depots = {r["depot"] for r in client.get("/api/routes").json() if r["destination"] == "Base_05"}
@@ -218,9 +240,10 @@ def test_alerts_and_insights_never_give_a_lead_time_without_a_route(client, edit
 
 def test_scenario_date_and_forecast_age_are_separate_facts(client):
     from datetime import datetime, timedelta, timezone
+
     f = client.get("/api/dashboard/summary").json()["freshness"]
     assert f["scenario_now"] == client.get("/api/health").json()["scenario_now"] == "2026-06-19T06:00:00+00:00"
-    assert abs(datetime.now(timezone.utc) - datetime.fromisoformat(f["forecasts_generated_at"])) < timedelta(hours=1)       # real time, not scenario time
+    assert abs(datetime.now(timezone.utc) - datetime.fromisoformat(f["forecasts_generated_at"])) < timedelta(hours=1)  # real time, not scenario time
 
 
 def test_anyone_can_preview_a_simulation_and_nothing_is_saved(client, anon_client):

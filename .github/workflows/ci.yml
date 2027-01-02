@@ -14,6 +14,9 @@ on:
 
 # Versions track production (audit F-20): Python 3.12 (backend/Dockerfile python:3.12-slim) and PostgreSQL 17 (Supabase PG 17.x).
 # PostGIS: production reports 3.3.7; the closest maintained PG17 image is 3.5, so PostGIS-version-specific behaviour is still not covered.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -29,9 +32,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Ruff
-        run: pip install ruff
+        run: pip install ruff==0.16.9
       - name: Run Ruff Linting
-        run: ruff check backend
+        run: ruff check .
+      - name: Check the formatting
+        run: ruff format --check .
 
   frontend-typecheck:
     name: Frontend Typecheck
@@ -50,9 +55,13 @@ jobs:
       - name: Run TypeScript Check
         working-directory: frontend
         run: npm run typecheck
+      - name: Check the formatting
+        working-directory: frontend
+        run: npx --yes prettier@2.8.8 --check "src/**/*.{ts,tsx}" "tests/**/*.mjs" "public/*.js" "*.ts" "*.js"
       - name: Run Frontend Unit Tests
         working-directory: frontend
-        run: npm test
+        # The tests run the compiled copies in node_modules/.cache, which c8 leaves out unless told otherwise.
+        run: npx --yes c8@12.0.0 --exclude-node-modules=false --include 'node_modules/.cache/unit-tests/**' --reporter text npm test
 
   frontend-build:
     name: Frontend Production Build
@@ -115,17 +124,17 @@ jobs:
           pip install -r backend/requirements-dev.txt
           pip install -r ml/requirements-ml.txt
       - name: Run ML Pipeline Tests
-        run: pytest ml/tests/test_pipeline.py -v
+        run: pytest ml/tests/test_pipeline.py -v --cov=ml --cov-report=term
       - name: Run Safe Rollback Artifact Verification (Live PostGIS)
         env:
           DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
           REQUIRE_DB: "1"
-        run: pytest backend/tests/test_rollback_artifact.py -v
+        run: pytest backend/tests/test_rollback_artifact.py -v --cov=backend/app --cov-report=
       - name: Run Backend Integration Suite (Live PostGIS)
         env:
           DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'postgres' }}@localhost:5432/logistics_test"
           REQUIRE_DB: "1"
-        run: pytest backend/tests -v --ignore=backend/tests/test_rollback_artifact.py
+        run: pytest backend/tests -v --ignore=backend/tests/test_rollback_artifact.py --cov=backend/app --cov-append --cov-report=term
 
   security-e2e:
     name: Security E2E (Least-Privilege Stack & Evaluator Mode)
@@ -177,7 +186,7 @@ jobs:
           set -a; . /tmp/plsd-ci-stack/secrets.env; set +a
           APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_v6_security_workflows.py
           APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_v8_operations.py
-          APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_sih_acceptance.py
+          APP_URL=http://localhost:18080 E2E_USER=stackadmin E2E_PASSWORD="$STACK_ADMIN_PASSWORD" python tests/e2e/e2e_acceptance.py
       - name: Stop Stack & Print Logs on Failure
         if: always()
         run: |

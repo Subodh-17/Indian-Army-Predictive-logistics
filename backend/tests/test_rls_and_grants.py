@@ -1,4 +1,5 @@
 """RLS, privilege-tier, view security_invoker, Data API deny-by-default, and FastAPI role isolation tests (migrations 0005 & 0006)."""
+
 from __future__ import annotations
 
 import re
@@ -17,16 +18,36 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / "db" / "migrations"
 
 ALL_APP_TABLES = (
-    "alerts", "allocations", "audit_log", "consumption", "depots", "forecasts",
-    "inventory", "iot_events", "locations", "priority_scores", "routes",
-    "schema_migrations", "simulation_runs", "supplies", "terrain", "users",
-    "vehicles", "weather",
+    "alerts",
+    "allocations",
+    "audit_log",
+    "consumption",
+    "depots",
+    "forecasts",
+    "inventory",
+    "iot_events",
+    "locations",
+    "priority_scores",
+    "routes",
+    "schema_migrations",
+    "simulation_runs",
+    "supplies",
+    "terrain",
+    "users",
+    "vehicles",
+    "weather",
 )
 
 ALL_SEQUENCES = (
-    "alerts_id_seq", "allocations_id_seq", "audit_log_id_seq",
-    "consumption_id_seq", "forecasts_id_seq", "iot_events_id_seq",
-    "priority_scores_id_seq", "simulation_runs_id_seq", "users_id_seq",
+    "alerts_id_seq",
+    "allocations_id_seq",
+    "audit_log_id_seq",
+    "consumption_id_seq",
+    "forecasts_id_seq",
+    "iot_events_id_seq",
+    "priority_scores_id_seq",
+    "simulation_runs_id_seq",
+    "users_id_seq",
 )
 
 
@@ -41,9 +62,7 @@ def _role_snapshot():
     saved: dict[str, tuple[bool, bool] | None] = {}
     with psycopg.connect(_admin_dsn(), autocommit=True) as c:
         for r in ("plsd_app", "plsd_worker"):
-            row = c.execute(
-                "SELECT rolcanlogin, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)
-            ).fetchone()
+            row = c.execute("SELECT rolcanlogin, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = %s", (r,)).fetchone()
             saved[r] = tuple(row) if row is not None else None
     try:
         yield saved
@@ -104,8 +123,7 @@ def test_migration_0005_and_0006_enable_rls_and_ban_always_true_policies(hardene
 
         # Zero policies in public may use blanket USING (true) / WITH CHECK (true)
         pols = c.execute(
-            "SELECT tablename, policyname, cmd, qual, with_check "
-            "FROM pg_catalog.pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname"
+            "SELECT tablename, policyname, cmd, qual, with_check FROM pg_catalog.pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname"
         ).fetchall()
         assert len(pols) >= 20
         for tablename, policyname, cmd, qual, with_check in pols:
@@ -157,16 +175,19 @@ def test_least_privilege_runtime_role_tiers_and_postgis_work(hardened_scratch):
             c.execute("SELECT pg_catalog.set_config('app.actor_role', 'system', true)")
             assert c.execute("SELECT count(*) FROM public.locations").fetchone()[0] == 8
             assert c.execute("SELECT count(*) FROM public.v_consumption_enriched").fetchone()[0] == 5500
-            assert c.execute(
-                "SELECT ST_X(ST_Transform(geom, 3857)), ST_Y(geom), ST_AsGeoJSON(geom) FROM public.locations WHERE id='Base_01'"
-            ).fetchone() is not None
-            assert c.execute(
-                "SELECT ST_X(ST_StartPoint(ST_Transform(geom, 3857))), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
-            ).fetchone() is not None
+            assert (
+                c.execute("SELECT ST_X(ST_Transform(geom, 3857)), ST_Y(geom), ST_AsGeoJSON(geom) FROM public.locations WHERE id='Base_01'").fetchone()
+                is not None
+            )
+            assert (
+                c.execute("SELECT ST_X(ST_StartPoint(ST_Transform(geom, 3857))), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1").fetchone()
+                is not None
+            )
             assert c.execute("SELECT public.postgis_version()").fetchone()[0]
-            plan = "\n".join(r[0] for r in c.execute(
-                "EXPLAIN SELECT id FROM public.locations WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint(77.5, 34.1), 4326), 1.0)"
-            ).fetchall())
+            plan = "\n".join(
+                r[0]
+                for r in c.execute("EXPLAIN SELECT id FROM public.locations WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint(77.5, 34.1), 4326), 1.0)").fetchall()
+            )
             assert "locations" in plan
 
             c.execute("INSERT INTO public.users (username, password_hash, role) VALUES ('u_rls_1', 'h', 'viewer')")
@@ -245,15 +266,21 @@ def test_supabase_api_roles_blocked_when_present_on_cluster(hardened_scratch):
                 assert c.execute("SELECT has_schema_privilege(%s, 'public', 'USAGE,CREATE')", (rname,)).fetchone()[0] is False
                 assert c.execute("SELECT has_schema_privilege(%s, 'app_internal', 'USAGE,CREATE')", (rname,)).fetchone()[0] is False
                 for t in ALL_APP_TABLES + ("v_consumption_enriched", "spatial_ref_sys", "geometry_columns", "geography_columns"):
-                    assert c.execute(
-                        "SELECT has_table_privilege(%s, %s, %s)",
-                        (rname, f"public.{t}", priv_list),
-                    ).fetchone()[0] is False, f"{rname} still holds privileges on public.{t}"
+                    assert (
+                        c.execute(
+                            "SELECT has_table_privilege(%s, %s, %s)",
+                            (rname, f"public.{t}", priv_list),
+                        ).fetchone()[0]
+                        is False
+                    ), f"{rname} still holds privileges on public.{t}"
                 for s in ALL_SEQUENCES:
-                    assert c.execute(
-                        "SELECT has_sequence_privilege(%s, %s, 'USAGE,SELECT,UPDATE')",
-                        (rname, f"public.{s}"),
-                    ).fetchone()[0] is False
+                    assert (
+                        c.execute(
+                            "SELECT has_sequence_privilege(%s, %s, 'USAGE,SELECT,UPDATE')",
+                            (rname, f"public.{s}"),
+                        ).fetchone()[0]
+                        is False
+                    )
                 for fn in (
                     "public.st_estimatedextent(text, text)",
                     "public.st_estimatedextent(text, text, text)",
@@ -423,19 +450,22 @@ def test_0006_spatial_ref_sys_lock_order_prevents_autovacuum_deadlock(db_availab
                 ).fetchone()[0]
                 assert rls_enabled is True
                 for rname in ("anon", "authenticated"):
-                    assert c.execute(
-                        "SELECT has_table_privilege(%s, 'public.spatial_ref_sys', %s)",
-                        (rname, priv_list),
-                    ).fetchone()[0] is False
-                has_app_roles = bool(c.execute(
-                    "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname IN ('plsd_app', 'plsd_worker')"
-                ).fetchone())
+                    assert (
+                        c.execute(
+                            "SELECT has_table_privilege(%s, 'public.spatial_ref_sys', %s)",
+                            (rname, priv_list),
+                        ).fetchone()[0]
+                        is False
+                    )
+                has_app_roles = bool(c.execute("SELECT 1 FROM pg_catalog.pg_roles WHERE rolname IN ('plsd_app', 'plsd_worker')").fetchone())
                 if has_app_roles:
-                    pol_exists = bool(c.execute(
-                        "SELECT 1 FROM pg_catalog.pg_policies "
-                        "WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' "
-                        "AND policyname = 'plsd_spatial_select'"
-                    ).fetchone())
+                    pol_exists = bool(
+                        c.execute(
+                            "SELECT 1 FROM pg_catalog.pg_policies "
+                            "WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' "
+                            "AND policyname = 'plsd_spatial_select'"
+                        ).fetchone()
+                    )
                     assert pol_exists is True
         finally:
             with psycopg.connect(_admin_dsn(), autocommit=True) as c:
@@ -527,16 +557,20 @@ def test_grant_app_privileges_spatial_ref_sys_lock_order_prevents_deadlock(db_av
             assert not errs, f"unexpected deadlock or lock error: {errs!r}"
 
             with psycopg.connect(dsn, autocommit=True) as c:
-                assert c.execute(
-                    "SELECT has_table_privilege(%s, 'public.spatial_ref_sys', 'SELECT')",
-                    (app_role,),
-                ).fetchone()[0] is True
-                assert c.execute(
-                    "SELECT 1 FROM pg_catalog.pg_policies "
-                    "WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' "
-                    "AND policyname = %s",
-                    (f"app_{app_role}"[:50] + "_spatial_select",),
-                ).fetchone() is not None
+                assert (
+                    c.execute(
+                        "SELECT has_table_privilege(%s, 'public.spatial_ref_sys', 'SELECT')",
+                        (app_role,),
+                    ).fetchone()[0]
+                    is True
+                )
+                assert (
+                    c.execute(
+                        "SELECT 1 FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = 'spatial_ref_sys' AND policyname = %s",
+                        (f"app_{app_role}"[:50] + "_spatial_select",),
+                    ).fetchone()
+                    is not None
+                )
         finally:
             with psycopg.connect(_admin_dsn(), autocommit=True) as c:
                 c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
@@ -644,16 +678,22 @@ def test_app_table_lock_order_prevents_autovacuum_deadlock(db_available, tmp_pat
             assert not errs, f"unexpected deadlock or lock error in {mode}: {errs!r}"
 
             with psycopg.connect(dsn, autocommit=True) as c:
-                assert c.execute(
-                    "SELECT c.relrowsecurity FROM pg_catalog.pg_class c "
-                    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                    "WHERE n.nspname = 'public' AND c.relname = 'locations'"
-                ).fetchone()[0] is True
+                assert (
+                    c.execute(
+                        "SELECT c.relrowsecurity FROM pg_catalog.pg_class c "
+                        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE n.nspname = 'public' AND c.relname = 'locations'"
+                    ).fetchone()[0]
+                    is True
+                )
                 if mode == "grant_app_privileges":
-                    assert c.execute(
-                        "SELECT has_table_privilege(%s, 'public.locations', 'SELECT')",
-                        (app_role,),
-                    ).fetchone()[0] is True
+                    assert (
+                        c.execute(
+                            "SELECT has_table_privilege(%s, 'public.locations', 'SELECT')",
+                            (app_role,),
+                        ).fetchone()[0]
+                        is True
+                    )
         finally:
             with psycopg.connect(_admin_dsn(), autocommit=True) as c:
                 c.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
@@ -773,8 +813,7 @@ def test_rls_actor_roles_and_worker_enforce_isolation_and_anti_escalation(harden
         assert len(c.execute("SELECT id FROM public.users").fetchall()) == 3
         assert c.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 1
         c.execute(
-            "INSERT INTO public.forecasts (location_id,supply_id,day_index,forecast_date,kind,value) "
-            "VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',12.5)"
+            "INSERT INTO public.forecasts (location_id,supply_id,day_index,forecast_date,kind,value) VALUES ('Base_01','Food',999,'2026-01-01','FORECAST',12.5)"
         )
         assert c.execute("DELETE FROM public.forecasts").rowcount > 0
         c.rollback()
@@ -869,16 +908,22 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
             monkeypatch.setattr(db_mod, "SessionLocal", LocalSess)
             monkeypatch.setattr(auth_mod, "SessionLocal", LocalSess)
             monkeypatch.setattr(boot_mod, "engine", eng)
-            monkeypatch.setattr(config, "settings", config.load({
-                "APP_ENV": "test",
-                "DATABASE_URL": app_url,
-                "JWT_SECRET": secrets.token_urlsafe(48),
-                "PASSWORD_SCRYPT_LOG_N": "10",
-                "BOOTSTRAP_ADMIN_USERNAME": "sec_boot_admin",
-                "BOOTSTRAP_ADMIN_PASSWORD": "Boot-Admin-Pass-2026!",
-                "AUTO_MIGRATE": "0",
-                "AUTO_SEED_SCENARIO": "0",
-            }))
+            monkeypatch.setattr(
+                config,
+                "settings",
+                config.load(
+                    {
+                        "APP_ENV": "test",
+                        "DATABASE_URL": app_url,
+                        "JWT_SECRET": secrets.token_urlsafe(48),
+                        "PASSWORD_SCRYPT_LOG_N": "10",
+                        "BOOTSTRAP_ADMIN_USERNAME": "sec_boot_admin",
+                        "BOOTSTRAP_ADMIN_PASSWORD": "Boot-Admin-Pass-2026!",
+                        "AUTO_MIGRATE": "0",
+                        "AUTO_SEED_SCENARIO": "0",
+                    }
+                ),
+            )
 
             def _test_get_db():
                 s = LocalSess()
@@ -898,7 +943,7 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
 
                 # Exercise live FastAPI endpoints backed strictly by plsd_app (NOBYPASSRLS)
                 with TestClient(main_mod.app) as client:
-                    # Anonymous Evaluator Mode
+                    # Anonymous read-only visitor
                     assert client.get("/api/dashboard").status_code == 200
                     assert client.get("/api/locations").status_code == 200
                     assert client.get("/api/routes").status_code == 200
@@ -907,7 +952,13 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                     assert client.get("/api/health/detail").status_code == 200
                     assert client.get("/api/users").status_code == 401
                     assert client.get("/api/audit-log").status_code == 401
-                    assert client.post("/api/iot/update", json={"device_id": "d", "tag_id": "t", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 1}).status_code == 401
+                    assert (
+                        client.post(
+                            "/api/iot/update",
+                            json={"device_id": "d", "tag_id": "t", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 1},
+                        ).status_code
+                        == 401
+                    )
 
                     # Spoofed role headers or invalid bearer tokens cannot promote DB RLS context
                     spoof_headers = {"X-Actor-Role": "admin", "X-DB-Role": "system", "Authorization": "Bearer invalid.jwt.token"}
@@ -928,8 +979,16 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                         assert adm.status_code == 200
                         ah = {"Authorization": f"Bearer {adm.json()['access_token']}"}
                         assert client.get("/api/users", headers=ah).status_code == 200
-                        assert client.post("/api/users", headers=ah, json={"username": "op_live", "password": "Op-Live-Pass-2026!", "role": "operator"}).status_code == 201
-                        assert client.post("/api/users", headers=ah, json={"username": "vw_live", "password": "Vw-Live-Pass-2026!", "role": "viewer"}).status_code == 201
+                        assert (
+                            client.post(
+                                "/api/users", headers=ah, json={"username": "op_live", "password": "Op-Live-Pass-2026!", "role": "operator"}
+                            ).status_code
+                            == 201
+                        )
+                        assert (
+                            client.post("/api/users", headers=ah, json={"username": "vw_live", "password": "Vw-Live-Pass-2026!", "role": "viewer"}).status_code
+                            == 201
+                        )
 
                         vw = client.post("/api/auth/login", json={"username": "vw_live", "password": "Vw-Live-Pass-2026!"})
                         assert vw.status_code == 200
@@ -938,23 +997,45 @@ def test_zero_users_bootstrap_and_fastapi_app_on_real_plsd_app_role(db_available
                         assert client.get("/api/users", headers=vh).status_code == 403
                         assert client.get("/api/audit-log", headers=vh).status_code == 403
                         assert client.post("/api/simulation/run", headers=vh, json={}).status_code == 403
-                        assert client.post("/api/auth/change-password", headers=vh, json={"current_password": "Vw-Live-Pass-2026!", "new_password": "Vw-Live-Pass-2026!#2"}).status_code == 200
+                        assert (
+                            client.post(
+                                "/api/auth/change-password", headers=vh, json={"current_password": "Vw-Live-Pass-2026!", "new_password": "Vw-Live-Pass-2026!#2"}
+                            ).status_code
+                            == 200
+                        )
 
                         op = client.post("/api/auth/login", json={"username": "op_live", "password": "Op-Live-Pass-2026!"})
                         assert op.status_code == 200
                         oh = {"Authorization": f"Bearer {op.json()['access_token']}"}
                         assert client.get("/api/audit-log", headers=oh).status_code == 403
                         assert client.post("/api/simulation/run", headers=oh, json={"demand_increase": 0.1}).status_code == 200
-                        assert client.post("/api/iot/update", headers=oh, json={"device_id": "ESP32-1", "tag_id": "RFID-1", "event_type": "COUNT", "location_id": "Base_01", "supply_id": "Food", "quantity": 100}).status_code == 200
+                        assert (
+                            client.post(
+                                "/api/iot/update",
+                                headers=oh,
+                                json={
+                                    "device_id": "ESP32-1",
+                                    "tag_id": "RFID-1",
+                                    "event_type": "COUNT",
+                                    "location_id": "Base_01",
+                                    "supply_id": "Food",
+                                    "quantity": 100,
+                                },
+                            ).status_code
+                            == 200
+                        )
                         assert client.post("/api/iot/reset", headers=oh).status_code == 403
                         assert client.post("/api/iot/reset", headers=ah).status_code == 200
 
                         # Verify PostGIS transform query works as plsd_app when spatial_ref_sys is superuser/extension-owned
                         with psycopg.connect(migrate.dsn_of(app_url), autocommit=False) as ac:
                             ac.execute("SELECT pg_catalog.set_config('app.actor_role', 'viewer', true)")
-                            assert ac.execute(
-                                "SELECT ST_X(ST_StartPoint(ST_Transform(geom, 3857))), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
-                            ).fetchone() is not None
+                            assert (
+                                ac.execute(
+                                    "SELECT ST_X(ST_StartPoint(ST_Transform(geom, 3857))), ST_Length(Geography(geom)) FROM public.routes ORDER BY id LIMIT 1"
+                                ).fetchone()
+                                is not None
+                            )
                             assert ac.execute("SELECT count(*) FROM public.audit_log").fetchone()[0] == 0
 
                         # Admin reads full audit trail produced under real plsd_app RLS
@@ -998,14 +1079,20 @@ def test_refusal_audit_rows_persist_under_plsd_app_rls(hardened_scratch, monkeyp
     LocalSess = sessionmaker(bind=eng, expire_on_commit=False)
     monkeypatch.setattr(db_mod, "SessionLocal", LocalSess)
     monkeypatch.setattr(auth_mod, "SessionLocal", LocalSess)
-    monkeypatch.setattr(config, "settings", config.load({
-        "APP_ENV": "test",
-        "DATABASE_URL": app_url,
-        "JWT_SECRET": secrets.token_urlsafe(48),
-        "PASSWORD_SCRYPT_LOG_N": "10",
-        "AUTO_MIGRATE": "0",
-        "AUTO_SEED_SCENARIO": "0",
-    }))
+    monkeypatch.setattr(
+        config,
+        "settings",
+        config.load(
+            {
+                "APP_ENV": "test",
+                "DATABASE_URL": app_url,
+                "JWT_SECRET": secrets.token_urlsafe(48),
+                "PASSWORD_SCRYPT_LOG_N": "10",
+                "AUTO_MIGRATE": "0",
+                "AUTO_SEED_SCENARIO": "0",
+            }
+        ),
+    )
     auth_mod.configure_limiters(200, 900)
 
     def _get_db():
@@ -1018,9 +1105,7 @@ def test_refusal_audit_rows_persist_under_plsd_app_rls(hardened_scratch, monkeyp
 
     def _owner_counts():
         with psycopg.connect(migrate.dsn_of(hardened_scratch), autocommit=True) as oc:
-            rows = oc.execute(
-                "SELECT action, outcome, count(*) FROM public.audit_log GROUP BY action, outcome"
-            ).fetchall()
+            rows = oc.execute("SELECT action, outcome, count(*) FROM public.audit_log GROUP BY action, outcome").fetchall()
         return {(a, o): cnt for a, o, cnt in rows}
 
     main_mod.app.dependency_overrides[db_mod.get_db] = _get_db
@@ -1035,11 +1120,14 @@ def test_refusal_audit_rows_persist_under_plsd_app_rls(hardened_scratch, monkeyp
                 ec.execute("INSERT INTO public.audit_log (action, outcome) VALUES ('evaluator_probe', 'denied')")
 
         before = _owner_counts()
+
         # 14 concurrent failed logins
         def bad_login(i):
-            return TestClient(main_mod.app, raise_server_exceptions=False).post(
-                "/api/auth/login", json={"username": f"mc_nobody_{i}", "password": "wrong-password-123"}
-            ).status_code
+            return (
+                TestClient(main_mod.app, raise_server_exceptions=False)
+                .post("/api/auth/login", json={"username": f"mc_nobody_{i}", "password": "wrong-password-123"})
+                .status_code
+            )
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=14) as ex:
             assert list(ex.map(bad_login, range(14))) == [401] * 14
@@ -1051,9 +1139,31 @@ def test_refusal_audit_rows_persist_under_plsd_app_rls(hardened_scratch, monkeyp
         cookie_val = vc.cookies.get(auth_mod.COOKIE_NAME)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=15) as ex:
-            assert list(ex.map(lambda _: TestClient(main_mod.app, raise_server_exceptions=False, cookies={auth_mod.COOKIE_NAME: cookie_val}).get("/api/users").status_code, range(30))) == [403] * 30
+            assert (
+                list(
+                    ex.map(
+                        lambda _: (
+                            TestClient(main_mod.app, raise_server_exceptions=False, cookies={auth_mod.COOKIE_NAME: cookie_val}).get("/api/users").status_code
+                        ),
+                        range(30),
+                    )
+                )
+                == [403] * 30
+            )
         with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
-            assert list(ex.map(lambda _: TestClient(main_mod.app, raise_server_exceptions=False, cookies={auth_mod.COOKIE_NAME: cookie_val}).post("/api/simulation/run", json={}).status_code, range(20))) == [403] * 20
+            assert (
+                list(
+                    ex.map(
+                        lambda _: (
+                            TestClient(main_mod.app, raise_server_exceptions=False, cookies={auth_mod.COOKIE_NAME: cookie_val})
+                            .post("/api/simulation/run", json={})
+                            .status_code
+                        ),
+                        range(20),
+                    )
+                )
+                == [403] * 20
+            )
 
         # 1 rate-limited login
         auth_mod.configure_limiters(1, 900)
@@ -1092,6 +1202,7 @@ def test_upgrade_from_0005_and_documented_rollback_in_scratch_db(db_available, t
         url = re.sub(r"/[^/?]+(\?.*)?$", f"/{db_name}", config.DATABASE_URL)
         try:
             import shutil
+
             m_dir = tmp_path / "migrations_0005"
             shutil.copytree(MIGRATIONS, m_dir)
             (m_dir / "0006_supabase_rls_and_role_hardening.sql").unlink()
@@ -1105,8 +1216,7 @@ def test_upgrade_from_0005_and_documented_rollback_in_scratch_db(db_available, t
             # Documented recovery/rollback back to 0005 baseline state
             with psycopg.connect(migrate.dsn_of(url), autocommit=False) as c:
                 for pol, tbl in c.execute(
-                    "SELECT policyname, tablename FROM pg_catalog.pg_policies "
-                    "WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'"
+                    "SELECT policyname, tablename FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND policyname LIKE 'plsd_%'"
                 ).fetchall():
                     c.execute(f'DROP POLICY IF EXISTS "{pol}" ON public."{tbl}"')
                 if c.execute("SELECT to_regclass('public.spatial_ref_sys') IS NOT NULL").fetchone()[0]:

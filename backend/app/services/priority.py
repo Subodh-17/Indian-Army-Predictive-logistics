@@ -9,6 +9,7 @@ score = 100 x ( 0.30 shortage urgency   (1 - days of cover / 10)
               + 0.05 transport capacity (quantity to move vs serving depot capacity) )
 Weights are fixed, documented assumptions of this system.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,8 +18,7 @@ from .domain import clamp, js_round
 from . import routing as rt
 from .inventory import by_cover
 
-WEIGHTS = {"urgency": 0.30, "shortage": 0.15, "deficit": 0.15, "criticality": 0.15,
-           "lead_time": 0.10, "route": 0.10, "capacity": 0.05}
+WEIGHTS = {"urgency": 0.30, "shortage": 0.15, "deficit": 0.15, "criticality": 0.15, "lead_time": 0.10, "route": 0.10, "capacity": 0.05}
 
 
 @dataclass

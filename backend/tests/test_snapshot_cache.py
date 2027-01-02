@@ -3,6 +3,7 @@
 Concurrency tests synchronise on cache state (`stats()` counters, gate events) instead of sleeping, so thread scheduling cannot change
 their outcome.
 """
+
 from __future__ import annotations
 
 import statistics
@@ -157,16 +158,16 @@ def test_request_started_after_invalidate_never_joins_a_pre_invalidation_fill():
     with ThreadPoolExecutor(max_workers=2) as pool:
         before = pool.submit(cache.get_or_load, None, Params())  # type: ignore[arg-type]
         assert _wait_until(lambda: len(loads) == 1)
-        cache.invalidate()                                    # the write commits here
+        cache.invalidate()  # the write commits here
         after = pool.submit(cache.get_or_load, None, Params())  # type: ignore[arg-type]
-        assert _wait_until(lambda: len(loads) == 2)           # started its own fill instead of joining
+        assert _wait_until(lambda: len(loads) == 2)  # started its own fill instead of joining
         gate.set()
-        assert before.result(timeout=5.0)[0] == "PRE_WRITE_SNAPSHOT"   # began before the write: either state is acceptable
+        assert before.result(timeout=5.0)[0] == "PRE_WRITE_SNAPSHOT"  # began before the write: either state is acceptable
         assert after.result(timeout=5.0)[0] == "POST_WRITE_SNAPSHOT"
 
     assert cache.stats()["coalesced"] == 0
     assert cache.get_or_load(None, Params())[0] == "POST_WRITE_SNAPSHOT"  # type: ignore[arg-type]
-    assert len(loads) == 2                                     # and the post-write fill was the one stored
+    assert len(loads) == 2  # and the post-write fill was the one stored
 
 
 def test_detached_fill_finishing_late_does_not_release_the_newer_fill():
@@ -191,7 +192,7 @@ def test_detached_fill_finishing_late_does_not_release_the_newer_fill():
         gate_old.set()
         assert old.result(timeout=5.0)[0] == "SNAP1"
         third = pool.submit(cache.get_or_load, None, Params())  # type: ignore[arg-type]
-        assert _wait_until(lambda: cache.stats()["coalesced"] == 1)   # joined the newer fill
+        assert _wait_until(lambda: cache.stats()["coalesced"] == 1)  # joined the newer fill
         gate_new.set()
         assert new.result(timeout=5.0)[0] == "SNAP2"
         assert third.result(timeout=5.0)[0] == "SNAP2"
@@ -280,7 +281,6 @@ def test_lru_evicts_the_least_recently_used_result_and_snapshot(snap):
     assert cache.stats()["snapshot_entries"] == 2 and cache.stats()["result_entries"] == 2
 
 
-
 def test_derived_result_ttl_cannot_exceed_parent_snapshot_ttl(snap):
     now = [100.0]
     loads = 0
@@ -325,10 +325,11 @@ def test_version_read_rechecks_if_invalidated_before_lock():
             assert proceed.wait(timeout=5.0)
         return (v,)
 
-    cache = SnapshotCache(version_fn=ver_fn, snapshot_fn=lambda _db: (loads.append("L") or "SNAP"), compute_fn=lambda s, p: ("RES", s))
+    cache = SnapshotCache(version_fn=ver_fn, snapshot_fn=lambda _db: loads.append("L") or "SNAP", compute_fn=lambda s, p: ("RES", s))
 
     # Simulates invalidate() running while version_fn was still returning V_old.
     cache_invalidation_done = threading.Event()
+
     def trigger():
         assert entered.wait(timeout=5.0)
         cache.invalidate()
@@ -346,6 +347,7 @@ def test_version_read_rechecks_if_invalidated_before_lock():
     assert ("V_new",) in cache._snapshots
     assert (("V_old",), Params()) not in cache._results
     assert (("V_new",), Params()) in cache._results
+
 
 # ---------------------------------------------------------------------------- live PostGIS & API integration tests (AC-5)
 def test_consecutive_gets_call_load_snapshot_once_and_reuse_snapshot_across_scenarios(client, monkeypatch):
@@ -393,7 +395,7 @@ def test_every_mutation_path_invalidates_the_cache_even_when_the_version_token_d
 
     start_stock = _base_food_stock()
     warm = loads["n"]
-    assert _base_food_stock() == start_stock and loads["n"] == warm        # warm: no reload without a write
+    assert _base_food_stock() == start_stock and loads["n"] == warm  # warm: no reload without a write
 
     # 1. POST /api/iot/update (IoT scan ingest)
     r_upd = operator_client.post(
@@ -444,8 +446,8 @@ def test_out_of_order_iot_commits_change_the_version_token(client):
     try:
         set_db_context(s1, role="operator")
         set_db_context(s2, role="operator")
-        first = repo.apply_iot_event(s1, _ev("Base_01", "TAG-LOW"), commit=False)     # takes the lower id, commits last
-        second = repo.apply_iot_event(s2, _ev("Base_02", "TAG-HIGH"), commit=False)   # different row: not serialised
+        first = repo.apply_iot_event(s1, _ev("Base_01", "TAG-LOW"), commit=False)  # takes the lower id, commits last
+        second = repo.apply_iot_event(s2, _ev("Base_02", "TAG-HIGH"), commit=False)  # different row: not serialised
         assert first["id"] < second["id"]
         s2.commit()
         mid = _token()
@@ -458,7 +460,7 @@ def test_out_of_order_iot_commits_change_the_version_token(client):
         s2.close()
         client.post("/api/iot/reset")
 
-    assert after[0] == mid[0]                  # max(id) alone cannot see the second commit
+    assert after[0] == mid[0]  # max(id) alone cannot see the second commit
     assert after != mid
 
 

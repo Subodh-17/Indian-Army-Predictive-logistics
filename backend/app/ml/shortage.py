@@ -6,6 +6,7 @@ observations at days <= t only. Inputs required at inference: >= 28 days of dema
 history for the item at the node. These inputs exist in the benchmark; they do NOT exist in the illustrative application
 scenario (no backlog or in-transit ledger), so the application's own status classification is not driven by this model.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,8 +19,19 @@ from .features import InputError
 SHORTAGE_SCHEMA = 1
 HORIZON = 7
 WINDOW = 28
-FEATURE_NAMES = ["cover_days_28", "cover_days_7", "backlog_ratio", "in_transit_ratio", "cover_plus_pipeline_days", "demand_ratio_7v28",
-                 "demand_cv_28", "on_hand_change_7d", "in_transit_change_7d", "shortage_days_last_28", "days_since_shortage"]
+FEATURE_NAMES = [
+    "cover_days_28",
+    "cover_days_7",
+    "backlog_ratio",
+    "in_transit_ratio",
+    "cover_plus_pipeline_days",
+    "demand_ratio_7v28",
+    "demand_cv_28",
+    "on_hand_change_7d",
+    "in_transit_change_7d",
+    "shortage_days_last_28",
+    "days_since_shortage",
+]
 STOCK_ONLY = ["cover_days_28", "cover_days_7", "demand_ratio_7v28", "demand_cv_28", "on_hand_change_7d"]
 NO_SHORTAGE_SENTINEL = 60.0
 
@@ -41,12 +53,23 @@ def build(dem, oh, bl, it, nb, items, origins) -> np.ndarray:
     m28 = (cs[o + 1, i] - cs[o + 1 - 28, i]) / 28
     m7 = (cs[o + 1, i] - cs[o + 1 - 7, i]) / 7
     s28 = np.maximum(m28, 1.0)
-    v28 = np.maximum((cs2[o + 1, i] - cs2[o + 1 - 28, i]) / 28 - m28 ** 2, 0)
+    v28 = np.maximum((cs2[o + 1, i] - cs2[o + 1 - 28, i]) / 28 - m28**2, 0)
     since = np.minimum(o - last[o, i], NO_SHORTAGE_SENTINEL)
-    return np.column_stack([
-        oh[o, i] / s28, oh[o, i] / np.maximum(m7, 1.0), bl[o, i] / s28, it[o, i] / s28, (oh[o, i] + it[o, i]) / s28, m7 / s28,
-        np.sqrt(v28) / np.maximum(m28, 1e-9), (oh[o, i] - oh[o - 7, i]) / s28, (it[o, i] - it[o - 7, i]) / s28,
-        css[o + 1, i] - css[o + 1 - 28, i], since])
+    return np.column_stack(
+        [
+            oh[o, i] / s28,
+            oh[o, i] / np.maximum(m7, 1.0),
+            bl[o, i] / s28,
+            it[o, i] / s28,
+            (oh[o, i] + it[o, i]) / s28,
+            m7 / s28,
+            np.sqrt(v28) / np.maximum(m28, 1e-9),
+            (oh[o, i] - oh[o - 7, i]) / s28,
+            (it[o, i] - it[o - 7, i]) / s28,
+            css[o + 1, i] - css[o + 1 - 28, i],
+            since,
+        ]
+    )
 
 
 def build_record(demand, on_hand, in_transit, backlog, new_backlog) -> np.ndarray:
@@ -96,8 +119,17 @@ class ShortageModel:
 
     def score_record(self, demand, on_hand, in_transit, backlog, new_backlog) -> dict:
         if float(np.asarray(backlog, float)[-1]) > 0:
-            return {"applicable": False, "reason": "backlog already present at the origin day; the model is defined for shortage onset only",
-                    "model": self.model_id}
+            return {
+                "applicable": False,
+                "reason": "backlog already present at the origin day; the model is defined for shortage onset only",
+                "model": self.model_id,
+            }
         p = float(self.predict_proba(build_record(demand, on_hand, in_transit, backlog, new_backlog))[0])
-        return {"applicable": True, "probability": p, "horizon_days": HORIZON, "model": self.model_id,
-                "threshold": self.meta["operating_point"]["threshold"], "flag": p >= self.meta["operating_point"]["threshold"]}
+        return {
+            "applicable": True,
+            "probability": p,
+            "horizon_days": HORIZON,
+            "model": self.model_id,
+            "threshold": self.meta["operating_point"]["threshold"],
+            "flag": p >= self.meta["operating_point"]["threshold"],
+        }

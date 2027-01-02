@@ -1,6 +1,6 @@
 # PHASE 0 — REPOSITORY DISCOVERY AUDIT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
-**Repository**: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251`  
+**Project**: Predictive Logistics & Forward Supply Chain  
+**Repository**: `https://github.com/Subodh-17/Indian-Army-Predictive-logistics`  
 **Audit Date**: 2026-11-04  
 **Audit Location**: `E:\Projects\logistics`  
 **Target Release**: Release V8.0 Hardened Production Audit  
@@ -24,7 +24,7 @@
 
 ## 2. Architecture & Repository Structure
 
-The project is an AI-assisted predictive logistics and forward supply chain platform designed for Smart India Hackathon (SIH) Problem Statement 26251. It calculates weather-aware consumption forecasts, detects multi-echelon forward depot shortages, computes prioritized allocation queues, and evaluates terrain-aware route feasibility over high-altitude fictional networks.
+The project is an AI-assisted predictive logistics and forward supply chain platform for planning resupply to forward locations. It calculates weather-aware consumption forecasts, detects multi-echelon forward depot shortages, computes prioritized allocation queues, and evaluates terrain-aware route feasibility over high-altitude fictional networks.
 
 ### 2.1 Repository Directory Map
 ```
@@ -98,13 +98,13 @@ E:\Projects\logistics/
 
 ## 3. Current Git & Remote State
 
-- **Configured Remote**: `origin` -> `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git` (Fetch & Push)
+- **Configured Remote**: `origin` -> `https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git` (Fetch & Push)
 - **Local Active Branch**: `integrate/v8-hardened-review`
 - **Remote Tracking**: `origin/main` and `origin/integrate/v8-hardened-review`
 - **HEAD Commit SHA**: `87ca3641f6cb27c159f3840a031d445193ec2b38`
 - **Divergence**: 0 commits ahead, 0 commits behind `origin/main`
 - **Working Tree**: Clean (`nothing to commit, working tree clean`)
-- **Remote Verification Status**: Confirmed exact match with user-specified repository `Subodh-17/Predictive_Logistics_SIH_26251`.
+- **Remote Verification Status**: Confirmed exact match with user-specified repository `Subodh-17/Indian-Army-Predictive-logistics`.
 
 ---
 
@@ -163,7 +163,7 @@ E:\Projects\logistics/
 | **Phase 8** | Render Backend | Configure `render.yaml` to deploy backend as a public Web Service connected to PostgreSQL. |
 | **Phase 9** | Vercel Frontend | Configure Vercel deployment pointing to Render backend. |
 | **Phase 10** | Integration Verification | Run comprehensive end-to-end audit across public endpoints. |
-| **Phase 11-12** | Release Reports | Generate mirrored reports and checksums in `E:\Projects\_PORTFOLIO_AUDIT\Predictive_Logistics_SIH_26251`. |
+| **Phase 11-12** | Release Reports | Generate mirrored reports and checksums in `E:\Projects\_PORTFOLIO_AUDIT\Predictive_Logistics`. |
 
 ---
 

@@ -1,5 +1,5 @@
 # FINAL DEPLOYMENT SUMMARY
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Release**: Hardened V8.0 Production Release  
 **Date**: 2026-11-04  
 
@@ -7,11 +7,11 @@
 
 ## 1. Release Identification & Git Lineage
 
-- **GitHub Repository**: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251`
+- **GitHub Repository**: `https://github.com/Subodh-17/Indian-Army-Predictive-logistics`
 - **Release Branch**: `main`
 - **Latest Verified Commit SHA**: `a146934c4b1cc031975dced0e328cb57405988b8`
 - **Commit Message**: `fix(tests): include /health and /ready in OpenAPI GET_URLS terminology coverage`
-- **CI Workflow URL**: [https://github.com/Subodh-17/Predictive_Logistics_SIH_26251/actions/runs/41839409246](https://github.com/Subodh-17/Predictive_Logistics_SIH_26251/actions/runs/41839409246)
+- **CI Workflow URL**: [https://github.com/Subodh-17/Indian-Army-Predictive-logistics/actions/runs/41839409246](https://github.com/Subodh-17/Indian-Army-Predictive-logistics/actions/runs/41839409246)
 - **CI Result**: **SUCCESS (All 4 Jobs Completed Cleanly in 1m 42s)**
   - Backend Code Quality (Ruff): `PASS`
   - Frontend Typecheck: `PASS`

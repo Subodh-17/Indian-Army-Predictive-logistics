@@ -55,7 +55,11 @@ const read = (): Theme => {
   }
 }
 
-interface Ctx { theme: Theme; toggle: () => void; palette: Palette }
+interface Ctx {
+  theme: Theme
+  toggle: () => void
+  palette: Palette
+}
 const C = createContext<Ctx>({ theme: 'dark', toggle: () => {}, palette: PALETTES.dark })
 export const useTheme = () => useContext(C)
 export const usePalette = () => useContext(C).palette
@@ -65,11 +69,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
-  const toggle = useCallback(() => setTheme(t => {
-    const n: Theme = t === 'dark' ? 'light' : 'dark'
-    try { localStorage.setItem(KEY, n) } catch { /* storage unavailable */ }
-    return n
-  }), [])
+  const toggle = useCallback(
+    () =>
+      setTheme((t) => {
+        const n: Theme = t === 'dark' ? 'light' : 'dark'
+        try {
+          localStorage.setItem(KEY, n)
+        } catch (error) {
+          console.warn('The theme will not be remembered', error)
+        }
+        return n
+      }),
+    []
+  )
   const value = useMemo(() => ({ theme, toggle, palette: PALETTES[theme] }), [theme, toggle])
   return <C.Provider value={value}>{children}</C.Provider>
 }

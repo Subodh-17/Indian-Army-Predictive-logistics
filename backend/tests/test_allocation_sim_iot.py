@@ -15,7 +15,7 @@ GOLD = json.loads((pathlib.Path(__file__).parent / "golden_v3.json").read_text()
 def test_effective_capacity_scales_with_availability_and_skips_unavailable(snap):
     base = engine.compute(snap, Params())
     half = engine.compute(snap, Params(vehicles=0.5))
-    assert base.capacity == 34000          # V008 (3,500) is in maintenance
+    assert base.capacity == 34000  # V008 (3,500) is in maintenance
     assert base.vehicles_eff["V008"][1] == 0
     assert half.capacity == pytest.approx(17000, abs=10)
     assert half.deficit > base.deficit
@@ -29,8 +29,9 @@ def test_engine_matches_v3_golden_scenarios(snap, k, plan):
     s = GOLD["scenarios"][k]
     p = s["p"]
     r = engine.compute(snap, Params(p["d"], p["w"], p["r"], p["v"]))
-    assert (r.n_critical, r.n_warning, r.shortage_locations, r.need, r.risk_index, r.short_total) == \
-           (plan or (s["crit"], s["warn"], s["sloc"], s["need"], s["risk"], s["short"]))
+    assert (r.n_critical, r.n_warning, r.shortage_locations, r.need, r.risk_index, r.short_total) == (
+        plan or (s["crit"], s["warn"], s["sloc"], s["need"], s["risk"], s["short"])
+    )
     assert r.capacity == s["cap"] and r.deficit == r.need - r.capacity
     assert r.avg_route_risk == pytest.approx(s["ar"], abs=1e-9) and r.mean_delay == pytest.approx(s["delay"], abs=1e-9)
 
@@ -45,8 +46,8 @@ def test_weather_setting_is_counted_once(snap):
     assert engine.weather_scale(snap, snap.positions[0].fut, 1.0, 0.0) == 1.0
     # a day already worse than the top setting stays as it is: a storm never lowers demand
     assert engine.weather_scale(replace(snap, weather=[0.97] * len(snap.weather)), (100.0,) * 30, 1.0, 1.0) == 1.0
-    lift = [engine.compute(snap, Params(weather=w)).items[2].scale for w in (0, .25, .5, .75, 1)]
-    assert lift == sorted(lift) and lift[-1] < 1.1      # the outlook averages 0.63, so 0.9 is a small step
+    lift = [engine.compute(snap, Params(weather=w)).items[2].scale for w in (0, 0.25, 0.5, 0.75, 1)]
+    assert lift == sorted(lift) and lift[-1] < 1.1  # the outlook averages 0.63, so 0.9 is a small step
 
 
 def test_baseline_headline_case_matches_v3(snap):
@@ -74,7 +75,7 @@ def test_priority_rises_when_transport_is_lost(snap):
 
 # ---------------- allocation
 def test_allocation_never_exceeds_vehicle_capacity_or_need(snap):
-    for p in (Params(), Params(.3, 1, 1, .6), Params(.5, .5, .5, .5)):
+    for p in (Params(), Params(0.3, 1, 1, 0.6), Params(0.5, 0.5, 0.5, 0.5)):
         r = engine.compute(snap, p)
         a = allocate(r, snap)
         per_vehicle = {}
@@ -138,7 +139,7 @@ def test_unserved_need_only_when_serving_depots_are_exhausted(snap):
     left_by_depot = {}
     for vid, (dep, cap) in r.vehicles_eff.items():
         left_by_depot[dep] = left_by_depot.get(dep, 0) + cap - used.get(vid, 0)
-    assert [x.prio.score for x in a.rows] == sorted((x.prio.score for x in a.rows), reverse=True)   # plan is processed in priority order
+    assert [x.prio.score for x in a.rows] == sorted((x.prio.score for x in a.rows), reverse=True)  # plan is processed in priority order
     short = [x for x in a.rows if x.unmet and x.unmet_reason == "VEHICLE CAPACITY"]
     assert short
     for row in short:
@@ -168,6 +169,7 @@ def test_every_critical_item_gets_its_minimum_in_the_seeded_scenario(snap):
 def test_a_higher_ranked_critical_item_cannot_starve_another(snap):
     """Only Depot_A has vehicles: the top-ranked need alone is larger than all of them, yet Base_03 is still served."""
     import dataclasses
+
     s = dataclasses.replace(snap, vehicles=[v for v in snap.vehicles if v.depot_id == "Depot_A"])
     r = engine.compute(s, Params())
     a = allocate(r, s)
@@ -177,9 +179,10 @@ def test_a_higher_ranked_critical_item_cannot_starve_another(snap):
 
 def test_minimum_need_lifts_stock_to_lead_time_plus_three_days_and_never_exceeds_the_need():
     from app.services.inventory import minimum_qty
-    assert minimum_qty(100, 1.2, 150, 900) == 300          # 100 x (1.2 + 3) - 150 = 270, in 50-unit loads
+
+    assert minimum_qty(100, 1.2, 150, 900) == 300  # 100 x (1.2 + 3) - 150 = 270, in 50-unit loads
     assert minimum_qty(100, 1.2, 150, 250) == 250
-    assert minimum_qty(10, 1.0, 500, 100) == 0             # floored at zero, never negative
+    assert minimum_qty(10, 1.0, 500, 100) == 0  # floored at zero, never negative
 
 
 @pytest.mark.parametrize("stock", [0.5, 100.5])
@@ -202,19 +205,20 @@ def test_allocation_handles_fractional_depot_stock_without_looping(snap, stock):
     assert any(x.unmet and x.unmet_reason == "DEPOT STOCK" for x in water_rows)
 
 
-@pytest.mark.parametrize("d", (0, .2, .5))
-@pytest.mark.parametrize("w", (0, .6, 1))
-@pytest.mark.parametrize("v", (1, .9, .75, .5))
+@pytest.mark.parametrize("d", (0, 0.2, 0.5))
+@pytest.mark.parametrize("w", (0, 0.6, 1))
+@pytest.mark.parametrize("v", (1, 0.9, 0.75, 0.5))
 def test_a_vehicle_serves_one_route_per_plan(snap, d, w, v):
     a = allocate(engine.compute(snap, Params(demand=d, weather=w, vehicles=v)), snap)
     assert all(len(routes) == 1 for routes in _routes_per_vehicle(a).values())
-    assert all(len({g.vehicle for g in x.legs}) == len(x.legs) for x in a.rows)      # one leg per vehicle, also when both passes load it
+    assert all(len({g.vehicle for g in x.legs}) == len(x.legs) for x in a.rows)  # one leg per vehicle, also when both passes load it
 
 
 def test_genuine_shortage_names_the_unmet_critical_items_and_the_reason(snap):
     """With one small vehicle left at Depot_A, the minimums of the critical items cannot all be carried."""
     import dataclasses
     from app.serializers import below_minimum
+
     r = engine.compute(snap, Params())
     s = dataclasses.replace(snap, vehicles=[dataclasses.replace(v, available=v.id == "V003", capacity=500) for v in snap.vehicles])
     a = allocate(engine.compute(s, Params()), s)
@@ -229,11 +233,12 @@ def test_genuine_shortage_names_the_unmet_critical_items_and_the_reason(snap):
 # ---------------- simulation
 def test_displayed_scenario_figures_do_not_add_different_supplies(snap):
     from app.routers.simulation import HIGHER_IS_BETTER, LABELS
-    r = simulation.run(snap, Params(.2, .6, .5, .5))
+
+    r = simulation.run(snap, Params(0.2, 0.6, 0.5, 0.5))
     mixed = {"expected_shortage_units", "transport_need", "capacity_deficit", "allocated_units", "unmet_after_allocation"}
     assert not mixed & set(LABELS) and HIGHER_IS_BETTER <= set(LABELS) and set(LABELS) <= set(r["after"])
     why = " ".join(r["explanation"])
-    assert all(f"{r['after'][k]:,.0f}" not in why for k in mixed - {"allocated_units"})      # that one equals the fleet capacity here
+    assert all(f"{r['after'][k]:,.0f}" not in why for k in mixed - {"allocated_units"})  # that one equals the fleet capacity here
     assert r["after"]["unmet_items"] > r["before"]["unmet_items"] and f"to {r['after']['unmet_items']} of {r['after']['needs']}" in why
 
 
@@ -245,7 +250,7 @@ def test_baseline_simulation_has_no_change(snap):
 
 
 def test_simulation_worsens_every_risk_metric_under_stress(snap):
-    out = simulation.run(snap, Params(.3, 1, 1, .6))
+    out = simulation.run(snap, Params(0.3, 1, 1, 0.6))
     b, a = out["before"], out["after"]
     assert a["critical_items"] > b["critical_items"] and a["transport_capacity"] < b["transport_capacity"]
     assert a["mean_route_risk"] > b["mean_route_risk"] and a["mean_eta_delay_h"] > b["mean_eta_delay_h"]
@@ -257,9 +262,15 @@ def test_simulation_worsens_every_risk_metric_under_stress(snap):
     assert any(l["before"] != l["after"] for l in out["locations"])
 
 
-@pytest.mark.parametrize("p,metric,direction", [
-    (Params(demand=.5), "critical_items", 1), (Params(road=1), "mean_eta_delay_h", 1),
-    (Params(weather=1), "mean_route_risk", 1), (Params(vehicles=.5), "transport_capacity", -1)])
+@pytest.mark.parametrize(
+    "p,metric,direction",
+    [
+        (Params(demand=0.5), "critical_items", 1),
+        (Params(road=1), "mean_eta_delay_h", 1),
+        (Params(weather=1), "mean_route_risk", 1),
+        (Params(vehicles=0.5), "transport_capacity", -1),
+    ],
+)
 def test_each_lever_moves_its_metric(snap, p, metric, direction):
     out = simulation.run(snap, p)
     delta = out["after"][metric] - out["before"][metric]
@@ -267,7 +278,7 @@ def test_each_lever_moves_its_metric(snap, p, metric, direction):
 
 
 def test_simulation_is_deterministic(snap):
-    assert simulation.run(snap, Params(.2, .5, .5, .8)) == simulation.run(snap, Params(.2, .5, .5, .8))
+    assert simulation.run(snap, Params(0.2, 0.5, 0.5, 0.8)) == simulation.run(snap, Params(0.2, 0.5, 0.5, 0.8))
 
 
 # ---------------- IoT
@@ -291,6 +302,7 @@ def test_iot_event_changes_inventory_risk(snap):
     before = engine.compute(snap, Params())
     stock = next(p.stock for p in snap.positions if (p.location_id, p.supply_id) == key)
     from app.seed_data import snapshot_from_dataset, build_dataset
+
     new = snapshot_from_dataset(build_dataset(), {key: iot.apply_event(stock, "RECEIVE", 2000).after})
     after = engine.compute(new, Params())
     gi = lambda r: next(i for i in r.items if (i.location_id, i.supply_id) == key)
@@ -312,6 +324,7 @@ def test_closed_corridor_is_never_offered_as_the_best_route(snap):
     """Severe weather closes the only corridor to Base_05: no screen may still name it as the best route."""
     from app.serializers import insight_dict, location_dict
     from app.services.explain import why_at_risk
+
     r = engine.compute(snap, Params(weather=1.0))
     loc = next(l for l in snap.forward if l.id == "Base_05")
     d = location_dict(loc, r, snap)
@@ -325,7 +338,8 @@ def test_closed_corridor_is_never_offered_as_the_best_route(snap):
 def test_best_route_on_the_map_is_the_route_the_selection_picks(snap):
     from app.serializers import location_dict
     from app.services import routing as rt
-    for p in (Params(), Params(demand=.5), Params(vehicles=.5), Params(weather=1.0), Params(road=1.0), Params(.5, 1, 1, .5)):
+
+    for p in (Params(), Params(demand=0.5), Params(vehicles=0.5), Params(weather=1.0), Params(road=1.0), Params(0.5, 1, 1, 0.5)):
         r = engine.compute(snap, p)
         for loc in snap.forward:
             rows = rt.rank_routes(r.routes, r.vehicles_eff, loc.id, sum(i.qty for i in r.items if i.location_id == loc.id))
@@ -339,6 +353,7 @@ def test_zero_forecast_demand_does_not_break_the_engine(snap):
     import json as _json
     from app.serializers import alert_dict, insight_dict, item_dict, location_dict
     from app.services.explain import why_at_risk
+
     ps = snap.positions[0]
     idle = dataclasses.replace(snap, positions=[dataclasses.replace(ps, f7=0.0, fut=tuple([0.0] * 30)), *snap.positions[1:]])
     base_r = engine.compute(snap, Params())
@@ -378,6 +393,7 @@ def test_priority_and_lead_time_exclude_closed_corridors(snap):
     from app.serializers import item_dict
     from app.services.explain import why_at_risk
     from app.services.priority import prioritise
+
     rw = engine.compute(snap, Params(weather=1.0))
     b5_prio = [p for p in prioritise(rw) if p.item.location_id == "Base_05"]
     assert b5_prio and all(p.best_route is None and not p.route_feasible for p in b5_prio)
@@ -396,6 +412,7 @@ def test_priority_and_lead_time_exclude_closed_corridors(snap):
 def test_cover_beyond_the_planning_limit_is_unbounded(snap):
     """An item that is no longer used decays to a tiny forecast, not to zero: it must not crash the dates or distort the mean."""
     import dataclasses
+
     base = engine.compute(snap, Params())
     ps = snap.positions[0]
     others = [i.days for i in base.items if (i.location_id, i.supply_id) != (ps.location_id, ps.supply_id)]
@@ -411,11 +428,11 @@ def test_cover_beyond_the_planning_limit_is_unbounded(snap):
 def test_weather_scale_short_array_and_high_weather_guard(snap):
     import dataclasses
 
-    short = dataclasses.replace(snap, weather=snap.weather[:snap.nd + 2])
+    short = dataclasses.replace(snap, weather=snap.weather[: snap.nd + 2])
     scale = engine.weather_scale(short, (100.0,) * 7, 1.0, 0.6, days=7)
     assert scale >= 1.0
 
-    empty = dataclasses.replace(snap, weather=snap.weather[:snap.nd])
+    empty = dataclasses.replace(snap, weather=snap.weather[: snap.nd])
     assert engine.weather_scale(empty, (100.0,) * 7, 1.0, 0.6, days=7) == 1.0
 
     severe = dataclasses.replace(snap, weather=[0.95] * len(snap.weather))
@@ -427,6 +444,7 @@ def test_weather_scale_short_array_and_high_weather_guard(snap):
 def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
     import dataclasses
     from app.services.recommendation import recommend
+
     ps = dataclasses.replace(snap.positions[0], f7=0.0, stock=snap.positions[0].safety_stock * 0.5)
     changed = dataclasses.replace(snap, positions=[ps, *snap.positions[1:]])
     r = engine.compute(changed, Params())
@@ -436,8 +454,20 @@ def test_recommendation_does_not_claim_a_shortage_that_is_not_there(snap):
     assert "exceeds available inventory" in recommend(r, short, a.row_for(short))["reason"]
 
 
+def test_recommendation_names_the_whole_elevation_band(snap):
+    """ "Very high (>3,000 m)" was cut to its first word: "mountain terrain at very elevation"."""
+    from app.services.recommendation import recommend
+
+    r = engine.compute(snap, Params())
+    a = allocate(r, snap)
+    reasons = [recommend(r, i, a.row_for(i))["reason"] for i in r.items]
+    assert any("terrain at very high elevation." in x for x in reasons)
+    assert not any("at very elevation" in x for x in reasons)
+
+
 def test_statistical_forecast_is_never_negative():
     """Demand that stops abruptly gives a falling trend; the database rejects negative forecasts and the refresh would fail."""
     from app.services import forecasting as F
+
     _, fut = F.fit_and_forecast([100.0] * 104 + [0.0] * 8, 0.0, [0.0] * 142)
     assert min(fut) == 0.0

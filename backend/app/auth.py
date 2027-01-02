@@ -8,6 +8,7 @@ Roles (each includes the one before it):
 Sessions: the browser receives an HttpOnly, SameSite=Strict cookie (Secure in production) and must echo a CSRF token in the
 ``X-CSRF-Token`` header on every state-changing request. API clients may instead send ``Authorization: Bearer <token>`` (no cookie, so no CSRF).
 """
+
 from __future__ import annotations
 
 import logging
@@ -49,7 +50,7 @@ class Principal:
     username: str
     role: str
     jti: str
-    via: str                 # "cookie" | "bearer"
+    via: str  # "cookie" | "bearer"
 
     def can(self, role: str) -> bool:
         return sec.ROLE_RANK.get(self.role, -1) >= sec.ROLE_RANK[role]
@@ -66,8 +67,9 @@ def get_client_ip(request: Request) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------------- audit trail
-def audit(actor: str | None, action: str, outcome: str, *, target: str | None = None, ip: str | None = None, detail: dict | None = None,
-          db: Session | None = None) -> None:
+def audit(
+    actor: str | None, action: str, outcome: str, *, target: str | None = None, ip: str | None = None, detail: dict | None = None, db: Session | None = None
+) -> None:
     """Append one audit row. Never raises into the request: a failed audit write is logged loudly and counted."""
     try:
         own = db is None
@@ -98,14 +100,15 @@ def audit(actor: str | None, action: str, outcome: str, *, target: str | None = 
         log.error("audit write failed for %s (%s): %s", action, outcome, type(e).__name__)
 
 
-def _audit_refusal(db: Session, actor: str | None, action: str, outcome: str, *, target: str | None = None, ip: str | None = None,
-                   detail: dict | None = None) -> None:
+def _audit_refusal(
+    db: Session, actor: str | None, action: str, outcome: str, *, target: str | None = None, ip: str | None = None, detail: dict | None = None
+) -> None:
     """Release any open transaction/snapshot, then write the refusal audit row on the request's own DB connection (H-1).
     Prevents pool self-deadlock when concurrent refused requests would otherwise hold one connection while requesting a second."""
     try:
         db.rollback()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001 - the next statement shows whether the connection still works
+        log.warning("rollback failed (%s)", type(exc).__name__)
     try:
         set_db_context(db, role="auth_lookup")
     except Exception:  # noqa: BLE001
@@ -157,8 +160,8 @@ def authenticated(request: Request, db: Session = Depends(get_db)) -> Principal:
 def _reset_context_safe(db: Session) -> None:
     try:
         db.rollback()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001 - the next statement shows whether the connection still works
+        log.warning("rollback failed (%s)", type(exc).__name__)
     try:
         set_db_context(db, role="evaluator")
     except Exception:  # noqa: BLE001
@@ -183,11 +186,19 @@ def optional_principal(request: Request, db: Session = Depends(get_db)) -> Princ
 def require_role(role: str):
     def dep(request: Request, p: Principal = Depends(authenticated), db: Session = Depends(get_db)) -> Principal:
         if not p.can(role):
-            _audit_refusal(db, p.username, "forbidden", "denied", target=f"{request.method} {request.url.path}", ip=get_client_ip(request),
-                           detail={"required": role, "has": p.role})
+            _audit_refusal(
+                db,
+                p.username,
+                "forbidden",
+                "denied",
+                target=f"{request.method} {request.url.path}",
+                ip=get_client_ip(request),
+                detail={"required": role, "has": p.role},
+            )
             _reset_context_safe(db)
             raise HTTPException(403, detail={"code": "FORBIDDEN", "detail": f"This action requires the {role} role."})
         return p
+
     return dep
 
 
@@ -222,16 +233,25 @@ class UserPatchIn(BaseModel):
 
 
 def _user_dict(u: m.UserRow) -> dict:
-    return {"id": u.id, "username": u.username, "role": u.role, "is_active": u.is_active,
-            "created_at": u.created_at.isoformat() if u.created_at else None, "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
+    return {
+        "id": u.id,
+        "username": u.username,
+        "role": u.role,
+        "is_active": u.is_active,
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+        "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
+    }
 
 
 def _set_session(request: Request, response: Response, user: m.UserRow) -> dict:
     s = config.settings
     token, claims = sec.issue_token(s.jwt_secret, user_id=user.id, role=user.role, token_version=user.token_version, minutes=s.access_token_minutes)
     response.set_cookie(COOKIE_NAME, token, max_age=s.access_token_minutes * 60, httponly=True, secure=s.cookie_secure, samesite="strict", path="/")
-    out = {"user": _user_dict(user), "csrf_token": sec.csrf_token(s.jwt_secret, claims.jti),
-           "expires_at": datetime.fromtimestamp(claims.expires_at, timezone.utc).isoformat(timespec="seconds")}
+    out = {
+        "user": _user_dict(user),
+        "csrf_token": sec.csrf_token(s.jwt_secret, claims.jti),
+        "expires_at": datetime.fromtimestamp(claims.expires_at, timezone.utc).isoformat(timespec="seconds"),
+    }
     # Command-line clients need the token itself. Browsers always send Origin on a POST and page scripts cannot remove it, so there the
     # token stays in the HttpOnly cookie, out of reach of an injected script.
     if "origin" not in request.headers:
@@ -256,7 +276,9 @@ def create_user(db: Session, username: str, password: str, role: str) -> m.UserR
     sec.validate_new_password(password, username)
     if role not in sec.ROLES:
         raise ValueError("Unknown role.")
-    u = m.UserRow(username=username, password_hash=sec.hash_password(password, config.settings.password_scrypt_log_n), role=role, is_active=True, token_version=0)
+    u = m.UserRow(
+        username=username, password_hash=sec.hash_password(password, config.settings.password_scrypt_log_n), role=role, is_active=True, token_version=0
+    )
     db.add(u)
     db.commit()
     return u
@@ -293,26 +315,34 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if st_user == "locked":
         metrics.inc("login_locked")
         _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "rate_limited"})
-        raise HTTPException(429, detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
-                            headers={"Retry-After": str(wait_user or config.settings.login_window_seconds)})
+        raise HTTPException(
+            429,
+            detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
+            headers={"Retry-After": str(wait_user or config.settings.login_window_seconds)},
+        )
     if st_user == "busy":
         metrics.inc("login_busy")
         _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "concurrent_limit"})
-        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Too many simultaneous sign-in attempts. Retry in a moment."},
-                            headers={"Retry-After": "1"})
+        raise HTTPException(
+            503, detail={"code": "AUTH_BUSY", "detail": "Too many simultaneous sign-in attempts. Retry in a moment."}, headers={"Retry-After": "1"}
+        )
     st_ip, wait_ip = _login_ip_failures.acquire(ip)
     if st_ip != "ok":
         _login_failures.release_inflight(key)
         if st_ip == "locked":
             metrics.inc("login_locked")
             _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "rate_limited"})
-            raise HTTPException(429, detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
-                                headers={"Retry-After": str(wait_ip or config.settings.login_window_seconds)})
+            raise HTTPException(
+                429,
+                detail={"code": "TOO_MANY_ATTEMPTS", "detail": "Too many failed sign-in attempts. Try again later."},
+                headers={"Retry-After": str(wait_ip or config.settings.login_window_seconds)},
+            )
         metrics.inc("login_busy")
         _audit_refusal(db, name, "login", "denied", ip=ip, detail={"reason": "concurrent_limit"})
-        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Too many simultaneous sign-in attempts. Retry in a moment."},
-                            headers={"Retry-After": "1"})
-    outcome = "release"          # "release" (outage/busy/error) | "fail" (confirmed auth failure) | "success"
+        raise HTTPException(
+            503, detail={"code": "AUTH_BUSY", "detail": "Too many simultaneous sign-in attempts. Retry in a moment."}, headers={"Retry-After": "1"}
+        )
+    outcome = "release"  # "release" (outage/busy/error) | "fail" (confirmed auth failure) | "success"
     try:
         set_db_context(db, role="auth_lookup", auth_username=name)
         user = db.scalar(select(m.UserRow).where(m.UserRow.username == name))
@@ -333,7 +363,9 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
             outcome = "fail"
             metrics.inc("login_failures")
             _audit_refusal(db, name, "login", "failure", ip=ip)
-            raise HTTPException(401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."})   # same answer for unknown user / bad password / inactive
+            raise HTTPException(
+                401, detail={"code": "INVALID_CREDENTIALS", "detail": "Invalid user name or password."}
+            )  # same answer for unknown user / bad password / inactive
         set_db_context(db, role=verified_role, actor_id=user_id)
         values: dict = {"last_login_at": datetime.now(timezone.utc)}
         if sec.needs_rehash(verified_hash, config.settings.password_scrypt_log_n):
@@ -387,8 +419,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         outcome = "success"
     except sec.HashCapacityError as e:
         metrics.inc("auth_busy")
-        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Authentication service is busy. Retry shortly."},
-                            headers={"Retry-After": "1"}) from e
+        raise HTTPException(503, detail={"code": "AUTH_BUSY", "detail": "Authentication service is busy. Retry shortly."}, headers={"Retry-After": "1"}) from e
     finally:
         if outcome == "fail":
             _login_failures.commit_failure(key)
@@ -412,7 +443,12 @@ def session(request: Request, response: Response, p: Principal | None = Depends(
     response.headers["Cache-Control"] = "no-store"
     if p is None:
         return {"authenticated": False}
-    return {"authenticated": True, "user": _user_dict(db.get(m.UserRow, p.id)), "csrf_token": sec.csrf_token(config.settings.jwt_secret, p.jti), "auth_via": p.via}
+    return {
+        "authenticated": True,
+        "user": _user_dict(db.get(m.UserRow, p.id)),
+        "csrf_token": sec.csrf_token(config.settings.jwt_secret, p.jti),
+        "auth_via": p.via,
+    }
 
 
 @router.get("/me")
@@ -425,7 +461,7 @@ def me(request: Request, response: Response, p: Principal = Depends(authenticate
 @router.post("/logout")
 def logout(request: Request, response: Response, p: Principal = Depends(authenticated), db: Session = Depends(get_db)):
     user = db.get(m.UserRow, p.id)
-    user.token_version = m.UserRow.token_version + 1          # atomic SQL bump: concurrent revocations cannot lose an increment
+    user.token_version = m.UserRow.token_version + 1  # atomic SQL bump: concurrent revocations cannot lose an increment
     db.commit()
     audit(p.username, "logout", "success", ip=get_client_ip(request), db=db)
     response.delete_cookie(COOKIE_NAME, path="/", samesite="strict", secure=config.settings.cookie_secure, httponly=True)
@@ -446,9 +482,14 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
     if state != "ok":
         locked_out = state == "locked"
         audit(p.username, "change_password", "denied", ip=ip, detail={"reason": "rate_limited" if locked_out else "concurrent_limit"}, db=db)
-        raise HTTPException(429 if locked_out else 503, headers={"Retry-After": str(wait)}, detail={
-            "code": "TOO_MANY_ATTEMPTS" if locked_out else "AUTH_BUSY",
-            "detail": "Too many wrong passwords. Try again later." if locked_out else "Too many simultaneous attempts. Retry in a moment."})
+        raise HTTPException(
+            429 if locked_out else 503,
+            headers={"Retry-After": str(wait)},
+            detail={
+                "code": "TOO_MANY_ATTEMPTS" if locked_out else "AUTH_BUSY",
+                "detail": "Too many wrong passwords. Try again later." if locked_out else "Too many simultaneous attempts. Retry in a moment.",
+            },
+        )
     try:
         correct = sec.verify_password(body.current_password, verified_hash)
     except Exception:
@@ -460,18 +501,8 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
         raise HTTPException(403, detail={"code": "INVALID_CREDENTIALS", "detail": "Current password is incorrect."})
     _policy(body.new_password, username)
     new_hash = sec.hash_password(body.new_password, config.settings.password_scrypt_log_n)
-    locked = db.scalar(
-        select(m.UserRow)
-        .where(m.UserRow.id == p.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if (
-        locked is None
-        or not locked.is_active
-        or locked.password_hash != verified_hash
-        or locked.token_version != verified_version
-    ):
+    locked = db.scalar(select(m.UserRow).where(m.UserRow.id == p.id).with_for_update().execution_options(populate_existing=True))
+    if locked is None or not locked.is_active or locked.password_hash != verified_hash or locked.token_version != verified_version:
         db.rollback()
         audit(p.username, "change_password", "denied", ip=ip, detail={"reason": "concurrent_change"})
         raise HTTPException(409, detail={"code": "PASSWORD_CONFLICT", "detail": "Your account changed while updating your password. Sign in again and retry."})
@@ -479,10 +510,10 @@ def change_password(body: ChangePasswordIn, request: Request, response: Response
     locked.token_version = m.UserRow.token_version + 1
     locked.updated_at = datetime.now(timezone.utc)
     db.flush()
-    db.refresh(locked)          # before the commit: a later revocation must not end up in the token issued below (S-01)
+    db.refresh(locked)  # before the commit: a later revocation must not end up in the token issued below (S-01)
     db.commit()
     audit(p.username, "change_password", "success", ip=ip, db=db)
-    return _set_session(request, response, locked)          # the current browser keeps a valid session; every other session is revoked
+    return _set_session(request, response, locked)  # the current browser keeps a valid session; every other session is revoked
 
 
 @users_router.get("/users")
@@ -494,7 +525,13 @@ def list_users(_: Principal = Depends(admin), db: Session = Depends(get_db)):
 def add_user(body: UserCreateIn, request: Request, p: Principal = Depends(admin), db: Session = Depends(get_db)):
     name = body.username.strip().lower()
     if not sec.USERNAME_RE.match(name):
-        raise HTTPException(422, detail={"code": "INVALID_USERNAME", "detail": "User name must be 3-40 characters: lower-case letters, digits, '.', '_' or '-', starting with a letter or digit."})
+        raise HTTPException(
+            422,
+            detail={
+                "code": "INVALID_USERNAME",
+                "detail": "User name must be 3-40 characters: lower-case letters, digits, '.', '_' or '-', starting with a letter or digit.",
+            },
+        )
     _policy(body.password, name)
     try:
         u = create_user(db, name, body.password, body.role)
@@ -514,10 +551,7 @@ def patch_user(user_id: int, body: UserPatchIn, request: Request, p: Principal =
         locked_rows = list(
             db.execute(
                 select(m.UserRow.id, m.UserRow.role, m.UserRow.is_active)
-                .where(
-                    ((m.UserRow.role == "admin") & m.UserRow.is_active.is_(True))
-                    | (m.UserRow.id == user_id)
-                )
+                .where(((m.UserRow.role == "admin") & m.UserRow.is_active.is_(True)) | (m.UserRow.id == user_id))
                 .order_by(m.UserRow.id)
                 .with_for_update()
             ).all()
@@ -558,5 +592,16 @@ def patch_user(user_id: int, body: UserPatchIn, request: Request, p: Principal =
 @users_router.get("/audit-log")
 def audit_log(limit: int = 100, _: Principal = Depends(admin), db: Session = Depends(get_db)):
     rows = db.scalars(select(m.AuditLogRow).order_by(m.AuditLogRow.id.desc()).limit(max(1, min(limit, 500))))
-    return [{"id": r.id, "ts": r.ts.isoformat(), "actor": r.actor, "action": r.action, "target": r.target, "outcome": r.outcome, "client_ip": r.client_ip,
-             "detail": r.detail} for r in rows]
+    return [
+        {
+            "id": r.id,
+            "ts": r.ts.isoformat(),
+            "actor": r.actor,
+            "action": r.action,
+            "target": r.target,
+            "outcome": r.outcome,
+            "client_ip": r.client_ip,
+            "detail": r.detail,
+        }
+        for r in rows
+    ]

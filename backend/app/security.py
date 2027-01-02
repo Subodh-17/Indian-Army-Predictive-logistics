@@ -6,6 +6,7 @@
 * CSRF: a token derived from the session's ``jti`` with HMAC-SHA-256. It is only required for browser (cookie) sessions.
 * Rate limiting: in-memory sliding window. It is per process: behind several workers or replicas, enforce limits at the proxy too.
 """
+
 from __future__ import annotations
 
 import base64
@@ -50,8 +51,8 @@ def validate_new_password(password: str, username: str = "") -> None:
 
 # ------------------------------------------------------------------------------------------------------------ passwords
 _SCRYPT_R, _SCRYPT_P = 8, 3
-MAX_CONCURRENT_HASHES = 3          # 3 * 32 MiB (N=2^15, r=8) = 96 MiB peak hashing memory (headroom inside 512 MiB instances)
-HASH_WAIT_SECONDS = 10.0           # bounded wait before returning retryable 503 AUTH_BUSY
+MAX_CONCURRENT_HASHES = 3  # 3 * 32 MiB (N=2^15, r=8) = 96 MiB peak hashing memory (headroom inside 512 MiB instances)
+HASH_WAIT_SECONDS = 10.0  # bounded wait before returning retryable 503 AUTH_BUSY
 _hash_semaphore = threading.BoundedSemaphore(MAX_CONCURRENT_HASHES)
 _dummy_lock = threading.Lock()
 
@@ -90,7 +91,7 @@ def verify_password(password: str, stored: str) -> bool:
         if scheme != "scrypt":
             return False
         n, r, p = int(n), int(r), int(p)
-        if n > (1 << 20) or r > 32 or p > 16:          # refuse absurd parameters from a corrupted row
+        if n > (1 << 20) or r > 32 or p > 16:  # refuse absurd parameters from a corrupted row
             return False
         salt_b, expected_b = base64.b64decode(salt), base64.b64decode(expected)
     except (ValueError, TypeError):
@@ -139,8 +140,17 @@ class TokenClaims:
 def issue_token(secret: str, *, user_id: int, role: str, token_version: int, minutes: int, now: float | None = None) -> tuple[str, TokenClaims]:
     now_i = int(now if now is not None else time.time())
     jti = uuid.uuid4().hex
-    payload = {"sub": str(user_id), "role": role, "tv": token_version, "jti": jti, "iss": ISSUER, "aud": AUDIENCE,
-               "iat": now_i, "nbf": now_i, "exp": now_i + minutes * 60}
+    payload = {
+        "sub": str(user_id),
+        "role": role,
+        "tv": token_version,
+        "jti": jti,
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "iat": now_i,
+        "nbf": now_i,
+        "exp": now_i + minutes * 60,
+    }
     return jwt.encode(payload, secret, algorithm=ALGORITHM), TokenClaims(user_id, role, token_version, jti, payload["exp"])
 
 
@@ -150,8 +160,15 @@ class TokenError(Exception):
 
 def decode_token(secret: str, token: str) -> TokenClaims:
     try:
-        p = jwt.decode(token, secret, algorithms=[ALGORITHM], audience=AUDIENCE, issuer=ISSUER, leeway=5,
-                       options={"require": ["exp", "iat", "nbf", "sub", "iss", "aud", "jti"]})
+        p = jwt.decode(
+            token,
+            secret,
+            algorithms=[ALGORITHM],
+            audience=AUDIENCE,
+            issuer=ISSUER,
+            leeway=5,
+            options={"require": ["exp", "iat", "nbf", "sub", "iss", "aud", "jti"]},
+        )
         return TokenClaims(int(p["sub"]), str(p.get("role", "")), int(p.get("tv", -1)), str(p["jti"]), int(p["exp"]))
     except (jwt.PyJWTError, ValueError, TypeError) as e:
         raise TokenError(type(e).__name__) from e

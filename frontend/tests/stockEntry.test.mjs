@@ -5,7 +5,14 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { entryProblem, newEntryId, stockAfter, submitDisabled } = require(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', '.cache', 'unit-tests', 'stockEntry.js'))
+const { entryProblem, newEntryId, stockAfter, submitDisabled } = require(path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'node_modules',
+  '.cache',
+  'unit-tests',
+  'stockEntry.js'
+))
 
 test('the preview shows the stock each kind of entry leaves', () => {
   assert.equal(stockAfter('COUNT', 1200, '500'), 500)
@@ -24,7 +31,7 @@ test('an entry that the server would refuse is explained before it is sent', () 
 
 test('entry numbers are accepted by the server pattern and never repeat', () => {
   const ids = Array.from({ length: 200 }, newEntryId)
-  assert.ok(ids.every(i => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/.test(i)))
+  assert.ok(ids.every((i) => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/.test(i)))
   assert.equal(new Set(ids).size, 200)
 })
 

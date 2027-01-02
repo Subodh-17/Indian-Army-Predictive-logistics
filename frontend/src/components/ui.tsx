@@ -1,14 +1,18 @@
-import {
-  Fragment, useEffect, useState,
-  type ButtonHTMLAttributes, type ReactNode,
-} from 'react'
+import { Fragment, useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { ApiError, type ApiState } from '../api'
 import { statusGlyph } from '../format'
+import { WAKE_HINT, WAKE_URL } from '../serviceStatus'
 import type { Status } from '../types'
 
 // ---- Panels (flat 1px bordered surfaces, 4px radius, 16px padding, no glows/gradients) ----
 export function Panel({
-  title, meta, action, footer, refreshing = false, children, className = '',
+  title,
+  meta,
+  action,
+  footer,
+  refreshing = false,
+  children,
+  className = '',
 }: {
   title?: ReactNode
   meta?: ReactNode
@@ -20,9 +24,7 @@ export function Panel({
 }) {
   return (
     <section className={`panel p-4 min-w-0 relative overflow-hidden ${className}`}>
-      {refreshing && (
-        <div className="absolute top-0 left-0 right-0 h-0.5 bg-ac/70" role="progressbar" aria-label="Refreshing data" />
-      )}
+      {refreshing && <div className="absolute top-0 left-0 right-0 h-0.5 bg-ac/70" role="progressbar" aria-label="Refreshing data" />}
       {(title || meta || action) && (
         <header className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-ln">
           <div className="min-w-0">
@@ -39,18 +41,38 @@ export function Panel({
 }
 
 export const Card = ({
-  title, meta, action, footer, accent: _accent, children, className = '',
+  title,
+  meta,
+  action,
+  footer,
+  accent: _accent,
+  children,
+  className = '',
 }: {
-  title?: ReactNode; meta?: ReactNode; action?: ReactNode; footer?: ReactNode; accent?: boolean; children: ReactNode; className?: string
+  title?: ReactNode
+  meta?: ReactNode
+  action?: ReactNode
+  footer?: ReactNode
+  accent?: boolean
+  children: ReactNode
+  className?: string
 }) => (
-  <Panel title={title} meta={meta} action={action} footer={footer} className={className}>{children}</Panel>
+  <Panel title={title} meta={meta} action={action} footer={footer} className={className}>
+    {children}
+  </Panel>
 )
 
-export const PageTitle = ({ children }: { children: ReactNode }) => (
-  <h1 className="m-0 mb-3 text-lg font-semibold text-tx">{children}</h1>
-)
-
-export const PageHeader = ({ title, subtitle, meta, action }: { title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; action?: ReactNode }) => (
+export const PageHeader = ({
+  title,
+  subtitle,
+  meta,
+  action,
+}: {
+  title: ReactNode
+  subtitle?: ReactNode
+  meta?: ReactNode
+  action?: ReactNode
+}) => (
   <header className="mb-3 pb-2.5 border-b border-ln flex flex-wrap items-start justify-between gap-2 min-w-0">
     <div className="min-w-0">
       <h1 className="m-0 text-lg font-semibold text-tx">{title}</h1>
@@ -71,16 +93,26 @@ const METRIC_ACCENT: Record<string, string> = {
 }
 
 export function Metric({
-  label, value, unit, sub, delta, tone = '',
+  label,
+  value,
+  unit,
+  sub,
+  delta,
+  tone = '',
 }: {
-  label: string; value: ReactNode; unit?: string; sub?: ReactNode; delta?: ReactNode; tone?: 'cr' | 'wr' | 'ok' | 'info' | ''
+  label: string
+  value: ReactNode
+  unit?: string
+  sub?: ReactNode
+  delta?: ReactNode
+  tone?: 'cr' | 'wr' | 'ok' | 'info' | ''
 }) {
   return (
     <div className="panel px-3.5 py-3 min-w-0">
       <div className="text-xs text-mu font-medium">{label}</div>
       <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
-        <span className={`text-num font-semibold font-mono tabular-nums ${METRIC_ACCENT[tone]}`}>{value}</span>
-        {unit && <span className="text-xs text-mu font-mono">{unit}</span>}
+        <span className={`text-num font-semibold tracking-tight tabular-nums ${METRIC_ACCENT[tone]}`}>{value}</span>
+        {unit && <span className="text-sm text-mu">{unit}</span>}
         {delta && <span className="text-xs text-soft font-mono ml-auto">{delta}</span>}
       </div>
       {sub && <div className="text-xs text-soft mt-1">{sub}</div>}
@@ -88,9 +120,17 @@ export function Metric({
   )
 }
 
-export const Kpi = ({ label, value, sub, tone = '' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'cr' | 'wr' | 'ok' | '' }) => (
-  <Metric label={label} value={value} sub={sub} tone={tone} />
-)
+export const Kpi = ({
+  label,
+  value,
+  sub,
+  tone = '',
+}: {
+  label: string
+  value: ReactNode
+  sub?: ReactNode
+  tone?: 'cr' | 'wr' | 'ok' | ''
+}) => <Metric label={label} value={value} sub={sub} tone={tone} />
 export const KpiGrid = ({ children }: { children: ReactNode }) => (
   <div className="grid gap-3 mb-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
 )
@@ -114,26 +154,38 @@ const BADGE_GLYPH: Record<BadgeTone, string> = {
 
 export function StatusBadge({ tone = '', children, glyph }: { tone?: BadgeTone; children: ReactNode; glyph?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1 text-xs font-semibold tracking-[0.02em] px-2 py-0.5 border rounded whitespace-nowrap ${BADGE_STYLE[tone]}`}>
-      {(glyph || tone) && <span aria-hidden="true" className="font-mono">{glyph ?? BADGE_GLYPH[tone]}</span>}
+    <span
+      className={`inline-flex items-center gap-1 text-xs font-semibold tracking-[0.02em] px-2 py-0.5 border rounded whitespace-nowrap ${BADGE_STYLE[tone]}`}
+    >
+      {(glyph || tone) && (
+        <span aria-hidden="true" className="font-mono">
+          {glyph ?? BADGE_GLYPH[tone]}
+        </span>
+      )}
       <span>{children}</span>
     </span>
   )
 }
 
-export const Tag = ({ tone = '', children }: { tone?: BadgeTone; children: ReactNode }) => (
-  <StatusBadge tone={tone}>{children}</StatusBadge>
-)
+export const Tag = ({ tone = '', children }: { tone?: BadgeTone; children: ReactNode }) => <StatusBadge tone={tone}>{children}</StatusBadge>
 
 export const StatusTag = ({ s }: { s: Status | string | null }) =>
-  s === 'CRITICAL'
-    ? <StatusBadge tone="cr" glyph={statusGlyph('CRITICAL')}>CRITICAL</StatusBadge>
-    : s === 'WARNING'
-      ? <StatusBadge tone="wr" glyph={statusGlyph('WARNING')}>WARNING</StatusBadge>
-      : <StatusBadge tone="ok" glyph={statusGlyph('NORMAL')}>NORMAL</StatusBadge>
+  s === 'CRITICAL' ? (
+    <StatusBadge tone="cr" glyph={statusGlyph('CRITICAL')}>
+      Critical
+    </StatusBadge>
+  ) : s === 'WARNING' ? (
+    <StatusBadge tone="wr" glyph={statusGlyph('WARNING')}>
+      Warning
+    </StatusBadge>
+  ) : (
+    <StatusBadge tone="ok" glyph={statusGlyph('NORMAL')}>
+      Normal
+    </StatusBadge>
+  )
 
 export const LevelTag = ({ level }: { level: string }) => (
-  <StatusBadge tone={level === 'LOW' ? 'ok' : level === 'MODERATE' ? 'wr' : 'cr'}>{level}</StatusBadge>
+  <StatusBadge tone={level === 'LOW' ? 'ok' : level === 'MODERATE' ? 'wr' : 'cr'}>{level[0] + level.slice(1).toLowerCase()}</StatusBadge>
 )
 
 // ---- Tables & Structural Helpers ----
@@ -145,7 +197,11 @@ export const GridHalf = ({ children }: { children: ReactNode }) => (
 )
 
 export function DataTable({
-  head, label, compact = false, stickyFirstCol = false, children,
+  head,
+  label,
+  compact = false,
+  stickyFirstCol = false,
+  children,
 }: {
   head: ReactNode[]
   label?: string
@@ -155,14 +211,24 @@ export function DataTable({
 }) {
   return (
     <div
-      className={`overflow-x-auto border border-ln rounded bg-pn ${compact ? '[&_th]:py-1.5 [&_td]:py-1.5' : ''} ${stickyFirstCol ? '[&_th:first-child]:sticky [&_th:first-child]:left-0 [&_th:first-child]:z-10 [&_th:first-child]:bg-pn2 [&_td:first-child]:sticky [&_td:first-child]:left-0 [&_td:first-child]:z-10 [&_td:first-child]:bg-pn [&_td:first-child]:border-r [&_td:first-child]:border-ln' : ''}`}
+      className={`overflow-x-auto border border-ln rounded bg-pn ${compact ? '[&_th]:py-1.5 [&_td]:py-1.5' : ''} ${
+        stickyFirstCol
+          ? '[&_th:first-child]:sticky [&_th:first-child]:left-0 [&_th:first-child]:z-10 [&_th:first-child]:bg-pn2 [&_td:first-child]:sticky [&_td:first-child]:left-0 [&_td:first-child]:z-10 [&_td:first-child]:bg-pn [&_td:first-child]:border-r [&_td:first-child]:border-ln'
+          : ''
+      }`}
       tabIndex={0}
       role={label ? 'region' : undefined}
       aria-label={label}
     >
       <table>
         <thead>
-          <tr>{head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr>
+          <tr>
+            {head.map((h, i) => (
+              <th key={i} scope="col">
+                {h}
+              </th>
+            ))}
+          </tr>
         </thead>
         <tbody>{children}</tbody>
       </table>
@@ -170,9 +236,7 @@ export function DataTable({
   )
 }
 
-export const Table = ({ head, children }: { head: ReactNode[]; children: ReactNode }) => (
-  <DataTable head={head}>{children}</DataTable>
-)
+export const Table = ({ head, children }: { head: ReactNode[]; children: ReactNode }) => <DataTable head={head}>{children}</DataTable>
 
 export const KV = ({ rows }: { rows: [string, ReactNode][] }) => (
   <dl className="grid grid-cols-[minmax(115px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 my-1 text-sm">
@@ -194,24 +258,40 @@ export const Why = ({ children }: { children: ReactNode }) => (
 )
 
 // ---- Interactive Controls (touch-safe height, forwards HTML attributes cleanly) ----
+const BTN =
+  'inline-flex items-center justify-center gap-1.5 border px-3 py-1.5 min-h-[36px] text-sm font-medium rounded cursor-pointer transition-colors duration-100 disabled:opacity-45 disabled:cursor-not-allowed select-none'
+const BTN_PLAIN = 'bg-pn2 hover:bg-hov text-tx border-ln hover:border-mu'
+
 export const Btn = ({
-  children, primary = false, active = false, type = 'button', className = '', ...rest
+  children,
+  primary = false,
+  active = false,
+  type = 'button',
+  className = '',
+  ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; active?: boolean }) => (
   <button
     type={type}
     {...rest}
-    className={`inline-flex items-center justify-center gap-1.5 border px-3 py-1.5 min-h-[36px] text-sm font-medium rounded cursor-pointer transition-colors duration-100 disabled:opacity-45 disabled:cursor-not-allowed select-none ${
-      primary || active
-        ? 'bg-ac text-onac border-ac hover:brightness-110 font-semibold'
-        : 'bg-pn2 hover:bg-hov text-tx border-ln hover:border-mu'
-    } ${className}`}
+    className={`${BTN} ${primary || active ? 'bg-ac text-onac border-ac hover:brightness-110 font-semibold' : BTN_PLAIN} ${className}`}
   >
     {children}
   </button>
 )
 
+export const WakeLink = () => (
+  <a href={WAKE_URL} target="_blank" rel="noopener noreferrer" className={`${BTN} ${BTN_PLAIN} no-underline`} data-testid="wake-server">
+    Wake the server<span className="sr-only"> (opens in a new tab)</span>
+  </a>
+)
+
 export const SearchInput = ({
-  value, onChange, placeholder = 'Filter…', label = 'Search filter', className = '', ...rest
+  value,
+  onChange,
+  placeholder = 'Filter…',
+  label = 'Search filter',
+  className = '',
+  ...rest
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & {
   value: string
   onChange: (v: string) => void
@@ -222,7 +302,7 @@ export const SearchInput = ({
     aria-label={label}
     data-search-input="true"
     value={value}
-    onChange={e => onChange(e.target.value)}
+    onChange={(e) => onChange(e.target.value)}
     placeholder={placeholder}
     className={`min-h-[36px] text-sm ${className}`}
     {...rest}
@@ -254,8 +334,8 @@ export function Loading({ what = 'data', waking = false }: { what?: string; waki
           {waking
             ? `Service is starting up (first load may take up to ~60 s). Loading ${what}…`
             : showLabel
-              ? `Loading ${what}…`
-              : `Loading ${what}`}
+            ? `Loading ${what}…`
+            : `Loading ${what}`}
         </span>
       </div>
       <SkeletonBlock rows={3} />
@@ -274,24 +354,42 @@ export function EmptyState({ title, detail, action }: { title: string; detail?: 
 }
 
 export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
-  const title = error.code === 'SERVICE_ASLEEP' ? 'Server asleep or rate-limited by its host'
-    : error.code === 'BACKEND_UNREACHABLE' ? 'Backend unavailable'
-    : error.code === 'BACKEND_TIMEOUT' ? 'Request timed out'
-      : error.code === 'DB_UNAVAILABLE' ? 'Database unavailable'
-        : error.code === 'NOT_READY' ? 'Service not ready'
-          : error.code === 'FORBIDDEN' ? 'Not permitted'
-            : error.code === 'RATE_LIMITED' ? 'Too many requests'
-              : error.code === 'CONFLICT' ? 'Conflicting change'
-                : error.code === 'INTERNAL_ERROR' ? 'Server error'
-                  : 'Request failed'
-  const hint = error.code === 'SERVICE_ASLEEP' ? 'Nothing to fix on your side. The page checks again by itself. If this lasts more than a few minutes, the administrator should look at the hosting dashboard.'
-    : error.code === 'BACKEND_UNREACHABLE' ? 'Check your connection, then retry. If it persists, contact the administrator.'
-    : error.code === 'BACKEND_TIMEOUT' ? 'The backend did not respond in time (it may be waking from sleep). Retry shortly.'
-      : error.code === 'DB_UNAVAILABLE' || error.code === 'NOT_READY' ? 'Retry in a moment. If it persists, the administrator can check the system status and server logs.'
-        : error.code === 'FORBIDDEN' ? 'Your role does not allow this action.'
-          : error.code === 'CONFLICT' ? 'The data changed or already exists. Reload, check the current values, then try again.'
-            : error.code === 'INTERNAL_ERROR' ? 'Retrying will not help. Report the reference above to the administrator.'
-              : ''
+  const title =
+    error.code === 'SERVICE_ASLEEP'
+      ? 'Server asleep or rate-limited by its host'
+      : error.code === 'BACKEND_UNREACHABLE'
+      ? 'Backend unavailable'
+      : error.code === 'BACKEND_TIMEOUT'
+      ? 'Request timed out'
+      : error.code === 'DB_UNAVAILABLE'
+      ? 'Database unavailable'
+      : error.code === 'NOT_READY'
+      ? 'Service not ready'
+      : error.code === 'FORBIDDEN'
+      ? 'Not permitted'
+      : error.code === 'RATE_LIMITED'
+      ? 'Too many requests'
+      : error.code === 'CONFLICT'
+      ? 'Conflicting change'
+      : error.code === 'INTERNAL_ERROR'
+      ? 'Server error'
+      : 'Request failed'
+  const hint =
+    error.code === 'SERVICE_ASLEEP'
+      ? `Nothing to fix on your side. The page checks again by itself. ${WAKE_HINT}`
+      : error.code === 'BACKEND_UNREACHABLE'
+      ? 'Check your connection, then retry. If it persists, contact the administrator.'
+      : error.code === 'BACKEND_TIMEOUT'
+      ? 'The backend did not respond in time (it may be waking from sleep). Retry shortly.'
+      : error.code === 'DB_UNAVAILABLE' || error.code === 'NOT_READY'
+      ? 'Retry in a moment. If it persists, the administrator can check the system status and server logs.'
+      : error.code === 'FORBIDDEN'
+      ? 'Your role does not allow this action.'
+      : error.code === 'CONFLICT'
+      ? 'The data changed or already exists. Reload, check the current values, then try again.'
+      : error.code === 'INTERNAL_ERROR'
+      ? 'Retrying will not help. Report the reference above to the administrator.'
+      : ''
   return (
     <div role="alert" className="border border-cr/60 bg-errbg text-errtx p-4 rounded">
       <div className="flex items-center gap-2 mb-1">
@@ -299,25 +397,26 @@ export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => 
       </div>
       <div className="text-sm">{error.message}</div>
       {hint && <div className="text-xs text-soft mt-1.5">{hint}</div>}
-      {onRetry && <div className="mt-3"><Btn onClick={onRetry}>Retry action</Btn></div>}
+      {(onRetry || error.code === 'SERVICE_ASLEEP') && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {error.code === 'SERVICE_ASLEEP' && <WakeLink />}
+          {onRetry && <Btn onClick={onRetry}>Retry action</Btn>}
+        </div>
+      )}
     </div>
   )
 }
 
 /** Render children once data exists; keep stale data visible behind a subtle bar during background refresh (spec §6). */
-export function Async<T>({
-  state, what, children,
-}: {
-  state: ApiState<T>
-  what?: string
-  children: (d: T) => ReactNode
-}) {
+export function Async<T>({ state, what, children }: { state: ApiState<T>; what?: string; children: (d: T) => ReactNode }) {
   if (state.error && !state.data) return <ErrorBox error={state.error} onRetry={state.reload} />
   if (!state.data) return <Loading what={what} waking={state.waking} />
   return (
     <>
       {state.error && (
-        <div className="mb-3"><ErrorBox error={state.error} onRetry={state.reload} /></div>
+        <div className="mb-3">
+          <ErrorBox error={state.error} onRetry={state.reload} />
+        </div>
       )}
       {children(state.data)}
     </>
@@ -328,7 +427,10 @@ export const act = (fn: () => void) => ({
   onClick: fn,
   tabIndex: 0,
   onKeyDown: (e: { key: string; preventDefault: () => void }) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn() }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      fn()
+    }
   },
 })
 

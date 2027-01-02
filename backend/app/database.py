@@ -12,28 +12,33 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from . import config
 
-CONNECT_TIMEOUT_SECONDS = 5              # per address: psycopg tries every address the host name resolves to
-POOL_TIMEOUT_SECONDS = 10                # fail busy/silent-pooler checkouts faster so worker threads are freed (M-D)
-TCP_USER_TIMEOUT_MS = 15_000             # drop open connections whose network path stops acknowledging packets (M-3)
+CONNECT_TIMEOUT_SECONDS = 5  # per address: psycopg tries every address the host name resolves to
+POOL_TIMEOUT_SECONDS = 10  # fail busy/silent-pooler checkouts faster so worker threads are freed (M-D)
+TCP_USER_TIMEOUT_MS = 15_000  # drop open connections whose network path stops acknowledging packets (M-3)
 KEEPALIVES_IDLE_SECONDS = 15
 KEEPALIVES_INTERVAL_SECONDS = 5
 KEEPALIVES_COUNT = 3
-engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5,
-                       pool_timeout=POOL_TIMEOUT_SECONDS,
-                       hide_parameters=True,      # error text is logged and printed, and parameters include password hashes
-                       connect_args={
-                           "connect_timeout": CONNECT_TIMEOUT_SECONDS,
-                           "keepalives": 1,
-                           "keepalives_idle": KEEPALIVES_IDLE_SECONDS,
-                           "keepalives_interval": KEEPALIVES_INTERVAL_SECONDS,
-                           "keepalives_count": KEEPALIVES_COUNT,
-                           "tcp_user_timeout": TCP_USER_TIMEOUT_MS,
-                           "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000",
-                       })
+engine = create_engine(
+    config.DATABASE_URL,
+    pool_pre_ping=True,
+    pool_size=5,
+    max_overflow=5,
+    pool_timeout=POOL_TIMEOUT_SECONDS,
+    hide_parameters=True,  # error text is logged and printed, and parameters include password hashes
+    connect_args={
+        "connect_timeout": CONNECT_TIMEOUT_SECONDS,
+        "keepalives": 1,
+        "keepalives_idle": KEEPALIVES_IDLE_SECONDS,
+        "keepalives_interval": KEEPALIVES_INTERVAL_SECONDS,
+        "keepalives_count": KEEPALIVES_COUNT,
+        "tcp_user_timeout": TCP_USER_TIMEOUT_MS,
+        "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000",
+    },
+)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
-AUTH_RETRY_INTERVAL_SECONDS = 180.0      # longer than Supavisor's two-minute block, which every further attempt extends
-LOGIN_WAIT_SECONDS = 10.0                # longest wait for another caller's login
+AUTH_RETRY_INTERVAL_SECONDS = 180.0  # longer than Supavisor's two-minute block, which every further attempt extends
+LOGIN_WAIT_SECONDS = 10.0  # longest wait for another caller's login
 _AUTH_SQLSTATES = frozenset({"28P01", "28000"})
 # psycopg leaves sqlstate empty when the connection itself is refused, so the server's message is the only evidence
 _AUTH_ERROR = re.compile(
@@ -41,10 +46,12 @@ _AUTH_ERROR = re.compile(
     r"|tenant or user not found|tenant/user \S+ not found|ecircuitbreaker|circuit breaker|too many authentication failures"
     r"|new connections are temporarily blocked"
     # Supavisor codes; other EAUTHQUERY errors are short database or network problems and must not start the back-off
-    r"|\(EAUTHQUERY\) (?:user not found|unsupported or invalid secret)|\((?:EINVALIDUSERINFO|ENOIDENTIFIER|EADDRNOTALLOWED|ESSLREQUIRED)\)", re.I)
-_STALE_POOLER_SECRET = "recently changed. Retry the connection"      # Supavisor's hint: it checked the login against an old cached password
-_login_lock = threading.Lock()           # held during a login, so a burst of requests cannot send several bad ones
-_blocked_until = 0.0                     # time.monotonic(); 0 = no login was refused since the last success
+    r"|\(EAUTHQUERY\) (?:user not found|unsupported or invalid secret)|\((?:EINVALIDUSERINFO|ENOIDENTIFIER|EADDRNOTALLOWED|ESSLREQUIRED)\)",
+    re.I,
+)
+_STALE_POOLER_SECRET = "recently changed. Retry the connection"  # Supavisor's hint: it checked the login against an old cached password
+_login_lock = threading.Lock()  # held during a login, so a burst of requests cannot send several bad ones
+_blocked_until = 0.0  # time.monotonic(); 0 = no login was refused since the last success
 
 
 def is_auth_or_breaker_error(exc: BaseException) -> bool:

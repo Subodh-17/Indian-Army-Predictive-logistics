@@ -1,5 +1,5 @@
 # PHASE 6 — AUTOMATED TESTING AND CI REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
+**Project**: Predictive Logistics & Forward Supply Chain  
 **Test Runner**: Pytest 9.0.2 / Node 22 / TypeScript 5.6.3 / Ruff 0.16.9  
 **Audit Date**: 2026-11-04  
 **Verdict**: **PASS — ALL EXECUTABLE TESTS PASSED (0 FAILURES)**  

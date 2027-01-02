@@ -1,6 +1,7 @@
 """Static validation of deployment and configuration files: no secrets in the repository, secure container settings, pinned dependencies,
 a valid nginx configuration, and complete configuration documentation. (Building the images and starting containers is verified separately
 where Docker is available; see docs/VERIFICATION_REPORT.md.)"""
+
 import re
 import shutil
 import subprocess
@@ -19,9 +20,34 @@ def text(rel):
 
 # ------------------------------------------------------------------------------------------------------------------ secrets
 _URI_PLACEHOLDER_PW_RE = re.compile(r"^(?:PASSWORD|<[A-Z0-9_.-]+>|\[[A-Z0-9_.-]+\])$")
-SECRET_PATTERNS = [r"-----BEGIN (RSA |EC |OPENSSH |)PRIVATE KEY-----", r"AKIA[0-9A-Z]{16}", r"eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}",
-                   r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-]{16,}['\"]?\s*$", r"postgres(?:ql)?(?:\+\w+)?://[^:@/\s]+:(?P<uri_pw>[^@/\s${]{4,})@"]
-SCAN_SUFFIX = {".py", ".ts", ".tsx", ".js", ".json", ".yml", ".yaml", ".sh", ".conf", ".template", ".env", ".example", ".toml", ".md", ".sql", ".txt", ".cfg", ".ini", ".html"}
+SECRET_PATTERNS = [
+    r"-----BEGIN (RSA |EC |OPENSSH |)PRIVATE KEY-----",
+    r"AKIA[0-9A-Z]{16}",
+    r"eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}",
+    r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-]{16,}['\"]?\s*$",
+    r"postgres(?:ql)?(?:\+\w+)?://[^:@/\s]+:(?P<uri_pw>[^@/\s${]{4,})@",
+]
+SCAN_SUFFIX = {
+    ".py",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".json",
+    ".yml",
+    ".yaml",
+    ".sh",
+    ".conf",
+    ".template",
+    ".env",
+    ".example",
+    ".toml",
+    ".md",
+    ".sql",
+    ".txt",
+    ".cfg",
+    ".ini",
+    ".html",
+}
 SKIP = {"node_modules", "dist", "__pycache__", ".pytest_cache", "tests", "docs", ".git", "legacy"}
 
 
@@ -63,7 +89,9 @@ def test_no_credentials_are_committed_anywhere_in_the_source_tree():
 
 def test_secret_scanner_allows_redacted_placeholders_but_catches_real_credentials():
     assert not _line_has_credential("postgresql://user:PASSWORD@db.example.com:5432/postgres", is_md=True)
-    assert not _line_has_credential("postgresql://postgres.<PROJECT-REF>:<URL_ENCODED_PASSWORD>@aws-0-<REGION>.pooler.supabase.com:5432/postgres?sslmode=require", is_md=True)
+    assert not _line_has_credential(
+        "postgresql://postgres.<PROJECT-REF>:<URL_ENCODED_PASSWORD>@aws-0-<REGION>.pooler.supabase.com:5432/postgres?sslmode=require", is_md=True
+    )
     assert not _line_has_credential("postgresql://postgres.[PROJECT-REF]:[YOUR-PASSWORD]@aws-0-[REGION].pooler.supabase.com:5432/postgres", is_md=True)
     assert _line_has_credential("postgresql://postgres:RealPass123!@aws-0-ap-south-1.pooler.supabase.com:5432/postgres", is_md=True)
     assert _line_has_credential("postgresql://postgres:[mixedCasePw1]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres", is_md=True)
@@ -105,7 +133,16 @@ def test_release_staging_catches_accidentally_packaged_env_file(tmp_path):
 
 
 def test_env_example_contains_no_secret_values():
-    secrets = {"POSTGRES_PASSWORD", "OWNER_DB_PASSWORD", "APP_DB_PASSWORD", "JWT_SECRET", "BOOTSTRAP_ADMIN_PASSWORD", "ML_FORECAST_SHA256", "ML_SHORTAGE_SHA256", "BOOTSTRAP_ADMIN_USERNAME"}
+    secrets = {
+        "POSTGRES_PASSWORD",
+        "OWNER_DB_PASSWORD",
+        "APP_DB_PASSWORD",
+        "JWT_SECRET",
+        "BOOTSTRAP_ADMIN_PASSWORD",
+        "ML_FORECAST_SHA256",
+        "ML_SHORTAGE_SHA256",
+        "BOOTSTRAP_ADMIN_USERNAME",
+    }
     seen = {}
     for line in text(".env.example").splitlines():
         if line and not line.startswith("#") and "=" in line:
@@ -120,25 +157,35 @@ def test_generate_env_script_produces_valid_strong_secrets(tmp_path, monkeypatch
     import importlib.util
     import os
     import sys
+
     spec = importlib.util.spec_from_file_location("gen", ROOT / "scripts" / "generate_env.py")
     gen = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gen)
     shutil.copy(ROOT / ".env.example", tmp_path / ".env.example")
     monkeypatch.setattr(gen, "ROOT", tmp_path)
-    assert gen.main([]) == 0 and gen.main([]) == 1                                       # second call refuses to overwrite
+    assert gen.main([]) == 0 and gen.main([]) == 1  # second call refuses to overwrite
     env = dict(l.split("=", 1) for l in (tmp_path / ".env").read_text().splitlines() if l and not l.startswith("#") and "=" in l)
     from app import config
+
     # the generated file must pass the production validation
-    assert len({env["POSTGRES_PASSWORD"], env["OWNER_DB_PASSWORD"], env["APP_DB_PASSWORD"]}) == 3          # three different database secrets
-    s = config.load({"APP_ENV": "production", "DATABASE_URL": f"postgresql+psycopg://plsd_app:{env['APP_DB_PASSWORD']}@db:5432/logistics",
-                     "MIGRATION_DATABASE_URL": f"postgresql+psycopg://plsd_owner:{env['OWNER_DB_PASSWORD']}@db:5432/logistics",
-                     "JWT_SECRET": env["JWT_SECRET"], "CORS_ORIGINS": env["CORS_ORIGINS"], "BOOTSTRAP_ADMIN_USERNAME": env["BOOTSTRAP_ADMIN_USERNAME"],
-                     "BOOTSTRAP_ADMIN_PASSWORD": env["BOOTSTRAP_ADMIN_PASSWORD"]})
+    assert len({env["POSTGRES_PASSWORD"], env["OWNER_DB_PASSWORD"], env["APP_DB_PASSWORD"]}) == 3  # three different database secrets
+    s = config.load(
+        {
+            "APP_ENV": "production",
+            "DATABASE_URL": f"postgresql+psycopg://plsd_app:{env['APP_DB_PASSWORD']}@db:5432/logistics",
+            "MIGRATION_DATABASE_URL": f"postgresql+psycopg://plsd_owner:{env['OWNER_DB_PASSWORD']}@db:5432/logistics",
+            "JWT_SECRET": env["JWT_SECRET"],
+            "CORS_ORIGINS": env["CORS_ORIGINS"],
+            "BOOTSTRAP_ADMIN_USERNAME": env["BOOTSTRAP_ADMIN_USERNAME"],
+            "BOOTSTRAP_ADMIN_PASSWORD": env["BOOTSTRAP_ADMIN_PASSWORD"],
+        }
+    )
     assert s.is_production
     from app import security as sec
+
     sec.validate_new_password(env["BOOTSTRAP_ADMIN_PASSWORD"], env["BOOTSTRAP_ADMIN_USERNAME"])
     if sys.platform != "win32" and os.name == "posix":
-        assert (tmp_path / ".env").stat().st_mode & 0o077 == 0                          # owner-only permissions on POSIX
+        assert (tmp_path / ".env").stat().st_mode & 0o077 == 0  # owner-only permissions on POSIX
     else:
         # On Windows NTFS, Python os.chmod sets read-only attributes, not POSIX permission bits.
         # Verify file exists, is non-empty, and readable by the owner.
@@ -181,7 +228,7 @@ def test_compose_hardens_containers_and_defaults_to_production(compose):
 
 def test_compose_config_variables_are_all_known_to_the_application(compose):
     src = text("backend/app/config.py")
-    known = set(re.findall(r'"([A-Z][A-Z0-9_]{3,})"', src)) | {"ML_FORECAST_SHA256", "ML_SHORTAGE_SHA256"}     # the pins are built with an f-string
+    known = set(re.findall(r'"([A-Z][A-Z0-9_]{3,})"', src)) | {"ML_FORECAST_SHA256", "ML_SHORTAGE_SHA256"}  # the pins are built with an f-string
     for k in compose["services"]["backend"]["environment"]:
         assert k in known, f"{k} is passed to the backend but config.py does not read it"
 
@@ -217,6 +264,7 @@ def test_python_dependencies_are_fully_pinned():
 
 def test_frontend_lockfile_is_consistent_with_package_json():
     import json
+
     pkg, lock = json.loads(text("frontend/package.json")), json.loads(text("frontend/package-lock.json"))
     root = lock["packages"][""]
     assert set(pkg["dependencies"]) == set(root["dependencies"]) and set(pkg["devDependencies"]) == set(root["devDependencies"])
@@ -224,7 +272,12 @@ def test_frontend_lockfile_is_consistent_with_package_json():
 
 # ------------------------------------------------------------------------------------------------------------------ nginx
 def render_nginx(tmp_path, hostport="127.0.0.1:8000"):
-    t = text("frontend/nginx.conf.template").replace("${BACKEND_HOSTPORT}", hostport).replace("${NGINX_LOCAL_RESOLVERS}", "127.0.0.53").replace("${TRUSTED_PROXY_CIDR}", "127.0.0.1/32")
+    t = (
+        text("frontend/nginx.conf.template")
+        .replace("${BACKEND_HOSTPORT}", hostport)
+        .replace("${NGINX_LOCAL_RESOLVERS}", "127.0.0.53")
+        .replace("${TRUSTED_PROXY_CIDR}", "127.0.0.1/32")
+    )
     (tmp_path / "default.conf").write_text(t)
     (tmp_path / "proxy_common.conf").write_text(text("frontend/proxy_common.conf"))
     return t
@@ -238,11 +291,12 @@ def test_nginx_template_security_headers_and_csp(tmp_path):
     for h in ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy"):
         assert h in t
     assert "server_tokens off" in t and "client_max_body_size" in t and "limit_req" in t
-    assert "X-Forwarded-For $remote_addr" in text("frontend/proxy_common.conf")           # client-supplied header is overwritten, not appended
+    assert "X-Forwarded-For $remote_addr" in text("frontend/proxy_common.conf")  # client-supplied header is overwritten, not appended
 
 
 def test_vercel_configs_match_and_enforce_nginx_security_headers(tmp_path):
     import json
+
     root_cfg = json.loads(text("vercel.json"))
     fe_cfg = json.loads(text("frontend/vercel.json"))
     assert root_cfg["rewrites"] == fe_cfg["rewrites"]
@@ -269,7 +323,12 @@ def test_nginx_configuration_is_syntactically_valid(tmp_path):
     conf = tmp_path / "nginx.conf"
     conf.write_text(f"pid {tmp_path}/n.pid; error_log {tmp_path}/e.log; events {{}}\nhttp {{ access_log off; include {tmp_path}/default.conf; }}\n")
     # the template includes /etc/nginx/proxy_common.conf (path inside the image): point it at the rendered copy for the syntax check
-    (tmp_path / "default.conf").write_text((tmp_path / "default.conf").read_text().replace("/etc/nginx/proxy_common.conf", str(tmp_path / "proxy_common.conf")).replace("listen 8080", "listen 18080"))
+    (tmp_path / "default.conf").write_text(
+        (tmp_path / "default.conf")
+        .read_text()
+        .replace("/etc/nginx/proxy_common.conf", str(tmp_path / "proxy_common.conf"))
+        .replace("listen 8080", "listen 18080")
+    )
     r = subprocess.run(["nginx", "-t", "-c", str(conf)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
@@ -295,8 +354,19 @@ def test_every_environment_variable_is_documented():
     assert [n for n in sorted(env_names) if n not in doc] == []
 
 
-REQUIRED_DOCS = ["README.md", "docs/ARCHITECTURE.md", "docs/CHANGES_V7.md", "docs/VERIFICATION_REPORT.md", "docs/ML_EVALUATION_REPORT.md", "docs/SECURITY_REVIEW.md",
-                 "docs/DATA_DICTIONARY.md", "docs/DEPLOYMENT.md", "docs/LIMITATIONS_AND_ASSUMPTIONS.md", "docs/CONFIGURATION.md", "docs/SHORTAGE_MODEL_DECISION.md"]
+REQUIRED_DOCS = [
+    "README.md",
+    "docs/ARCHITECTURE.md",
+    "docs/CHANGES_V7.md",
+    "docs/VERIFICATION_REPORT.md",
+    "docs/ML_EVALUATION_REPORT.md",
+    "docs/SECURITY_REVIEW.md",
+    "docs/DATA_DICTIONARY.md",
+    "docs/DEPLOYMENT.md",
+    "docs/LIMITATIONS_AND_ASSUMPTIONS.md",
+    "docs/CONFIGURATION.md",
+    "docs/SHORTAGE_MODEL_DECISION.md",
+]
 
 
 def test_required_documents_exist_and_internal_links_resolve():
@@ -321,7 +391,7 @@ def test_no_machine_specific_absolute_paths_are_packaged():
 def test_nginx_trusts_no_upstream_proxy_by_default_and_the_variable_is_wired_everywhere():
     tpl = text("frontend/nginx.conf.template")
     assert "set_real_ip_from ${TRUSTED_PROXY_CIDR};" in tpl and "real_ip_header X-Forwarded-For;" in tpl
-    assert "TRUSTED_PROXY_CIDR=127.0.0.1/32" in text("frontend/Dockerfile")             # image default: trust nobody
+    assert "TRUSTED_PROXY_CIDR=127.0.0.1/32" in text("frontend/Dockerfile")  # image default: trust nobody
     assert "${TRUSTED_PROXY_CIDR}" in text("scripts/local_stack.sh")
 
 
@@ -341,7 +411,7 @@ def test_compose_separates_admin_owner_and_application_database_roles(compose):
 def test_role_init_script_creates_only_roles_and_the_extension():
     sh = text("db/init/10-roles.sh")
     assert "NOSUPERUSER" in sh and "SUPERUSER PASSWORD" not in sh.replace("NOSUPERUSER", "")
-    code = "\n".join(l for l in sh.splitlines() if not l.lstrip().startswith("#"))          # comments may mention grants
+    code = "\n".join(l for l in sh.splitlines() if not l.lstrip().startswith("#"))  # comments may mention grants
     assert not re.search(r"(?i)\bCREATE\s+TABLE\b|\bDROP\b|\bGRANT\b", code), "tables and grants belong to the migrations / grant-app-role"
     assert "CREATE EXTENSION IF NOT EXISTS postgis" in sh and "ON_ERROR_STOP=1" in sh and "%L" in sh
 
@@ -351,6 +421,7 @@ def test_role_init_script_runs_against_a_real_database_and_is_idempotent(db_avai
     """Executes the actual init script (as the image would) in a scratch database, then migrates as the non-superuser owner."""
     import os, uuid, psycopg
     from urllib.parse import urlsplit
+
     if not db_available:
         pytest.skip("no test database server")
     u = urlsplit(config_mod.DATABASE_URL.replace("postgresql+psycopg://", "postgresql://"))
@@ -361,18 +432,36 @@ def test_role_init_script_runs_against_a_real_database_and_is_idempotent(db_avai
         pytest.skip("plsd_owner/plsd_app already exist in this cluster (e.g. a running local stack): not touching their passwords")
     db = "logistics_scratch_" + uuid.uuid4().hex[:8]
     admin.execute(f'CREATE DATABASE "{db}"')
-    env = dict(os.environ, POSTGRES_USER=u.username, POSTGRES_DB=db, OWNER_DB_PASSWORD="Owner-" + uuid.uuid4().hex, APP_DB_PASSWORD="App-" + uuid.uuid4().hex,
-               PGHOST=u.hostname, PGPORT=str(u.port or 5432), PGPASSWORD=u.password or "")
+    env = dict(
+        os.environ,
+        POSTGRES_USER=u.username,
+        POSTGRES_DB=db,
+        OWNER_DB_PASSWORD="Owner-" + uuid.uuid4().hex,
+        APP_DB_PASSWORD="App-" + uuid.uuid4().hex,
+        PGHOST=u.hostname,
+        PGPORT=str(u.port or 5432),
+        PGPASSWORD=u.password or "",
+    )
     try:
-        for _ in range(2):                                                         # second run: idempotent
+        for _ in range(2):  # second run: idempotent
             r = subprocess.run(["sh", str(ROOT / "db" / "init" / "10-roles.sh")], env=env, capture_output=True, text=True)
             assert r.returncode == 0, r.stderr
-        row = admin.execute("select rolname, rolsuper, rolcreatedb, rolcreaterole from pg_roles where rolname in ('plsd_owner','plsd_app') order by 1").fetchall()
+        row = admin.execute(
+            "select rolname, rolsuper, rolcreatedb, rolcreaterole from pg_roles where rolname in ('plsd_owner','plsd_app') order by 1"
+        ).fetchall()
         assert row == [("plsd_app", False, False, False), ("plsd_owner", False, False, False)]
         assert admin.execute("select pg_get_userbyid(datdba) from pg_database where datname = %s", (db,)).fetchone()[0] == "plsd_owner"
         owner_url = f"postgresql+psycopg://plsd_owner:{env['OWNER_DB_PASSWORD']}@{u.hostname}:{u.port or 5432}/{db}"
         from app import migrate
-        assert migrate.migrate(owner_url) == ["0001", "0002", "0003", "0004", "0005", "0006"]      # a NON-superuser owner can run every migration (PostGIS already present)
+
+        assert migrate.migrate(owner_url) == [
+            "0001",
+            "0002",
+            "0003",
+            "0004",
+            "0005",
+            "0006",
+        ]  # a NON-superuser owner can run every migration (PostGIS already present)
         migrate.grant_app_privileges("plsd_app", owner_url)
         app_url = owner_url.replace("plsd_owner:" + env["OWNER_DB_PASSWORD"], "plsd_app:" + env["APP_DB_PASSWORD"])
         assert migrate.verify_schema(app_url) == "0006"

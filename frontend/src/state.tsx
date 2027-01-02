@@ -4,9 +4,15 @@ import { invalidateApiCache, qs, scenarioQs } from './api'
 import { buildPath, parseRoute, sameScenario, VIEW_TITLE, type AppRoute, type Tab } from './router'
 
 export type { AppRoute, Tab }
-export interface Sel { kind: 'loc' | 'rt'; id: string }
+export interface Sel {
+  kind: 'loc' | 'rt'
+  id: string
+}
 
-interface NavigateOpts { replace?: boolean; preserveScroll?: boolean }
+interface NavigateOpts {
+  replace?: boolean
+  preserveScroll?: boolean
+}
 
 interface Ctx {
   route: AppRoute
@@ -56,29 +62,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const scenarioActive = !sameScenario(scenario, BASELINE)
 
-  const navigate = useCallback((next: Omit<AppRoute, 'pathname'> & { view: Tab }, opts?: NavigateOpts) => {
-    const sc = next.scenario ?? scenario
-    const url = buildPath({ ...next, scenario: sc })
-    const parsed = parseRoute(url.split('?')[0], url.includes('?') ? '?' + url.split('?')[1] : '')
-    if (url !== window.location.pathname + window.location.search) {
-      if (opts?.replace) window.history.replaceState(null, '', url)
-      else window.history.pushState(null, '', url)
-    }
-    setRoute(parsed)
-    if (!opts?.preserveScroll) window.scrollTo(0, 0)
-  }, [scenario])
+  const navigate = useCallback(
+    (next: Omit<AppRoute, 'pathname'> & { view: Tab }, opts?: NavigateOpts) => {
+      const sc = next.scenario ?? scenario
+      const url = buildPath({ ...next, scenario: sc })
+      const parsed = parseRoute(url.split('?')[0], url.includes('?') ? '?' + url.split('?')[1] : '')
+      if (url !== window.location.pathname + window.location.search) {
+        if (opts?.replace) window.history.replaceState(null, '', url)
+        else window.history.pushState(null, '', url)
+      }
+      setRoute(parsed)
+      if (!opts?.preserveScroll) window.scrollTo(0, 0)
+    },
+    [scenario]
+  )
 
-  const go = useCallback((t: Tab, extra?: Partial<Omit<AppRoute, 'view' | 'pathname'>>) => {
-    navigate({ view: t, ...extra })
-  }, [navigate])
+  const go = useCallback(
+    (t: Tab, extra?: Partial<Omit<AppRoute, 'view' | 'pathname'>>) => {
+      navigate({ view: t, ...extra })
+    },
+    [navigate]
+  )
 
-  const pick = useCallback((kind: Sel['kind'], id: string, destLoc?: string) => {
-    if (kind === 'rt') {
-      navigate({ view: 'gis', route: id, loc: destLoc })
-    } else {
-      navigate({ view: 'gis', loc: id })
-    }
-  }, [navigate])
+  const pick = useCallback(
+    (kind: Sel['kind'], id: string, destLoc?: string) => {
+      if (kind === 'rt') {
+        navigate({ view: 'gis', route: id, loc: destLoc })
+      } else {
+        navigate({ view: 'gis', loc: id })
+      }
+    },
+    [navigate]
+  )
 
   const sel: Sel = useMemo(() => {
     if (route.route) return { kind: 'rt', id: route.route }
@@ -106,24 +121,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => {
     invalidateApiCache()
-    setRefreshKey(k => k + 1)
+    setRefreshKey((k) => k + 1)
   }, [])
 
-  const value = useMemo<Ctx>(() => ({
-    route,
-    tab: route.view,
-    navigate,
-    go,
-    sel,
-    pick,
-    scenario,
-    applyScenario,
-    resetScenario,
-    scenarioActive,
-    sq: scenarioActive ? qs(scenarioQs(scenario)) : '',
-    refreshKey,
-    refresh,
-  }), [route, navigate, go, sel, pick, scenario, applyScenario, resetScenario, scenarioActive, refreshKey, refresh])
+  const value = useMemo<Ctx>(
+    () => ({
+      route,
+      tab: route.view,
+      navigate,
+      go,
+      sel,
+      pick,
+      scenario,
+      applyScenario,
+      resetScenario,
+      scenarioActive,
+      sq: scenarioActive ? qs(scenarioQs(scenario)) : '',
+      refreshKey,
+      refresh,
+    }),
+    [route, navigate, go, sel, pick, scenario, applyScenario, resetScenario, scenarioActive, refreshKey, refresh]
+  )
 
   return <C.Provider value={value}>{children}</C.Provider>
 }

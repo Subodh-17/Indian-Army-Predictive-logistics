@@ -1,6 +1,6 @@
 # PHASE 1 — GIT AND GITHUB SYNCHRONIZATION AUDIT REPORT
-**Project**: Predictive Logistics & Forward Supply Chain — SIH PS 26251  
-**Configured Remote**: `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git`  
+**Project**: Predictive Logistics & Forward Supply Chain  
+**Configured Remote**: `https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git`  
 **Current Branch**: `main`  
 **Remote Head SHA**: `87ca3641f6cb27c159f3840a031d445193ec2b38`  
 **Audit Date**: 2026-11-04  
@@ -10,9 +10,9 @@
 ## 1. Remote Alignment Verification
 
 - **Configured Origin URL**:
-  `origin  https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git (fetch)`  
-  `origin  https://github.com/Subodh-17/Predictive_Logistics_SIH_26251.git (push)`
-- **Verification Rule**: Must point to `https://github.com/Subodh-17/Predictive_Logistics_SIH_26251`.
+  `origin  https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git (fetch)`  
+  `origin  https://github.com/Subodh-17/Indian-Army-Predictive-logistics.git (push)`
+- **Verification Rule**: Must point to `https://github.com/Subodh-17/Indian-Army-Predictive-logistics`.
 - **Verdict**: **PASS (EXACT MATCH)**. Remote target strictly matches required repository.
 
 ---
@@ -39,7 +39,7 @@
    - *Message*: `fix: add missing forecasts columns to migration 0003 and align auth probe tests`
    - *Impact*: Ensures migration 0003 aligns with repository query expectations and fixes probe assertions.
 2. **Commit `6b7fcd4`**:
-   - *Message*: `feat(auth): enable public evaluator mode and remove login gate for SIH judging`
+   - *Message*: `feat(auth): enable public evaluator mode and remove login gate for visitors`
    - *Impact*: Permits read-only guest inspection of dashboard, forecasts, and GIS without login gate.
 3. **Commit `366ce88`**:
    - *Message*: `Merge pull request #1 from Subodh-17/integrate/v8-hardened-review (Bridge Merge: Hardened V8 Predictive Logistics & PostGIS CI)`

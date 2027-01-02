@@ -36,8 +36,8 @@ def test_model_generated_series_has_low_backtest_error():
 def test_confidence_formula_and_labels():
     assert F.confidence(3.7, 7)["value"] == round(100 - 3.7 * (1 + 7 / 30))
     assert F.confidence(0.0, 30)["label"] == "HIGH"
-    assert F.confidence(20, 30)["value"] < F.confidence(20, 7)["value"]      # longer horizon -> lower confidence
-    assert F.confidence(80, 30)["value"] == 0 and F.confidence(80, 30)["label"] == "LOW"   # clamped at 0
+    assert F.confidence(20, 30)["value"] < F.confidence(20, 7)["value"]  # longer horizon -> lower confidence
+    assert F.confidence(80, 30)["value"] == 0 and F.confidence(80, 30)["label"] == "LOW"  # clamped at 0
 
 
 def test_interval_band_widens_with_horizon():
@@ -48,6 +48,7 @@ def test_interval_band_widens_with_horizon():
 
 def test_forecast_matches_v3_golden(snap):
     import json, pathlib
+
     g = json.loads((pathlib.Path(__file__).parent / "golden_v3.json").read_text())
     for it in g["items"]:
         p = next(p for p in snap.positions if p.location_id == it["l"] and p.supply_id == it["t"])
@@ -90,6 +91,7 @@ def test_a_weekly_pattern_that_differs_from_the_built_in_curve_is_learned():
 
 def test_the_scenario_and_one_off_spikes_keep_the_built_in_curve():
     from app import seed_data as SD
+
     ds, sens = SD.build_dataset(), {n: s for n, _, s in SD.SUPPLY_ROWS}
     for (loc, sup), h in ds["history"].items():
         dry = [v / F.weather_adj(sens[sup], ds["weather"][d]) for d, v in enumerate(h)]
@@ -104,8 +106,10 @@ def test_the_scenario_and_one_off_spikes_keep_the_built_in_curve():
 def test_on_demand_it_did_not_generate_the_forecaster_beats_repeating_last_week():
     import sys
     from pathlib import Path
+
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ml"))
     import stress_statistical_forecast as X
+
     for breaks in ({"week"}, {"week", "weather", "outlook", "shift", "spikes"}):
         s = X.score(breaks)
         assert s["statistical"] < s["same day last week"], (breaks, s)
@@ -130,9 +134,11 @@ def test_committed_forecast_stress_report_matches_current_forecaster():
     import json
     import sys
     from pathlib import Path
+
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "ml"))
     import stress_statistical_forecast as X
+
     saved = json.loads((root / "ml" / "reports" / "forecast_stress_eval.json").read_text(encoding="utf-8"))
     got = {name: X.score(b) for name, b in X.CASES.items()}
     assert got == saved["wape"], "ml/reports/forecast_stress_eval.json is stale; re-run python ml/stress_statistical_forecast.py"
@@ -150,3 +156,62 @@ def test_fit_and_forecast_handles_short_history_without_zero_division(length):
 def test_fit_and_forecast_rejects_empty_history():
     with pytest.raises(ValueError, match="history must be non-empty"):
         F.fit_and_forecast([], 0.2, [0.0] * NF, nf=NF)
+
+
+def _flat_curve(days=110, base=1000.0):
+    return [base * F.weekly_season(d) * (1 + 0.03 * math.sin(d * 12.9898)) for d in range(days)]
+
+
+def test_a_one_day_spike_does_not_move_the_forecast_but_still_counts_as_error():
+    calm, spiky = _flat_curve(), _flat_curve()
+    spiky[107] *= 2
+    (fit_a, fut_a), (fit_b, fut_b) = (F.fit_and_forecast(h, 0.0, FLAT_W) for h in (calm, spiky))
+    assert sum(fut_b) == pytest.approx(sum(fut_a), rel=0.01)
+    assert F.backtest(spiky, fit_b).rmse > F.backtest(calm, fit_a).rmse * 1.5
+
+
+@pytest.mark.parametrize("factor", [0.7, 1.4])
+def test_a_lasting_jump_is_followed_within_days(factor):
+    h = _flat_curve()
+    h[102:] = [v * factor for v in h[102:]]
+    _, fut = F.fit_and_forecast(h, 0.0, FLAT_W)
+    assert sum(fut[:7]) / 7 == pytest.approx(1000 * factor, rel=0.05)
+
+
+def test_steady_history_leaves_ordinary_demand_alone():
+    for h in (_flat_curve(), [1000 * (1 + 0.01 * d) for d in range(110)], [0.0] * 110, [5.0] * 20):
+        assert F.steady_history(h) == h
+
+
+@pytest.mark.parametrize(
+    ("name", "used"),
+    [
+        ("closed one day a week", lambda d: d % 7 != 5),
+        ("closed two days a week", lambda d: d % 7 < 5),
+        ("used every third day", lambda d: d % 3 == 0),
+    ],
+)
+def test_demand_with_unused_days_is_forecast_at_its_real_level(name, used):
+    """Real demand has days without use. The generated scenario has none, which hid a crash and forecasts thousands of times too high."""
+    hist = [100.0 + d % 5 if used(d) else 0.0 for d in range(110)]
+    fit, fut = F.fit_and_forecast(hist, 0.0, [0.0] * 140)
+    recent = sum(hist[-28:]) / 28
+    assert sum(fut[:28]) / 28 == pytest.approx(recent, rel=0.1), name
+    assert max(fut) < 2 * max(hist) and len(fit) == len(hist)
+
+
+def test_a_weekly_closing_day_stays_closed_in_the_forecast():
+    _, fut = F.fit_and_forecast([0.0 if d % 7 == 5 else 100.0 for d in range(110)], 0.0, [0.0] * 140)
+    assert [v == 0 for v in fut[:14]] == [(110 + k) % 7 == 5 for k in range(14)]
+
+
+def test_ten_idle_days_in_a_row_do_not_blow_up_the_forecast():
+    _, fut = F.fit_and_forecast([0.0 if 75 <= d < 85 else 100.0 for d in range(110)], 0.0, [0.0] * 140)
+    assert max(fut) < 130
+
+
+def test_a_closing_day_that_started_recently_errs_on_the_high_side():
+    """Eight weeks of closing is under one day in ten, so the usual method runs and reads the closed days as one-off dips."""
+    hist = [100.0 if d < 54 or d % 7 != 5 else 0.0 for d in range(110)]
+    _, fut = F.fit_and_forecast(hist, 0.0, [0.0] * 140)
+    assert 1 <= sum(fut[:28]) / sum(hist[-28:]) < 1.2

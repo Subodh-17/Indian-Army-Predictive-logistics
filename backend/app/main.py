@@ -59,12 +59,23 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Predictive Logistics & Forward Supply Chain", description=config.DATA_NOTICE + " All telemetry is simulated.",
-              version="8.0.0", lifespan=lifespan,
-              docs_url="/docs" if config.settings.enable_api_docs else None, redoc_url=None,
-              openapi_url="/openapi.json" if config.settings.enable_api_docs else None)
-app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-                   allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Request-ID"], max_age=600)
+app = FastAPI(
+    title="Predictive Logistics & Forward Supply Chain",
+    description=config.DATA_NOTICE + " All telemetry is simulated.",
+    version="8.0.0",
+    lifespan=lifespan,
+    docs_url="/docs" if config.settings.enable_api_docs else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if config.settings.enable_api_docs else None,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Request-ID"],
+    max_age=600,
+)
 
 
 def _error(status: int, code: str, detail, headers: dict | None = None) -> JSONResponse:
@@ -104,9 +115,15 @@ async def request_pipeline(request: Request, call_next):
     response.headers["X-Request-ID"] = rid
     p = getattr(request.state, "principal", None)
     level = logging.ERROR if response.status_code >= 500 else logging.INFO
-    if not (path == "/api/health/live" and response.status_code < 400):          # probes would drown the log
-        log.log(level, "%s %s -> %s", request.method, path, response.status_code,
-                extra={"status": response.status_code, "duration_ms": round((time.perf_counter() - started) * 1000, 1), "user": p.username if p else None})
+    if not (path == "/api/health/live" and response.status_code < 400):  # probes would drown the log
+        log.log(
+            level,
+            "%s %s -> %s",
+            request.method,
+            path,
+            response.status_code,
+            extra={"status": response.status_code, "duration_ms": round((time.perf_counter() - started) * 1000, 1), "user": p.username if p else None},
+        )
     return response
 
 
@@ -204,12 +221,19 @@ def _model_component() -> dict:
     if r.family == "machine_learning":
         fstatus = "trained_model_active"
     elif r.is_fallback:
-        fstatus = "fallback_to_statistical"          # the trained model failed to load or run: visible degradation, never silent
+        fstatus = "fallback_to_statistical"  # the trained model failed to load or run: visible degradation, never silent
     else:
-        fstatus = "statistical_selected"             # statistical by configuration or because the trained model was not promoted
-    return {"forecast_model": {"status": fstatus, "family": r.family},
-            "shortage_model": {"status": "loaded" if s is not None else "unavailable"},
-            "_detail": {"active_model_id": r.model_id, "fallback_reason": r.reason, "forecast_artefact_error": ms.safe_error(ferr), "shortage_artefact_error": ms.safe_error(serr)}}
+        fstatus = "statistical_selected"  # statistical by configuration or because the trained model was not promoted
+    return {
+        "forecast_model": {"status": fstatus, "family": r.family},
+        "shortage_model": {"status": "loaded" if s is not None else "unavailable"},
+        "_detail": {
+            "active_model_id": r.model_id,
+            "fallback_reason": r.reason,
+            "forecast_artefact_error": ms.safe_error(ferr),
+            "shortage_artefact_error": ms.safe_error(serr),
+        },
+    }
 
 
 @app.get("/api/health/live", tags=["health"])
@@ -233,7 +257,9 @@ def ready(db: Session = Depends(get_db)):
     """Readiness: the database answers and start-up (migrations, scenario data, forecasts) has completed."""
     ok, err = _db_check(db)
     state = {"database": ok, "startup_complete": bootstrap.is_ready()}
-    return JSONResponse(status_code=200 if ok and bootstrap.is_ready() else 503, content={"status": "ready" if ok and bootstrap.is_ready() else "not_ready", **state})
+    return JSONResponse(
+        status_code=200 if ok and bootstrap.is_ready() else 503, content={"status": "ready" if ok and bootstrap.is_ready() else "not_ready", **state}
+    )
 
 
 @app.get("/api/health", tags=["health"])
@@ -242,10 +268,17 @@ def health(db: Session = Depends(get_db), user: auth.Principal | None = Depends(
     notice = {"data_notice": config.DATA_NOTICE, "simulated_iot": True, "scenario_now": T0.isoformat(), "build": _build()}
     ok, err = _db_check(db)
     models = _model_component()
-    comps = {"api": {"status": "up"}, "database": {"status": "up" if ok else "down"}, "startup": {"status": "complete" if bootstrap.is_ready() else "pending"},
-             "forecast_model": models["forecast_model"], "shortage_model": models["shortage_model"]}
+    comps = {
+        "api": {"status": "up"},
+        "database": {"status": "up" if ok else "down"},
+        "startup": {"status": "complete" if bootstrap.is_ready() else "pending"},
+        "forecast_model": models["forecast_model"],
+        "shortage_model": models["shortage_model"],
+    }
     if not ok:
-        return JSONResponse(status_code=503, content={"status": "degraded", "api": "up", "database": {"connected": False, "error": err}, "components": comps, **notice})
+        return JSONResponse(
+            status_code=503, content={"status": "degraded", "api": "up", "database": {"connected": False, "error": err}, "components": comps, **notice}
+        )
     database: dict = {"connected": True}
     if user is not None:
         try:
@@ -253,7 +286,10 @@ def health(db: Session = Depends(get_db), user: auth.Principal | None = Depends(
         except Exception as e:  # noqa: BLE001 - e.g. schema not migrated yet
             database["detail_error"] = type(e).__name__
     status_ok = bootstrap.is_ready()
-    return JSONResponse(status_code=200 if status_ok else 503, content={"status": "ok" if status_ok else "degraded", "api": "up", "database": database, "components": comps, **notice})
+    return JSONResponse(
+        status_code=200 if status_ok else 503,
+        content={"status": "ok" if status_ok else "degraded", "api": "up", "database": database, "components": comps, **notice},
+    )
 
 
 def _public_registry_status() -> dict:
@@ -290,10 +326,18 @@ def health_detail(db: Session = Depends(get_db), p: auth.Principal | None = Depe
         startup_out = {"complete": bootstrap.is_ready(), "attempts": None, "last_error": None, "last_success_at": None}
         operational = {"counters": {}, "timestamps": {}, "uptime_seconds": snap["uptime_seconds"]}
         reg = _public_registry_status()
-    out = {"environment": config.APP_ENV, "api_version": app.version, "build": _build(), "database": {"connected": ok, "schema_version": None},
-           "startup": startup_out, "models": reg, "model_state": models["_detail"], "operational": operational}
+    out = {
+        "environment": config.APP_ENV,
+        "api_version": app.version,
+        "build": _build(),
+        "database": {"connected": ok, "schema_version": None},
+        "startup": startup_out,
+        "models": reg,
+        "model_state": models["_detail"],
+        "operational": operational,
+    }
     if p is not None and p.can("admin"):
-        out["database"]["target"] = config.database_target(config.DATABASE_URL)       # host and database name: administrators only
+        out["database"]["target"] = config.database_target(config.DATABASE_URL)  # host and database name: administrators only
     if ok:
         try:
             if p is not None:

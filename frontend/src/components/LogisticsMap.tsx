@@ -8,11 +8,17 @@ import { usePalette, type Palette } from '../theme'
 import { viewportAction } from '../mapViewport'
 
 const TILE_URL = import.meta.env.VITE_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-const TILE_ATTRIBUTION = import.meta.env.VITE_TILE_ATTRIBUTION ||
+const TILE_ATTRIBUTION =
+  import.meta.env.VITE_TILE_ATTRIBUTION ||
   '\u00a9 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors \u00b7 fictional overlay'
 
 const depotIcon = L.divIcon({ className: '', html: '<div class="depot-icon"></div>', iconSize: [16, 16], iconAnchor: [8, 8] })
-export interface MapFocus { selected: string | null; alternatives: string[]; source?: string; dest?: string }
+export interface MapFocus {
+  selected: string | null
+  alternatives: string[]
+  source?: string
+  dest?: string
+}
 
 function along(coords: [number, number][], frac: number) {
   const k = Math.cos((coords[0][0] * Math.PI) / 180)
@@ -38,7 +44,7 @@ function labelAlong(coords: [number, number][], locs: Loc[]) {
   let bestDist = -1
   for (const f of LABEL_FRACS) {
     const p = along(coords, f)
-    const minDist = Math.min(...locs.map(l => Math.hypot(p.pos[0] - l.lat, p.pos[1] - l.lon)))
+    const minDist = Math.min(...locs.map((l) => Math.hypot(p.pos[0] - l.lat, p.pos[1] - l.lon)))
     if (minDist > bestDist) {
       bestDist = minDist
       best = p
@@ -77,18 +83,19 @@ const forwardIcon = (glyph: string, fillColor: string, selected: boolean) => {
 const ELEV_COLOR = ['#27413a', '#3d5a3f', '#6b6a3a', '#8a5a3a']
 const palStatusColor = (pal: Palette, status: string | null) =>
   status === 'CRITICAL' ? pal.danger : status === 'WARNING' ? pal.warn : pal.ok
-const palRiskColor = (pal: Palette, risk: number) =>
-  risk < 0.3 ? pal.ok : risk < 0.5 ? pal.warn : pal.danger
+const palRiskColor = (pal: Palette, risk: number) => (risk < 0.3 ? pal.ok : risk < 0.5 ? pal.warn : pal.danger)
 
 function ViewportController({ locs, resetNonce }: { locs: Loc[]; resetNonce: number }) {
   const map = useMap()
   const fit = useCallback(() => {
-    if (locs.length) map.fitBounds(L.latLngBounds(locs.map(l => [l.lat, l.lon] as [number, number])).pad(0.18), { animate: false })
+    if (locs.length) map.fitBounds(L.latLngBounds(locs.map((l) => [l.lat, l.lon] as [number, number])).pad(0.18), { animate: false })
   }, [locs, map])
 
   useEffect(() => {
     fit()
-    const t = window.setTimeout(() => { if (map.getContainer().isConnected) map.invalidateSize({ animate: false }) }, 60)
+    const t = window.setTimeout(() => {
+      if (map.getContainer().isConnected) map.invalidateSize({ animate: false })
+    }, 60)
     return () => window.clearTimeout(t)
   }, [fit, resetNonce, map])
 
@@ -112,7 +119,7 @@ function ViewportController({ locs, resetNonce }: { locs: Loc[]; resetNonce: num
   return null
 }
 
-/** Interactive scenario map: color + C/W/O glyph markers, explicit route focus, off-by-default terrain layer, Reset view, and fictional overlay watermark (spec §5). */
+/** Interactive scenario map: color + glyph markers, explicit route focus, off-by-default terrain layer, Reset view, and fictional overlay watermark (spec §5). */
 export default function LogisticsMap({
   locs,
   routes,
@@ -153,23 +160,31 @@ export default function LogisticsMap({
           <TileLayer
             attribution={TILE_ATTRIBUTION}
             url={TILE_URL}
-            eventHandlers={{ tileerror: () => setTilesFailed(n => n + 1), tileload: () => setTilesFailed(0) }}
+            eventHandlers={{ tileerror: () => setTilesFailed((n) => n + 1), tileload: () => setTilesFailed(0) }}
           />
           <ViewportController locs={locs} resetNonce={resetNonce} />
 
-          {terrain && routes.map(r => (
-            <Polyline
-              key={'t' + r.id}
-              positions={r.coordinates}
-              pathOptions={{ color: ELEV_COLOR[r.terrain.elevation_band], weight: 14 + r.terrain.difficulty * 12, opacity: 0.45, lineCap: 'round' }}
-            >
-              <Tooltip sticky>{r.terrain.type} · {r.terrain.elevation_label} · terrain risk {Math.round(r.terrain.risk * 100)}</Tooltip>
-            </Polyline>
-          ))}
+          {terrain &&
+            routes.map((r) => (
+              <Polyline
+                key={'t' + r.id}
+                positions={r.coordinates}
+                pathOptions={{
+                  color: ELEV_COLOR[r.terrain.elevation_band],
+                  weight: 14 + r.terrain.difficulty * 12,
+                  opacity: 0.45,
+                  lineCap: 'round',
+                }}
+              >
+                <Tooltip sticky>
+                  {r.terrain.type} · {r.terrain.elevation_label} · terrain risk {Math.round(r.terrain.risk * 100)}
+                </Tooltip>
+              </Polyline>
+            ))}
 
-          {routes.map(r => {
+          {routes.map((r) => {
             const on = sel.kind === 'rt' && sel.id === r.id
-            const shut = blockedText(r)      // never dimmed, and never drawn as selected or as an alternative
+            const shut = blockedText(r) // never dimmed, and never drawn as selected or as an alternative
             const isSel = !shut && !!focus && focus.selected === r.id
             const isAlt = !shut && !!focus && focus.alternatives.includes(r.id)
             const dim = !shut && !!focus && !isSel && !isAlt
@@ -189,18 +204,41 @@ export default function LogisticsMap({
                   }}
                 >
                   <Popup>
-                    <b>{r.id} · {r.depot} → {r.destination}</b>{shut ? ` · ${shut.toUpperCase()}` : isSel ? ' · SELECTED' : isAlt ? ' · alternative' : ''}<br />
-                    {r.distance_km} km · ETA {r.eta_h.toFixed(1)} h (+{r.delay_h.toFixed(1)} h)<br />
-                    Road {r.road_label} · weather {r.weather_level} · risk <b style={{ color: col }}>{riskLevel(r.risk)} ({Math.round(r.risk * 100)})</b><br />
+                    <b>
+                      {r.id} · {r.depot} → {r.destination}
+                    </b>
+                    {shut ? ` · ${shut.toUpperCase()}` : isSel ? ' · SELECTED' : isAlt ? ' · alternative' : ''}
+                    <br />
+                    {r.distance_km} km · ETA {r.eta_h.toFixed(1)} h (+{r.delay_h.toFixed(1)} h)
+                    <br />
+                    Road {r.road_label} · weather {r.weather_level} · risk{' '}
+                    <b style={{ color: col }}>
+                      {riskLevel(r.risk)} ({Math.round(r.risk * 100)})
+                    </b>
+                    <br />
                     {r.terrain.type} · {r.terrain.elevation_label} · capacity {fx(r.vehicle_capacity)} scenario units
                   </Popup>
-                  <Tooltip sticky>{r.id} · {shut ?? `risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`}</Tooltip>
+                  <Tooltip sticky>
+                    {r.id} · {shut ?? `risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`}
+                  </Tooltip>
                 </Polyline>
-                {!dim && !shut && <Marker position={mid.pos} icon={arrowIcon(col, mid.angle, isSel)} interactive={false} keyboard={false} zIndexOffset={400} />}
+                {!dim && !shut && (
+                  <Marker
+                    position={mid.pos}
+                    icon={arrowIcon(col, mid.angle, isSel)}
+                    interactive={false}
+                    keyboard={false}
+                    zIndexOffset={400}
+                  />
+                )}
                 {(isSel || shut) && (
                   <Marker
                     position={lab.pos}
-                    icon={shut ? labelIcon(`✕ ${r.id}`, col, 52) : labelIcon(`${r.id} · risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`, col)}
+                    icon={
+                      shut
+                        ? labelIcon(`✕ ${r.id}`, col, 52)
+                        : labelIcon(`${r.id} · risk ${Math.round(r.risk * 100)} · ${r.eta_h.toFixed(1)} h`, col)
+                    }
                     interactive={false}
                     keyboard={false}
                     zIndexOffset={500}
@@ -210,39 +248,55 @@ export default function LogisticsMap({
             )
           })}
 
-          {locs.filter(l => l.kind === 'DEPOT').map(l => (
-            <Marker key={l.id} position={[l.lat, l.lon]} icon={depotIcon} title={`${l.name} (depot)`} alt={`${l.name} (depot)`}>
-              <Tooltip permanent direction="bottom" offset={[0, 8]}>{l.id}{focus?.source === l.id ? ' · Source' : ''}</Tooltip>
-              <Popup><b>{l.name}</b><br />Depot · available capacity {fx(l.available_capacity)} scenario units</Popup>
-            </Marker>
-          ))}
-
-          {locs.filter(l => l.kind === 'FORWARD').map(l => {
-            const on = (selectedLocId ?? (sel.kind === 'loc' ? sel.id : null)) === l.id
-            const fill = palStatusColor(pal, l.status)
-            const glyph = statusGlyph(l.status)
-            return (
-              <Marker
-                key={l.id}
-                position={[l.lat, l.lon]}
-                icon={forwardIcon(glyph, fill, on)}
-                title={`${l.name} · ${l.status ?? 'UNKNOWN'} (${glyph})`}
-                alt={`${l.name} (${l.status ?? 'UNKNOWN'})`}
-                eventHandlers={{ click: () => selectLoc(l.id) }}
-                zIndexOffset={on ? 700 : 600}
-              >
-                <Tooltip direction="top" offset={[0, -10]}>
-                  {l.id} ({glyph}) · min cover {l.min_days !== null ? `${l.min_days.toFixed(1)} d` : '—'}{l.best_route ? '' : ' · cut off'}
+          {locs
+            .filter((l) => l.kind === 'DEPOT')
+            .map((l) => (
+              <Marker key={l.id} position={[l.lat, l.lon]} icon={depotIcon} title={`${l.name} (depot)`} alt={`${l.name} (depot)`}>
+                <Tooltip permanent direction="bottom" offset={[0, 8]}>
+                  {l.id}
+                  {focus?.source === l.id ? ' · Source' : ''}
                 </Tooltip>
                 <Popup>
-                  <b>{l.name}</b> · <b style={{ color: fill }}>{l.status}</b><br />
-                  Inventory: {l.n_critical} critical · {l.n_warning} warning · {l.n_normal} normal<br />
-                  Min cover {l.min_days?.toFixed(1)} d ({l.min_supply})<br />
-                  {l.best_route && l.best_route_risk !== null ? `Best route ${l.best_route} (risk ${Math.round(l.best_route_risk * 100)})` : 'Cut off: no usable route'}
+                  <b>{l.name}</b>
+                  <br />
+                  Depot · available capacity {fx(l.available_capacity)} scenario units
                 </Popup>
               </Marker>
-            )
-          })}
+            ))}
+
+          {locs
+            .filter((l) => l.kind === 'FORWARD')
+            .map((l) => {
+              const on = (selectedLocId ?? (sel.kind === 'loc' ? sel.id : null)) === l.id
+              const fill = palStatusColor(pal, l.status)
+              const glyph = statusGlyph(l.status)
+              return (
+                <Marker
+                  key={l.id}
+                  position={[l.lat, l.lon]}
+                  icon={forwardIcon(glyph, fill, on)}
+                  title={`${l.name} · ${l.status ?? 'UNKNOWN'} (${glyph})`}
+                  alt={`${l.name} (${l.status ?? 'UNKNOWN'})`}
+                  eventHandlers={{ click: () => selectLoc(l.id) }}
+                  zIndexOffset={on ? 700 : 600}
+                >
+                  <Tooltip direction="top" offset={[0, -10]}>
+                    {l.id} ({glyph}) · min cover {l.min_days !== null ? `${l.min_days.toFixed(1)} d` : '—'}
+                    {l.best_route ? '' : ' · cut off'}
+                  </Tooltip>
+                  <Popup>
+                    <b>{l.name}</b> · <b style={{ color: fill }}>{l.status}</b>
+                    <br />
+                    Inventory: {l.n_critical} critical · {l.n_warning} warning · {l.n_normal} normal
+                    <br />
+                    Min cover {l.min_days?.toFixed(1)} d ({l.min_supply})<br />
+                    {l.best_route && l.best_route_risk !== null
+                      ? `Best route ${l.best_route} (risk ${Math.round(l.best_route_risk * 100)})`
+                      : 'Cut off: no usable route'}
+                  </Popup>
+                </Marker>
+              )
+            })}
         </MapContainer>
 
         {/* Map corner controls: Layer toggle + Reset view (inside map container, clean non-floating chrome) */}
@@ -250,7 +304,7 @@ export default function LogisticsMap({
           <div className="flex gap-1.5">
             <button
               type="button"
-              onClick={() => setResetNonce(n => n + 1)}
+              onClick={() => setResetNonce((n) => n + 1)}
               className="px-2.5 py-1 min-h-[32px] text-xs font-medium bg-pn/95 text-tx border border-ln rounded hover:bg-hov cursor-pointer"
             >
               Reset view
@@ -258,7 +312,7 @@ export default function LogisticsMap({
             <button
               type="button"
               aria-expanded={layersOpen}
-              onClick={() => setLayersOpen(v => !v)}
+              onClick={() => setLayersOpen((v) => !v)}
               className="px-2.5 py-1 min-h-[32px] text-xs font-medium bg-pn/95 text-tx border border-ln rounded hover:bg-hov cursor-pointer"
             >
               Layers ▾
@@ -267,7 +321,7 @@ export default function LogisticsMap({
           {layersOpen && (
             <div className="panel p-2.5 text-xs bg-pn/95">
               <label className="flex items-center gap-2 cursor-pointer text-tx">
-                <input type="checkbox" checked={terrain} onChange={e => setTerrain(e.target.checked)} />
+                <input type="checkbox" checked={terrain} onChange={(e) => setTerrain(e.target.checked)} />
                 <span>Terrain &amp; elevation band</span>
               </label>
             </div>
@@ -277,19 +331,38 @@ export default function LogisticsMap({
         {/* Persistent fictional overlay watermark (spec §5.1 / F-11) */}
         <div
           data-testid="map-watermark"
-          className="absolute bottom-7 sm:bottom-2.5 left-2.5 z-[450] pointer-events-none bg-pn/90 border border-ln px-2 py-0.5 sm:px-2.5 sm:py-1 rounded text-xs font-mono text-soft"
+          className="absolute bottom-7 left-2.5 z-[450] pointer-events-none bg-pn/90 border border-ln px-2 py-0.5 sm:px-2.5 sm:py-1 rounded text-xs text-soft"
         >
-          Fictional positions · illustrative scenario
+          Fictional positions
         </div>
       </div>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-mu mt-2">
-        <span><b className="font-mono text-ok">O</b> Normal</span>
-        <span><b className="font-mono text-wr">W</b> Warning</span>
-        <span><b className="font-mono text-cr">C</b> Critical</span>
-        <span><span className="inline-block w-2.5 h-2.5 bg-ac align-middle mr-1 rounded-xs" />Depot</span>
-        <span>Solid blue = selected route · Dashed grey = alternatives</span>
-        <span><b className="text-cr">✕</b> Dotted red = route that cannot be used</span>
+        <span>
+          <b className="text-ok">✓</b> Normal
+        </span>
+        <span>
+          <b className="text-wr">▲</b> Warning
+        </span>
+        <span>
+          <b className="text-cr">!</b> Critical
+        </span>
+        <span>
+          <span className="inline-block w-2.5 h-2.5 bg-ac align-middle mr-1 rounded-xs" />
+          Depot
+        </span>
+        <span>
+          <span className="inline-block w-5 border-t-2 border-info align-middle mr-1.5" />
+          Selected route
+        </span>
+        <span>
+          <span className="inline-block w-5 border-t-2 border-dashed border-mu align-middle mr-1.5" />
+          Alternative
+        </span>
+        <span>
+          <span className="inline-block w-5 border-t-2 border-dotted border-cr align-middle mr-1.5" />
+          Route that cannot be used
+        </span>
       </div>
     </div>
   )

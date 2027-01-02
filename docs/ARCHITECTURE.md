@@ -50,4 +50,4 @@ Model artefacts (read-only files): ml/artifacts/{forecast,shortage}/v1          
 | Status, accounts, user admin, audit | `System`, `Users` | `/api/health/*`, `/api/users`, `/api/audit-log` | `users`, `audit_log` |
 
 ## Extension points (not implemented)
-Real geospatial inputs: `routes.geom` and `locations.geom` are PostGIS columns, so road/terrain datasets can be loaded by a migration and used by `routing`/`terrain` in place of the fictional classes. A shortage-onset model needs daily on-hand/in-transit/backlog tables first (`docs/SHORTAGE_MODEL_DECISION.md`).
+Real geospatial inputs: `routes.geom` and `locations.geom` are PostGIS columns, so a road dataset can be loaded by a migration. Terrain and weather on the routes are measured: `services/route_conditions.py` replaces the scenario values when a snapshot is loaded, as long as the route still runs where it was measured. A shortage-onset model needs daily on-hand/in-transit/backlog tables first (`docs/SHORTAGE_MODEL_DECISION.md`).

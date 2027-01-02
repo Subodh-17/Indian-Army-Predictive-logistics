@@ -4,6 +4,7 @@
 * Anything that looks like a credential is masked before it is written (``security.redact`` for structured fields, a pattern filter for text).
 * Counters are per process and reset on restart; they are exposed (to authenticated users only) through /api/health/detail.
 """
+
 from __future__ import annotations
 
 import contextvars
@@ -45,7 +46,7 @@ def _scrub_json_secrets(text: str) -> str:
         if m is None:
             parts.append(text[pos:])
             break
-        parts.append(text[pos:m.end()])
+        parts.append(text[pos : m.end()])
         quote_ch = m.group(2)
         i = m.end()
         closed = False
@@ -113,7 +114,7 @@ def _scrub_failing_rows(text: str) -> str:
         if m is None:
             parts.append(text[pos:])
             break
-        parts.append(text[pos:m.end()])
+        parts.append(text[pos : m.end()])
         close = text.find(")", m.end())
         if close == -1:
             parts.append("***")
@@ -133,7 +134,7 @@ def _scrub_libpq_tokens(text: str) -> str:
         if m is None:
             parts.append(text[pos:])
             break
-        parts.append(text[pos:m.end()])
+        parts.append(text[pos : m.end()])
         i = m.end()
         if i < n and text[i] in ('"', "'"):
             q = text[i]
@@ -172,8 +173,13 @@ def scrub(text: str) -> str:
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        out = {"ts": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"), "level": record.levelname,
-               "logger": record.name, "msg": scrub(record.getMessage()), "request_id": request_id_var.get()}
+        out = {
+            "ts": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": scrub(record.getMessage()),
+            "request_id": request_id_var.get(),
+        }
         extra = {k: v for k, v in record.__dict__.items() if k not in _RESERVED and not k.startswith("_")}
         if extra:
             out.update(redact(extra))
@@ -196,11 +202,11 @@ def configure_logging(level: str = "INFO", as_json: bool = True) -> None:
         if getattr(h, "_plsd", False):
             root.removeHandler(h)
     h = logging.StreamHandler()
-    h._plsd = True        # type: ignore[attr-defined]
+    h._plsd = True  # type: ignore[attr-defined]
     h.setFormatter(JsonFormatter() if as_json else TextFormatter())
     root.addHandler(h)
     root.setLevel(level)
-    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)     # request logging is done (once, with the request id) by our middleware
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)  # request logging is done (once, with the request id) by our middleware
 
 
 class Counters:
@@ -223,8 +229,12 @@ class Counters:
     def snapshot(self) -> dict:
         with self._lock:
             iso = lambda v: datetime.fromtimestamp(v, timezone.utc).isoformat(timespec="seconds")
-            return {"counters": dict(sorted(self.c.items())), "timestamps": {k: iso(v) for k, v in sorted(self.t.items())},
-                    "process_started_at": iso(self.started_at), "uptime_seconds": int(time.time() - self.started_at)}
+            return {
+                "counters": dict(sorted(self.c.items())),
+                "timestamps": {k: iso(v) for k, v in sorted(self.t.items())},
+                "process_started_at": iso(self.started_at),
+                "uptime_seconds": int(time.time() - self.started_at),
+            }
 
 
 metrics = Counters()

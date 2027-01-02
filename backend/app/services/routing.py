@@ -9,6 +9,7 @@ least one available vehicle and (2) the corridor is not closed, by weather (risk
 NOT modelled: convoy escort or fuel limits, bridge load limits, time windows, driver hours, enemy action,
 per-vehicle cargo compatibility. A feasible route is therefore "feasible under these constraints", not a guarantee.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -32,14 +33,19 @@ class RouteEval:
     eta: float
     delay: float
     risk: float
-    closed_reason: str = ""     # '' | 'ROUTE CLOSED' | 'DEPOT OUT OF USE'
+    closed_reason: str = ""  # '' | 'ROUTE CLOSED' | 'DEPOT OUT OF USE'
 
     @property
-    def id(self): return self.route.id
+    def id(self):
+        return self.route.id
+
     @property
-    def depot_id(self): return self.route.depot_id
+    def depot_id(self):
+        return self.route.depot_id
+
     @property
-    def dest_id(self): return self.route.dest_id
+    def dest_id(self):
+        return self.route.dest_id
 
 
 def evaluate_route(route: Route, weather: float, params: Params) -> RouteEval:
@@ -48,10 +54,21 @@ def evaluate_route(route: Route, weather: float, params: Params) -> RouteEval:
     wr = T.route_weather_risk(weather, tr)
     v = T.effective_speed(route.nominal_speed, road, tr, wr)
     eta = route.distance_km / v
-    return RouteEval(route, road, tr, wr, v, eta, eta - route.distance_km / route.nominal_speed,
-                     T.route_risk(road, wr, tr, route.distance_km),
-                     "DEPOT OUT OF USE" if route.depot_id in params.closed_depots
-                     else "ROUTE CLOSED" if route.id in params.closed_routes or wr >= CLOSURE_WEATHER_RISK else "")
+    return RouteEval(
+        route,
+        road,
+        tr,
+        wr,
+        v,
+        eta,
+        eta - route.distance_km / route.nominal_speed,
+        T.route_risk(road, wr, tr, route.distance_km),
+        "DEPOT OUT OF USE"
+        if route.depot_id in params.closed_depots
+        else "ROUTE CLOSED"
+        if route.id in params.closed_routes or wr >= CLOSURE_WEATHER_RISK
+        else "",
+    )
 
 
 def depot_capacity(vehicles_eff: dict, depot_id: str) -> int:
@@ -99,6 +116,8 @@ def explain_selection(rows: list, dest_id: str) -> str:
     o = feas[1]["ev"]
     risk_txt = "lower route risk" if ch.risk <= o.risk else "higher route risk but shorter ETA"
     eta_txt = " and shorter ETA." if ch.eta <= o.eta else " despite a longer ETA."
-    return (f"{ch.id} has the lowest combined score ({feas[0]['score']:.2f} vs {feas[1]['score']:.2f} for {o.id}): "
-            f"{risk_txt}{eta_txt} Terrain risk {round(ch.terrain_risk * 100)} ({ch.route.terrain_type}) "
-            f"vs {round(o.terrain_risk * 100)} ({o.route.terrain_type}).")
+    return (
+        f"{ch.id} has the lowest combined score ({feas[0]['score']:.2f} vs {feas[1]['score']:.2f} for {o.id}): "
+        f"{risk_txt}{eta_txt} Terrain risk {round(ch.terrain_risk * 100)} ({ch.route.terrain_type}) "
+        f"vs {round(o.terrain_risk * 100)} ({o.route.terrain_type})."
+    )

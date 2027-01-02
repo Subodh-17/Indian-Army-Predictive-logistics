@@ -12,6 +12,7 @@ PROMOTION RULE (fixed before looking at the result; see ml/README.md). The train
   3. Series-level 80% interval coverage on the scenario holdout lies within [70%, 90%].
 Otherwise the decision is "not_promoted" with the failed criteria listed; the model stays available as an explicit opt-in.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -70,27 +71,43 @@ def main():
             mp = fc.predict(hist, H)
             mw = fc.predict(hist, H, past_factors=pf, future_factors=ff)
             base = {"naive_last": B.naive_last(hist, H), "seasonal_naive_7": B.seasonal_naive(hist, H), "trailing_mean_28": B.trailing_mean(hist, H)}
-            rec["series"] += [si] * H; rec["origin"] += [t] * H; rec["h"] += list(range(1, H + 1)); rec["y"] += y_full[t + 1: t + 1 + H].tolist()
-            P["statistical_ewma (existing)"] += stat.tolist(); P["ml_plain"] += mp.values.tolist(); P["ml_weather_adapter"] += mw.values.tolist()
+            rec["series"] += [si] * H
+            rec["origin"] += [t] * H
+            rec["h"] += list(range(1, H + 1))
+            rec["y"] += y_full[t + 1 : t + 1 + H].tolist()
+            P["statistical_ewma (existing)"] += stat.tolist()
+            P["ml_plain"] += mp.values.tolist()
+            P["ml_weather_adapter"] += mw.values.tolist()
             for n, v in base.items():
                 P[n] += v.tolist()
-            LO["ml_plain"] += mp.lo.tolist(); HI["ml_plain"] += mp.hi.tolist(); LO["ml_weather_adapter"] += mw.lo.tolist(); HI["ml_weather_adapter"] += mw.hi.tolist()
+            LO["ml_plain"] += mp.lo.tolist()
+            HI["ml_plain"] += mp.hi.tolist()
+            LO["ml_weather_adapter"] += mw.lo.tolist()
+            HI["ml_weather_adapter"] += mw.hi.tolist()
     R = {k: np.array(v) for k, v in rec.items()}
     P = {k: np.array(v) for k, v in P.items()}
     LO, HI = {k: np.array(v) for k, v in LO.items()}, {k: np.array(v) for k, v in HI.items()}
     y, h = R["y"], R["h"]
     overall = {k: M.summary(y, v) for k, v in P.items()}
     buckets = {b: {k: M.summary(y[(h >= lo) & (h <= hi)], v[(h >= lo) & (h <= hi)]) for k, v in P.items()} for b, (lo, hi) in BUCKETS.items()}
-    per_series = {f"{keys[i][0]}/{keys[i][1]}": {k: M.wape(y[R["series"] == i], P[k][R["series"] == i]) for k in ("statistical_ewma (existing)", "ml_plain", "ml_weather_adapter")}
-                  for i in range(len(keys))}
+    per_series = {
+        f"{keys[i][0]}/{keys[i][1]}": {
+            k: M.wape(y[R["series"] == i], P[k][R["series"] == i]) for k in ("statistical_ewma (existing)", "ml_plain", "ml_weather_adapter")
+        }
+        for i in range(len(keys))
+    }
     groups = R["series"] * 1000 + R["origin"]
-    m14 = (h <= 14)
+    m14 = h <= 14
     best_variant = min(("ml_plain", "ml_weather_adapter"), key=lambda k: M.wape(y[m14], P[k][m14]))
     ci = {k: boot(y[m14], P[best_variant][m14], P[k][m14], groups[m14]) for k in P if k != best_variant}
 
     def coverage(variant):
         out = {"nominal": 0.8, "series_level": M.interval_coverage(y, LO[variant], HI[variant])}
-        for name, idx_fn in (("by_location_aggregate", lambda i: locs.index(keys[i][0])), ("by_supply_aggregate", lambda i: sups.index(keys[i][1])), ("all_series_aggregate", lambda i: 0)):
+        for name, idx_fn in (
+            ("by_location_aggregate", lambda i: locs.index(keys[i][0])),
+            ("by_supply_aggregate", lambda i: sups.index(keys[i][1])),
+            ("all_series_aggregate", lambda i: 0),
+        ):
             grp = np.array([idx_fn(i) for i in R["series"]])
             cov = []
             for g in np.unique(grp):
@@ -98,10 +115,12 @@ def main():
                     for hh in range(1, H + 1):
                         m_ = (grp == g) & (R["origin"] == t) & (h == hh)
                         v, ya = P[variant][m_].sum(), y[m_].sum()
-                        lo = max(0.0, v - np.sqrt(((P[variant][m_] - LO[variant][m_]) ** 2).sum())); hi = v + np.sqrt(((HI[variant][m_] - P[variant][m_]) ** 2).sum())
+                        lo = max(0.0, v - np.sqrt(((P[variant][m_] - LO[variant][m_]) ** 2).sum()))
+                        hi = v + np.sqrt(((HI[variant][m_] - P[variant][m_]) ** 2).sum())
                         cov.append(lo <= ya <= hi)
             out[name] = float(np.mean(cov))
         return out
+
     cov = {v: coverage(v) for v in ("ml_plain", "ml_weather_adapter")}
 
     # ---- promotion decision
@@ -116,19 +135,43 @@ def main():
     c3 = 0.70 <= cov[best_variant]["series_level"] <= 0.90
     failed = []
     if not c1:
-        failed.append(f"scenario holdout h1-14: {best_variant} WAPE {ml_w * 100:.2f}% vs statistical {stat_w * 100:.2f}% (relative improvement {rel * 100:+.1f}%, 95% CI {ci_stat[0] * 100:+.1f}..{ci_stat[1] * 100:+.1f}%); need >= +2% with CI above 0")
+        failed.append(
+            f"scenario holdout h1-14: {best_variant} WAPE {ml_w * 100:.2f}% vs statistical {stat_w * 100:.2f}% (relative improvement {rel * 100:+.1f}%, 95% CI {ci_stat[0] * 100:+.1f}..{ci_stat[1] * 100:+.1f}%); need >= +2% with CI above 0"
+        )
     if not c2:
         failed.append(f"benchmark test: CI of improvement over best baseline ({bb}) includes 0 ({bench['rel_wape_improvement_vs_baseline_95ci'][bb]})")
     if not c3:
         failed.append(f"series-level interval coverage {cov[best_variant]['series_level'] * 100:.1f}% outside 70-90%")
-    decision = {"status": "promoted" if not failed else "not_promoted", "adapter": "weather" if best_variant == "ml_weather_adapter" else "plain",
-                "best_variant": best_variant, "reason": None if not failed else "; ".join(failed),
-                "criteria": {"scenario_holdout_improvement_ge_2pct_ci_gt0": bool(c1), "benchmark_beats_best_baseline_ci_gt0": bool(c2), "interval_coverage_70_90": bool(c3)},
-                "decided_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    report = {"generated_utc": decision["decided_utc"], "protocol": {"origins": ORIGINS, "horizons": "1..30", "series": len(keys), "rows": int(len(y)),
-              "weather": "outlook treated as known (as in the application)", "note": "scenario history is generated from the statistical model's own structure (weather x weekly x trend); it favours that model"},
-              "overall": overall, "by_horizon_bucket": buckets, "per_series_wape": per_series, "best_trained_variant": best_variant,
-              "rel_wape_improvement_h1_14_95ci_vs": ci, "interval_coverage": cov, "promotion": decision}
+    decision = {
+        "status": "promoted" if not failed else "not_promoted",
+        "adapter": "weather" if best_variant == "ml_weather_adapter" else "plain",
+        "best_variant": best_variant,
+        "reason": None if not failed else "; ".join(failed),
+        "criteria": {
+            "scenario_holdout_improvement_ge_2pct_ci_gt0": bool(c1),
+            "benchmark_beats_best_baseline_ci_gt0": bool(c2),
+            "interval_coverage_70_90": bool(c3),
+        },
+        "decided_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    report = {
+        "generated_utc": decision["decided_utc"],
+        "protocol": {
+            "origins": ORIGINS,
+            "horizons": "1..30",
+            "series": len(keys),
+            "rows": int(len(y)),
+            "weather": "outlook treated as known (as in the application)",
+            "note": "scenario history is generated from the statistical model's own structure (weather x weekly x trend); it favours that model",
+        },
+        "overall": overall,
+        "by_horizon_bucket": buckets,
+        "per_series_wape": per_series,
+        "best_trained_variant": best_variant,
+        "rel_wape_improvement_h1_14_95ci_vs": ci,
+        "interval_coverage": cov,
+        "promotion": decision,
+    }
     a.reports.mkdir(exist_ok=True)
     (a.reports / "forecast_scenario_eval.json").write_text(json.dumps(report, indent=2))
     if not a.no_promote:
@@ -136,8 +179,18 @@ def main():
         meta = json.loads(mp.read_text())
         meta["promotion"] = decision
         mp.write_text(json.dumps(meta, indent=2))
-    print(json.dumps({"wape_h1_14": {k: round(M.wape(y[m14], v[m14]), 4) for k, v in P.items()}, "overall_wape": {k: round(v["wape"], 4) for k, v in overall.items()},
-                      "coverage": cov, "ci": ci, "decision": decision}, indent=2))
+    print(
+        json.dumps(
+            {
+                "wape_h1_14": {k: round(M.wape(y[m14], v[m14]), 4) for k, v in P.items()},
+                "overall_wape": {k: round(v["wape"], 4) for k, v in overall.items()},
+                "coverage": cov,
+                "ci": ci,
+                "decision": decision,
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":
