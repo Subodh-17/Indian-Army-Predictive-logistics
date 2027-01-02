@@ -232,3 +232,142 @@ test('a sleeping server offers a link that opens its own address, and no other f
   for (const code of ['BACKEND_TIMEOUT', 'BACKEND_UNREACHABLE', 'RATE_LIMITED', 'DB_UNAVAILABLE', 'INTERNAL_ERROR'])
     assert.doesNotMatch(box(code), /<a /, code)
 })
+
+test('in-flight GET started before or during a mutation cannot repopulate the API cache with stale data', async () => {
+  const doc = { nodeType: 9, addEventListener() {}, removeEventListener() {}, activeElement: null }
+  const root = { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', ownerDocument: doc, addEventListener() {}, removeEventListener() {} }
+  const saved = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch }
+  Object.assign(globalThis, { window: globalThis, document: doc, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true })
+  const pending = []
+  globalThis.fetch = (url, init) =>
+    new Promise((resolve) => {
+      pending.push({
+        url,
+        method: init?.method ?? 'GET',
+        reply: (body, ok = true, status = 200) => resolve({ ok, status, headers: new Headers(), json: async () => body }),
+      })
+    })
+  try {
+    const { act, Fragment } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    const { get, invalidateApiCache, patch, post, resetApiSessionCache, useApi } = await vite.ssrLoadModule('/src/api.ts?cache-race')
+    const health = get('/api/health')
+    pending.shift().reply({})
+    await health
+
+    const states = {}
+    const Probe = ({ path }) => {
+      states[path] = useApi(path)
+      return null
+    }
+    const DualProbe = ({ a, b }) =>
+      createElement(
+        Fragment,
+        null,
+        a ? createElement(Probe, { key: 'a', path: a }) : null,
+        b ? createElement(Probe, { key: 'b', path: b }) : null
+      )
+    const app = createRoot(root)
+    const mount = (a, b = null) =>
+      act(async () => {
+        app.render(createElement(DualProbe, { a, b }))
+      })
+
+    // 1. Concurrent GETs start before mutation and remain in flight
+    await mount('/api/inventory', '/api/audit-log')
+    const invGet1 = pending.shift()
+    const auditGet1 = pending.shift()
+    assert.equal(invGet1.url, '/api/inventory')
+    assert.equal(auditGet1.url, '/api/audit-log')
+
+    // 2. POST mutation starts (invalidating pre-mutation generation), while a new GET starts mid-flight
+    let postDone = false
+    const mut = post('/api/inventory/entries', { qty: 10 }).then((r) => {
+      postDone = true
+      return r
+    })
+    const postReq = pending.shift()
+    assert.equal(postReq.method, 'POST')
+
+    await mount('/api/inventory', '/api/locations')
+    const locGetMid = pending.shift()
+    assert.equal(locGetMid.url, '/api/locations')
+
+    // 3. POST succeeds on server and settles (also invalidating mid-flight GETs)
+    await act(async () => {
+      postReq.reply({ ok: true })
+      await mut
+    })
+    assert.equal(postDone, true)
+
+    // 4. Both pre-mutation GET (/api/inventory) and mid-flight GET (/api/locations) resolve with stale data -> rejected & re-fetched
+    await act(async () => {
+      invGet1.reply(['stale-stock'])
+      locGetMid.reply(['stale-loc'])
+    })
+    assert.equal(states['/api/inventory'].data, null)
+    assert.equal(states['/api/locations'].data, null)
+    const invGet2 = pending.shift()
+    const locGet2 = pending.shift()
+    assert.equal(invGet2.url, '/api/inventory')
+    assert.equal(locGet2.url, '/api/locations')
+
+    // 5. Even a failed PATCH (e.g. 500 after server-side change) invalidates in-flight GETs
+    const patchPromise = patch('/api/users/1', { role: 'operator' }).catch((e) => e)
+    const patchReq = pending.shift()
+    assert.equal(patchReq.method, 'PATCH')
+    await act(async () => {
+      patchReq.reply({ detail: 'server error' }, false, 500)
+      const err = await patchPromise
+      assert.equal(err.status, 500)
+    })
+    await act(async () => {
+      invGet2.reply(['stale-after-500'])
+      locGet2.reply(['stale-loc-after-500'])
+    })
+    assert.equal(states['/api/inventory'].data, null)
+    const invGet3 = pending.shift()
+    const locGet3 = pending.shift()
+    await act(async () => {
+      invGet3.reply(['fresh-stock'])
+      locGet3.reply(['fresh-loc'])
+    })
+    assert.deepEqual(states['/api/inventory'].data, ['fresh-stock'])
+    assert.deepEqual(states['/api/locations'].data, ['fresh-loc'])
+
+    // 6. Fresh mount of /api/inventory serves cached fresh data (never stale)
+    await mount(null, null)
+    await mount('/api/inventory', null)
+    assert.deepEqual(states['/api/inventory'].data, ['fresh-stock'])
+
+    // Explicit invalidateApiCache while GET is in flight prevents stale repopulation
+    const invRefresh = pending.shift()
+    invalidateApiCache()
+    await act(async () => {
+      invRefresh.reply(['stale-before-invalidate'])
+    })
+    const invGet4 = pending.shift()
+    assert.equal(invGet4.url, '/api/inventory')
+    await act(async () => {
+      invGet4.reply(['fresh-stock-2'])
+    })
+    assert.deepEqual(states['/api/inventory'].data, ['fresh-stock-2'])
+
+    // 7. resetApiSessionCache clears cached entries so a fresh mount starts from null
+    resetApiSessionCache()
+    await mount(null, null)
+    await mount('/api/inventory', null)
+    assert.equal(states['/api/inventory'].data, null)
+    const invGet5 = pending.shift()
+    await act(async () => {
+      invGet5.reply(['fresh-stock-3'])
+    })
+    assert.deepEqual(states['/api/inventory'].data, ['fresh-stock-3'])
+
+    await act(async () => {
+      app.unmount()
+    })
+  } finally {
+    Object.assign(globalThis, saved)
+  }
+})

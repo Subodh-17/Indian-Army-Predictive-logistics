@@ -163,14 +163,19 @@ export async function download(path: string, filename: string): Promise<void> {
   a.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
-export const post = <T>(path: string, body?: unknown) => {
+async function mutate<T>(path: string, method: 'POST' | 'PATCH', body?: unknown): Promise<T> {
   invalidateApiCache()
-  return request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  try {
+    return await request<T>(path, {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } finally {
+    invalidateApiCache()
+  }
 }
-export const patch = <T>(path: string, body: unknown) => {
-  invalidateApiCache()
-  return request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
-}
+export const post = <T>(path: string, body?: unknown) => mutate<T>(path, 'POST', body)
+export const patch = <T>(path: string, body: unknown) => mutate<T>(path, 'PATCH', body)
 
 export const qs = (o: Record<string, string | number | undefined | null>) => {
   const p = new URLSearchParams()
@@ -233,7 +238,7 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
     const existing = tick === 0 ? responseCache.get(path) : undefined // a refresh clears the cache, so a hit is never older than the last change
     if (existing) setAnswer({ path, data: existing.data as T, at: existing.storedAt })
     const controller = new AbortController()
-    const authGen = responseCache.currentGeneration()
+    const requestGen = responseCache.currentGeneration()
     let alive = true
     setLoading(true)
     setWaking(false)
@@ -245,8 +250,8 @@ export function useApi<T>(path: string | null, refreshKey = 0): ApiState<T> {
       .then((d) => {
         if (!alive) return
         const now = Date.now()
-        if (!responseCache.set(path, d, now, authGen)) {
-          // Auth session changed mid-flight (e.g., initial session adoption); re-fetch under the new generation.
+        if (!responseCache.set(path, d, now, requestGen)) {
+          // Cache was invalidated or auth session changed mid-flight; re-fetch under the new generation.
           setTick((t) => t + 1)
           return
         }

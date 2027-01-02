@@ -35,20 +35,46 @@ test('resetSession clears entries and rejects in-flight writes from prior auth g
   assert.equal(cache.size, 1)
 })
 
-test('cache stays bounded and invalidate clears entries without bumping auth generation', () => {
+test('cache stays bounded with LRU eviction and invalidate rejects in-flight writes from prior generation', () => {
   const cache = new SessionResponseCache(2)
   const gen = cache.currentGeneration()
   cache.set('/a', 1, 1, gen)
   cache.set('/b', 2, 2, gen)
+  // Refreshing /a keeps it ahead of /b in insertion order
+  assert.equal(cache.set('/a', 10, 2, gen), true)
   cache.set('/c', 3, 3, gen)
   assert.equal(cache.size, 2)
-  assert.equal(cache.get('/a'), undefined)
+  assert.equal(cache.get('/b'), undefined)
+  assert.equal(cache.get('/a').data, 10)
   assert.equal(cache.get('/c').data, 3)
 
   cache.invalidate()
   assert.equal(cache.size, 0)
-  assert.equal(cache.currentGeneration(), gen)
-  assert.equal(cache.set('/d', 4, 4, gen), true)
+  assert.ok(cache.currentGeneration() > gen)
+  // In-flight GET started before invalidation must not repopulate the cache
+  assert.equal(cache.set('/d', 4, 4, gen), false)
+  assert.equal(cache.size, 0)
+
+  const genAfter = cache.currentGeneration()
+  assert.equal(cache.set('/d', 4, 4, genAfter), true)
+  assert.equal(cache.size, 1)
+  assert.equal(cache.get('/d').data, 4)
+})
+
+test('concurrent generations and repeated invalidations only accept writes from the latest generation', () => {
+  const cache = new SessionResponseCache(4)
+  const g0 = cache.currentGeneration()
+  cache.invalidate()
+  const g1 = cache.currentGeneration()
+  cache.resetSession()
+  const g2 = cache.currentGeneration()
+
+  assert.ok(g0 < g1 && g1 < g2)
+  assert.equal(cache.set('/items', ['g0'], 10, g0), false)
+  assert.equal(cache.set('/items', ['g1'], 20, g1), false)
+  assert.equal(cache.size, 0)
+  assert.equal(cache.set('/items', ['g2'], 30, g2), true)
+  assert.equal(cache.get('/items').data[0], 'g2')
 })
 
 test('auth.tsx resets session cache in adopt() and both before and after logout request', () => {
