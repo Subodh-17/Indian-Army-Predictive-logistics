@@ -75,8 +75,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const n: Theme = t === 'dark' ? 'light' : 'dark'
         try {
           localStorage.setItem(KEY, n)
-        } catch {
-          /* storage unavailable */
+        } catch (error) {
+          console.warn('The theme will not be remembered', error)
         }
         return n
       }),

@@ -272,8 +272,8 @@ function Shell() {
       const next = !prev
       try {
         localStorage.setItem('rail-collapsed', next ? '1' : '0')
-      } catch {
-        /* storage unavailable: the menu keeps its width until the page is reloaded */
+      } catch (error) {
+        console.warn('The menu width will not be remembered', error)
       }
       return next
     })
