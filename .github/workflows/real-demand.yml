@@ -18,7 +18,7 @@ jobs:
           cache-dependency-path: ml/requirements-ml.txt
       - run: pip install -r ml/requirements-ml.txt openpyxl==3.1.5
       - id: data
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: real-demand.zip
           key: online-retail-ii-v1
