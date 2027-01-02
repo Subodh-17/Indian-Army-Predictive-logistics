@@ -3,9 +3,9 @@ export interface CacheEntry {
   storedAt: number
 }
 
-/** Bounded in-memory GET response cache guarded by an auth-generation counter.
- *  Bumping the generation on logout, 401 expiry, or sign-in prevents in-flight GETs
- *  started under a previous auth state from repopulating cached data. */
+/** Bounded in-memory GET response cache guarded by a monotonic generation counter.
+ *  Bumping the generation on cache invalidation, logout, 401 expiry, or sign-in prevents
+ *  in-flight GETs started before a mutation or auth transition from repopulating cached data. */
 export class SessionResponseCache {
   private readonly entries = new Map<string, CacheEntry>()
   private generation = 0
@@ -32,13 +32,17 @@ export class SessionResponseCache {
     return true
   }
 
-  invalidate(): void {
+  private bumpAndClear(): void {
+    this.generation += 1
     this.entries.clear()
   }
 
+  invalidate(): void {
+    this.bumpAndClear()
+  }
+
   resetSession(): void {
-    this.generation += 1
-    this.entries.clear()
+    this.bumpAndClear()
   }
 
   get size(): number {
