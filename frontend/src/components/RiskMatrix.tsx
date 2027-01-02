@@ -34,13 +34,15 @@ export default function RiskMatrix({
             <thead>
               <tr>
                 <th className="sticky left-0 z-10 bg-ins">Location</th>
-                {sups.map(s => (
-                  <th key={s} className="text-center whitespace-nowrap">{s}</th>
+                {sups.map((s) => (
+                  <th key={s} className="text-center whitespace-nowrap">
+                    {s}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {locs.map(loc => (
+              {locs.map((loc) => (
                 <tr key={loc}>
                   <td className="sticky left-0 z-10 bg-pn border-r border-ln font-mono font-semibold whitespace-nowrap">
                     <button
@@ -51,16 +53,23 @@ export default function RiskMatrix({
                       {loc}
                     </button>
                   </td>
-                  {sups.map(sup => {
+                  {sups.map((sup) => {
                     const cell = lookup.get(`${loc}|${sup}`)
-                    if (!cell) return <td key={sup} className="text-center text-mu">—</td>
+                    if (!cell)
+                      return (
+                        <td key={sup} className="text-center text-mu">
+                          —
+                        </td>
+                      )
                     return (
                       <td key={sup} className="p-1 text-center">
                         <button
                           type="button"
                           onClick={() => onOpenForecast(loc, sup)}
                           title={`${loc} · ${sup}: ${formatCover(cell.days_left)} d cover (${cell.status})`}
-                          className={`w-full px-1.5 py-1 rounded border text-sm font-medium tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(cell.status)}`}
+                          className={`w-full px-1.5 py-1 rounded border text-sm font-medium tabular-nums cursor-pointer transition-colors hover:border-ac ${heatCellClass(
+                            cell.status
+                          )}`}
                         >
                           {formatCover(cell.days_left)} d{cell.status !== 'NORMAL' && ` ${statusGlyph(cell.status)}`}
                         </button>
@@ -76,12 +85,12 @@ export default function RiskMatrix({
 
       {/* Mobile compact location cards (< 768px) */}
       <div className="md:hidden grid gap-2" data-testid="risk-matrix-mobile">
-        {locs.map(loc => {
+        {locs.map((loc) => {
           const rowItems = sups
-            .map(sup => lookup.get(`${loc}|${sup}`))
+            .map((sup) => lookup.get(`${loc}|${sup}`))
             .filter((x): x is InvItem => Boolean(x))
             .sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity))
-          const flagged = rowItems.filter(x => x.status !== 'NORMAL').slice(0, 4)
+          const flagged = rowItems.filter((x) => x.status !== 'NORMAL').slice(0, 4)
           return (
             <div key={loc} className="border border-ln rounded p-2.5 bg-ins/60 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -89,14 +98,15 @@ export default function RiskMatrix({
                 <Btn onClick={() => onOpenInventory(loc)}>Inventory →</Btn>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {(flagged.length ? flagged : rowItems.slice(0, 3)).map(cell => (
+                {(flagged.length ? flagged : rowItems.slice(0, 3)).map((cell) => (
                   <button
                     key={cell.supply}
                     type="button"
                     onClick={() => onOpenForecast(loc, cell.supply)}
                     className={`min-h-[44px] px-2.5 py-1 rounded border text-sm tabular-nums cursor-pointer ${heatCellClass(cell.status)}`}
                   >
-                    {cell.status !== 'NORMAL' && `${statusGlyph(cell.status)} `}{cell.supply} {formatCover(cell.days_left)} d
+                    {cell.status !== 'NORMAL' && `${statusGlyph(cell.status)} `}
+                    {cell.supply} {formatCover(cell.days_left)} d
                   </button>
                 ))}
               </div>

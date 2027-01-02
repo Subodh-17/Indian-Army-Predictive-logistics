@@ -53,7 +53,7 @@ test('cache stays bounded and invalidate clears entries without bumping auth gen
 
 test('auth.tsx resets session cache in adopt() and both before and after logout request', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '../src/auth.tsx'), 'utf8')
-  const adoptLine = src.split(/\r?\n/).find(l => l.includes('const adopt ='))
+  const adoptLine = src.split(/\r?\n/).find((l) => l.includes('const adopt ='))
   assert.ok(adoptLine && adoptLine.includes('resetApiSessionCache()'), 'adopt() must reset session cache')
   const logoutBlock = src.slice(src.indexOf('const logout ='), src.indexOf('const can ='))
   const preIdx = logoutBlock.indexOf('resetApiSessionCache()')

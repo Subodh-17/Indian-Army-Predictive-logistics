@@ -8,7 +8,10 @@
  */
 export type ViewportAction = 'none' | 'remeasure' | 'remeasure-and-fit'
 
-export interface Size { width: number; height: number }
+export interface Size {
+  width: number
+  height: number
+}
 
 const isEmpty = (s: Size) => s.width <= 0 || s.height <= 0
 

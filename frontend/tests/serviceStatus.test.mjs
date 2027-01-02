@@ -38,7 +38,15 @@ test('only answers that did not come from our API (or carry host routing headers
 
 test('the database is reported down only when the API says so', () => {
   assert.equal(describeService({ status: 503, code: 'DB_UNAVAILABLE' }, null).database, 'down')
-  for (const code of ['SERVICE_ASLEEP', 'BACKEND_TIMEOUT', 'BACKEND_UNREACHABLE', 'RATE_LIMITED', 'INTERNAL_ERROR', 'HTTP_500', 'HTTP_429']) {
+  for (const code of [
+    'SERVICE_ASLEEP',
+    'BACKEND_TIMEOUT',
+    'BACKEND_UNREACHABLE',
+    'RATE_LIMITED',
+    'INTERNAL_ERROR',
+    'HTTP_500',
+    'HTTP_429',
+  ]) {
     const s = describeService({ status: 500, code }, null)
     assert.equal(s.database, 'unknown', code)
     assert.doesNotMatch(s.label, /DATABASE/, code)
@@ -48,17 +56,21 @@ test('the database is reported down only when the API says so', () => {
 
 test('every failure has its own label and a banner; a healthy service has none', () => {
   const codes = ['SERVICE_ASLEEP', 'BACKEND_TIMEOUT', 'NOT_READY', 'RATE_LIMITED', 'DB_UNAVAILABLE', 'BACKEND_UNREACHABLE', 'HTTP_500']
-  const labels = codes.map(code => describeService({ status: 500, code }, healthy).label)
+  const labels = codes.map((code) => describeService({ status: 500, code }, healthy).label)
   assert.equal(new Set(labels).size, codes.length)
   assert.match(describeService({ status: 500, code: 'HTTP_500' }, null).message, /HTTP 500/)
   assert.deepEqual(describeService(null, healthy), { label: 'ONLINE', tone: 'ok', database: 'up', message: null })
   assert.equal(describeService(null, null).label, 'CONNECTING')
-  assert.equal(describeService(null, { ...healthy, components: { forecast_model: { status: 'fallback_to_statistical' } } }).label, 'FALLBACK MODEL')
+  assert.equal(
+    describeService(null, { ...healthy, components: { forecast_model: { status: 'fallback_to_statistical' } } }).label,
+    'FALLBACK MODEL'
+  )
 })
 
 test('the wake link opens the server that the website forwards to, and only the asleep message mentions it', () => {
   const { rewrites } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../vercel.json'), 'utf8'))
-  assert.equal(WAKE_URL, rewrites.find(r => r.source === '/api/:path*').destination.replace(':path*', 'health'))
+  assert.equal(WAKE_URL, rewrites.find((r) => r.source === '/api/:path*').destination.replace(':path*', 'health'))
   assert.match(describeService({ status: 429, code: 'SERVICE_ASLEEP' }, null).message, /Wake the server/)
-  for (const code of ['BACKEND_TIMEOUT', 'BACKEND_UNREACHABLE', 'RATE_LIMITED', 'DB_UNAVAILABLE']) assert.doesNotMatch(describeService({ status: 503, code }, null).message, /Wake the server/, code)
+  for (const code of ['BACKEND_TIMEOUT', 'BACKEND_UNREACHABLE', 'RATE_LIMITED', 'DB_UNAVAILABLE'])
+    assert.doesNotMatch(describeService({ status: 503, code }, null).message, /Wake the server/, code)
 })

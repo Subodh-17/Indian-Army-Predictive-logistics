@@ -32,8 +32,8 @@ export function DashboardLegacyFallback() {
   const [selectedLoc, setSelectedLoc] = useState<string | null>(null)
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null)
 
-  const activeLoc = selectedLoc && locs.data?.some(l => l.id === selectedLoc) ? selectedLoc : null
-  const activeRoute = selectedRoute && routes.data?.some(r => r.id === selectedRoute) ? selectedRoute : null
+  const activeLoc = selectedLoc && locs.data?.some((l) => l.id === selectedLoc) ? selectedLoc : null
+  const activeRoute = selectedRoute && routes.data?.some((r) => r.id === selectedRoute) ? selectedRoute : null
 
   return (
     <div className="space-y-4" data-testid="dashboard-legacy-fallback">
@@ -45,7 +45,8 @@ export function DashboardLegacyFallback() {
         <div className="flex flex-wrap items-center gap-2 text-sm text-tx min-w-0">
           <Tag tone="info">Compatibility mode</Tag>
           <span>
-            The server runs an older version than this page, so you see the earlier dashboard layout. The figures come from the same database.
+            The server runs an older version than this page, so you see the earlier dashboard layout. The figures come from the same
+            database.
           </span>
         </div>
         <Btn
@@ -61,7 +62,7 @@ export function DashboardLegacyFallback() {
       </div>
 
       <Async state={dash} what="dashboard telemetry">
-        {d => {
+        {(d) => {
           const k = d.kpis
           const criticalShortages = asNum(k.critical_shortages)
           const warningLocs = asNum(k.warning_locations)
@@ -108,41 +109,37 @@ export function DashboardLegacyFallback() {
                 />
               </KpiGrid>
 
-                <Panel
-                  title="Situation map"
-                  meta="Locations and corridors in the illustrative scenario"
-                  action={
-                    <Btn onClick={() => go('gis', { loc: activeLoc ?? undefined, route: activeRoute ?? undefined })}>
-                      Open Map →
-                    </Btn>
-                  }
-                >
-                  <Async state={locs} what="locations">
-                    {locList => (
-                      <Async state={routes} what="routes">
-                        {routeList => (
-                          <LogisticsMap
-                            locs={locList}
-                            routes={routeList}
-                            height={360}
-                            selectedLocId={activeLoc}
-                            focus={activeRoute ? { selected: activeRoute, alternatives: [] } : undefined}
-                            onSelectLoc={id => {
-                              setSelectedLoc(prev => (prev === id ? null : id))
-                              setSelectedRoute(null)
-                            }}
-                            onSelectRoute={id => setSelectedRoute(prev => (prev === id ? null : id))}
-                          />
-                        )}
-                      </Async>
-                    )}
-                  </Async>
-                </Panel>
+              <Panel
+                title="Situation map"
+                meta="Locations and corridors in the illustrative scenario"
+                action={<Btn onClick={() => go('gis', { loc: activeLoc ?? undefined, route: activeRoute ?? undefined })}>Open Map →</Btn>}
+              >
+                <Async state={locs} what="locations">
+                  {(locList) => (
+                    <Async state={routes} what="routes">
+                      {(routeList) => (
+                        <LogisticsMap
+                          locs={locList}
+                          routes={routeList}
+                          height={360}
+                          selectedLocId={activeLoc}
+                          focus={activeRoute ? { selected: activeRoute, alternatives: [] } : undefined}
+                          onSelectLoc={(id) => {
+                            setSelectedLoc((prev) => (prev === id ? null : id))
+                            setSelectedRoute(null)
+                          }}
+                          onSelectRoute={(id) => setSelectedRoute((prev) => (prev === id ? null : id))}
+                        />
+                      )}
+                    </Async>
+                  )}
+                </Async>
+              </Panel>
 
               <div className="grid gap-4 grid-cols-1 lg:grid-cols-12 items-start">
                 <Panel title="System status" className="lg:col-span-7">
                   <DataTable compact label="System engine status" head={['Engine', 'State', 'Detail']}>
-                    {d.system_status.map(item => (
+                    {d.system_status.map((item) => (
                       <tr key={item.engine}>
                         <td className="font-medium">{item.engine}</td>
                         <td>
@@ -158,7 +155,9 @@ export function DashboardLegacyFallback() {
                   <KV
                     rows={Object.entries(d.data_coverage).map(([key, val]) => [
                       key.replace(/_/g, ' '),
-                      <span key={key} className="font-mono tabular-nums">{fx(val)}</span>,
+                      <span key={key} className="font-mono tabular-nums">
+                        {fx(val)}
+                      </span>,
                     ])}
                   />
                 </Panel>
