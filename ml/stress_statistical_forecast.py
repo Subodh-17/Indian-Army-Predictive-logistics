@@ -6,6 +6,7 @@ against two simple baselines. All data is still invented; the point is how the r
 
 Run from the repository root:  python ml/stress_statistical_forecast.py            (about ten seconds, no training)
 """
+
 from __future__ import annotations
 
 import json
@@ -19,7 +20,7 @@ from app.services.forecasting import fit_and_forecast, weather_adj, weekly_seaso
 
 DAYS, H, SERIES = 110, 14, 200
 ORIGINS = range(60, DAYS - H, 6)
-WEEKDAYS = np.array([1.15, 1.10, 1.05, 1.0, 0.95, 0.75, 1.0])       # working-week pattern, not the forecaster's sine curve
+WEEKDAYS = np.array([1.15, 1.10, 1.05, 1.0, 0.95, 0.75, 1.0])  # working-week pattern, not the forecaster's sine curve
 CASES = {
     "as the application generates it": set(),
     "different weekly pattern": {"week"},
@@ -34,16 +35,16 @@ CASES = {
 def series(rng, breaks):
     """(demand, weather that happened, weather the forecaster is told, assumed sensitivity) for one base and supply."""
     d = np.arange(DAYS)
-    weather = np.clip(.32 + .22 * np.sin(d / 8.5 + rng.uniform(0, 6)) + rng.normal(0, .05, DAYS), 0, 1)
-    sens = rng.uniform(0, .5)
+    weather = np.clip(0.32 + 0.22 * np.sin(d / 8.5 + rng.uniform(0, 6)) + rng.normal(0, 0.05, DAYS), 0, 1)
+    sens = rng.uniform(0, 0.5)
     true_sens = sens * rng.uniform(0, 3) if "weather" in breaks else sens
     week = WEEKDAYS[(d + rng.integers(7)) % 7] if "week" in breaks else np.array([weekly_season(int(i)) for i in d])
-    y = rng.uniform(200, 5000) * (1 + .0015 * d) * np.array([weather_adj(true_sens, w) for w in weather]) * week * (1 + rng.uniform(-.07, .07, DAYS))
+    y = rng.uniform(200, 5000) * (1 + 0.0015 * d) * np.array([weather_adj(true_sens, w) for w in weather]) * week * (1 + rng.uniform(-0.07, 0.07, DAYS))
     if "shift" in breaks:
-        y[rng.integers(50, 100):] *= rng.choice([.7, 1.4])
+        y[rng.integers(50, 100) :] *= rng.choice([0.7, 1.4])
     if "spikes" in breaks:
-        y = y * np.where(rng.random(DAYS) < .03, 2.0, 1.0)
-    told = np.clip(weather + rng.normal(0, .2, DAYS), 0, 1) if "outlook" in breaks else weather
+        y = y * np.where(rng.random(DAYS) < 0.03, 2.0, 1.0)
+    told = np.clip(weather + rng.normal(0, 0.2, DAYS), 0, 1) if "outlook" in breaks else weather
     return y, weather, told, sens
 
 
@@ -54,10 +55,13 @@ def score(breaks, forecaster=fit_and_forecast, seed=2026):
     for _ in range(SERIES):
         y, weather, told, sens = series(rng, breaks)
         for t in ORIGINS:
-            past, future = y[:t], y[t:t + H]
-            outlook = list(weather[:t]) + list(told[t:t + H])
-            guess = {"statistical": forecaster(past.tolist(), sens, outlook, H)[1], "same day last week": np.resize(past[-7:], H),
-                     "mean of last 28 days": np.full(H, past[-28:].mean())}
+            past, future = y[:t], y[t : t + H]
+            outlook = list(weather[:t]) + list(told[t : t + H])
+            guess = {
+                "statistical": forecaster(past.tolist(), sens, outlook, H)[1],
+                "same day last week": np.resize(past[-7:], H),
+                "mean of last 28 days": np.full(H, past[-28:].mean()),
+            }
             for k, g in guess.items():
                 err[k] += float(np.abs(np.array(g) - future).sum() / past.mean())
             total += float(future.sum() / past.mean())
@@ -69,4 +73,6 @@ if __name__ == "__main__":
     print(f"{'WAPE, days 1-14':<38}" + "".join(f"{k:>23}" for k in next(iter(out.values()))))
     for name, r in out.items():
         print(f"{name:<38}" + "".join(f"{v * 100:>22.1f}%" for v in r.values()))
-    (Path(__file__).parent / "reports" / "forecast_stress_eval.json").write_text(json.dumps({"series": SERIES, "horizon_days": H, "wape": out}, indent=2) + "\n", encoding="utf-8")
+    (Path(__file__).parent / "reports" / "forecast_stress_eval.json").write_text(
+        json.dumps({"series": SERIES, "horizon_days": H, "wape": out}, indent=2) + "\n", encoding="utf-8"
+    )

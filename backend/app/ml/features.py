@@ -7,20 +7,24 @@ Features are expressed relative to that scale, so one model serves series with v
 No absolute calendar phase is used: weekly seasonality is captured through "seasonal lags" - the observations that
 fall on the same weekday as the target day (``y[t+h-7k]``) - which are available whatever weekday a series starts on.
 """
+
 from __future__ import annotations
 
 import numpy as np
 
 SCHEMA_VERSION = 1
 MAX_HORIZON = 30
-MIN_HISTORY = 28          # days of history needed to build any feature
+MIN_HISTORY = 28  # days of history needed to build any feature
 SCALE_WINDOW = 28
-SCALE_FLOOR = 1.0         # a series averaging < 1 unit/day over the last 28 d is treated as intermittent (see eligibility)
+SCALE_FLOOR = 1.0  # a series averaging < 1 unit/day over the last 28 d is treated as intermittent (see eligibility)
 N_LAGS = 14
 N_SEASONAL = 4
 
-FEATURE_NAMES = ([f"lag_{k}" for k in range(N_LAGS)] + [f"seas_{j}" for j in range(1, N_SEASONAL + 1)]
-                 + ["mean7", "mean14", "cv7", "cv28", "trend_7v7", "trend_14v14", "horizon"])
+FEATURE_NAMES = (
+    [f"lag_{k}" for k in range(N_LAGS)]
+    + [f"seas_{j}" for j in range(1, N_SEASONAL + 1)]
+    + ["mean7", "mean14", "cv7", "cv28", "trend_7v7", "trend_14v14", "horizon"]
+)
 
 
 class InputError(ValueError):
@@ -52,7 +56,7 @@ def eligibility(history, *, max_zero_share: float = 0.3) -> tuple[bool, str]:
 
 
 def seasonal_lag_index(origin: np.ndarray, horizon: np.ndarray, j: int) -> np.ndarray:
-    k1 = -(-horizon // 7)                      # ceil(h / 7): first same-weekday day that is <= origin
+    k1 = -(-horizon // 7)  # ceil(h / 7): first same-weekday day that is <= origin
     return origin + horizon - 7 * (k1 + j - 1)
 
 
@@ -90,13 +94,20 @@ def build(Y: np.ndarray, items: np.ndarray, origins: np.ndarray, horizons: np.nd
     cols = [Y[o - k, i] / scale for k in range(N_LAGS)]
     cols += [Y[np.clip(seasonal_lag_index(o, horizons, j), 0, None), i] / scale for j in range(1, N_SEASONAL + 1)]
     m7, m14 = wsum(cs, 7) / 7, wsum(cs, 14) / 14
-    v7 = np.maximum(wsum(cs2, 7) / 7 - m7 ** 2, 0.0)
-    v28 = np.maximum(wsum(cs2, 28) / 28 - m28 ** 2, 0.0)
+    v7 = np.maximum(wsum(cs2, 7) / 7 - m7**2, 0.0)
+    v28 = np.maximum(wsum(cs2, 28) / 28 - m28**2, 0.0)
     prev7 = (cs[o + 1 - 7, i] - cs[o + 1 - 14, i]) / 7
     prev14 = (cs[o + 1 - 14, i] - cs[o + 1 - 28, i]) / 14
     eps = 1e-9
-    cols += [m7 / scale, m14 / scale, np.sqrt(v7) / np.maximum(m7, eps), np.sqrt(v28) / np.maximum(m28, eps),
-             m7 / np.maximum(prev7, eps), m14 / np.maximum(prev14, eps), horizons.astype(np.float64)]
+    cols += [
+        m7 / scale,
+        m14 / scale,
+        np.sqrt(v7) / np.maximum(m7, eps),
+        np.sqrt(v28) / np.maximum(m28, eps),
+        m7 / np.maximum(prev7, eps),
+        m14 / np.maximum(prev14, eps),
+        horizons.astype(np.float64),
+    ]
     X = np.column_stack(cols)
     if with_target:
         return X, scale, Y[o + horizons, i] / scale

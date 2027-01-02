@@ -5,6 +5,7 @@
 
 The generated administrator password is printed once and stored in .env as BOOTSTRAP_ADMIN_PASSWORD; remove that line after the first sign-in.
 """
+
 import argparse
 import os
 import secrets
@@ -24,7 +25,7 @@ def main(argv=None) -> int:
     for line in (ROOT / ".env.example").read_text().splitlines():
         key = line.split("=", 1)[0]
         if key in ("POSTGRES_PASSWORD", "OWNER_DB_PASSWORD", "APP_DB_PASSWORD"):
-            line = f"{key}={secrets.token_hex(24)}"      # hex: always safe inside a database URL
+            line = f"{key}={secrets.token_hex(24)}"  # hex: always safe inside a database URL
         elif key == "JWT_SECRET":
             line = f"JWT_SECRET={secrets.token_urlsafe(48)}"
         elif key == "BOOTSTRAP_ADMIN_USERNAME":

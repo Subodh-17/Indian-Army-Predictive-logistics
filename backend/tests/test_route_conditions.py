@@ -1,4 +1,5 @@
 """Measured terrain and weather on the routes: the class limits, when a measurement applies, and the live forecast. No test asks the real service."""
+
 from dataclasses import replace
 from datetime import timedelta
 
@@ -18,14 +19,14 @@ def fresh():
 
 def test_terrain_classes_follow_the_indian_roads_congress_limits():
     assert [T.terrain_class(x) for x in (0, 10, 10.1, 25, 25.1, 60, 60.1)] == ["Plain", "Plain", "Rolling", "Rolling", "Mountainous", "Mountainous", "Steep"]
-    assert [T.difficulty(x) for x in (0, 30, 60, 90)] == [0, .5, 1, 1]
+    assert [T.difficulty(x) for x in (0, 30, 60, 90)] == [0, 0.5, 1, 1]
     assert [T.elevation_band(x) for x in (499, 500, 1500, 3000)] == [0, 1, 2, 3]
 
 
 def test_weather_index_is_the_worse_of_rain_and_wind():
-    assert [T.weather_index(mm, 0) for mm in (0, 15.6, 64.5, 115.6, 204.5, 400)] == [0, .25, .5, .75, 1, 1]
-    assert [T.weather_index(0, g) for g in (0, 39, 50, 62, 89, 118, 200)] == [0, 0, .25, .5, .75, 1, 1]
-    assert T.weather_index(64.5, 50) == .5 and T.weather_index(7.8, 0) == pytest.approx(.125)
+    assert [T.weather_index(mm, 0) for mm in (0, 15.6, 64.5, 115.6, 204.5, 400)] == [0, 0.25, 0.5, 0.75, 1, 1]
+    assert [T.weather_index(0, g) for g in (0, 39, 50, 62, 89, 118, 200)] == [0, 0, 0.25, 0.5, 0.75, 1, 1]
+    assert T.weather_index(64.5, 50) == 0.5 and T.weather_index(7.8, 0) == pytest.approx(0.125)
 
 
 def test_every_scenario_route_is_measured_on_the_scenario_days():
@@ -47,12 +48,15 @@ def test_the_measured_weather_sets_the_baseline_and_the_scenario_control_adds_to
     m = replace(snap, routes=rc.apply(snap.routes))
     assert engine.weather_now(m) == pytest.approx(sum(r.weather for r in m.routes) / len(m.routes))
     calm, storm = engine.compute(m, Params()), engine.compute(m, Params(weather=1))
-    assert storm.weather == pytest.approx(.9) and all(s.eta > c.eta for c, s in zip(calm.routes, storm.routes, strict=True))
+    assert storm.weather == pytest.approx(0.9) and all(s.eta > c.eta for c, s in zip(calm.routes, storm.routes, strict=True))
 
 
 def _answers(rain):
     n = sum(len(m["weather_points"]) for m in rc.measured().values())
-    return [{"daily": {"time": ["2027-01-01", "2027-01-02"], "precipitation_sum": [0.0, rain if k == 1 else 0.0], "wind_gusts_10m_max": [20.0, 30.0]}} for k in range(n)]
+    return [
+        {"daily": {"time": ["2027-01-01", "2027-01-02"], "precipitation_sum": [0.0, rain if k == 1 else 0.0], "wind_gusts_10m_max": [20.0, 30.0]}}
+        for k in range(n)
+    ]
 
 
 def test_live_weather_is_asked_once_and_reports_the_worst_point(client, monkeypatch):
@@ -62,8 +66,8 @@ def test_live_weather_is_asked_once_and_reports_the_worst_point(client, monkeypa
     rows = client.get("/api/routes/live-weather").json()["routes"]
     assert client.get("/api/routes/live-weather").json()["routes"] == rows and len(asked) == 1
     assert [r["route"] for r in rows] == [r["id"] for r in plan]
-    assert rows[0]["days"][1]["rain_mm"] == 115.6 and rows[0]["index"] == .75 and rows[1]["index"] == 0      # the rain falls on the first route only
-    assert rows[0]["eta_h"] > plan[0]["eta_h"] and client.get("/api/routes").json() == plan                   # shown, not used by the plan
+    assert rows[0]["days"][1]["rain_mm"] == 115.6 and rows[0]["index"] == 0.75 and rows[1]["index"] == 0  # the rain falls on the first route only
+    assert rows[0]["eta_h"] > plan[0]["eta_h"] and client.get("/api/routes").json() == plan  # shown, not used by the plan
 
 
 @pytest.mark.parametrize("answer", [OSError("no network"), [], _answers(None)], ids=["offline", "empty", "missing value"])
@@ -75,6 +79,7 @@ def test_live_weather_that_fails_says_so_and_is_not_repeated_at_once(client, mon
         if isinstance(answer, Exception):
             raise answer
         return answer
+
     monkeypatch.setattr(rc, "http_json", ask)
     for _ in range(2):
         r = client.get("/api/routes/live-weather")

@@ -18,6 +18,7 @@ Exits:
     0 on successful health verification.
     1 on probe failure or timeout.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,12 +29,26 @@ import urllib.error
 import urllib.request
 
 # Top-level keys of `DashboardSummary` in frontend/src/types.ts (backend/tests/test_dashboard_summary_contract.py checks the full shape).
-SUMMARY_KEYS = ("kpis", "scenario", "scenario_active", "freshness", "model", "decisions", "locations", "routes", "inventory_matrix",
-                "vehicles", "transport", "recent_events")
+SUMMARY_KEYS = (
+    "kpis",
+    "scenario",
+    "scenario_active",
+    "freshness",
+    "model",
+    "decisions",
+    "locations",
+    "routes",
+    "inventory_matrix",
+    "vehicles",
+    "transport",
+    "recent_events",
+)
 DEFAULT_TIMEOUT = 5.0
 
 
-def check_endpoint(url: str, path: str, method: str = "GET", headers: dict | None = None, body: dict | None = None, timeout: float | None = None) -> tuple[int, dict, float]:
+def check_endpoint(
+    url: str, path: str, method: str = "GET", headers: dict | None = None, body: dict | None = None, timeout: float | None = None
+) -> tuple[int, dict, float]:
     timeout = DEFAULT_TIMEOUT if timeout is None else timeout
     headers = headers or {}
     data = None
@@ -59,7 +74,7 @@ def check_endpoint(url: str, path: str, method: str = "GET", headers: dict | Non
         except Exception:
             parsed = {"raw": content}
         return e.code, parsed, elapsed_ms
-    except (urllib.error.URLError, TimeoutError, OSError) as e:          # unreachable or too slow: a failed probe, not a traceback
+    except (urllib.error.URLError, TimeoutError, OSError) as e:  # unreachable or too slow: a failed probe, not a traceback
         return 0, {"error": str(getattr(e, "reason", e))}, (time.perf_counter() - start) * 1000
 
 
@@ -69,7 +84,7 @@ def run_smoke_tests(base_url: str, user: str | None = None, password: str | None
 
     # 1. Liveness Probe
     code, data, elapsed = check_endpoint(base_url, "/api/health/live")
-    live_ok = (code == 200 and data.get("status") == "ok")
+    live_ok = code == 200 and data.get("status") == "ok"
     status_str = "PASS" if live_ok else "FAIL"
     print(f"[{status_str}] GET /api/health/live -> HTTP {code} ({elapsed:.1f}ms): status={data.get('status')}")
     if not live_ok:
@@ -77,7 +92,7 @@ def run_smoke_tests(base_url: str, user: str | None = None, password: str | None
 
     # 2. Readiness Probe
     code, data, elapsed = check_endpoint(base_url, "/api/health/ready")
-    ready_ok = (code == 200 and data.get("status") == "ready")
+    ready_ok = code == 200 and data.get("status") == "ready"
     status_str = "PASS" if ready_ok else "FAIL"
     print(f"[{status_str}] GET /api/health/ready -> HTTP {code} ({elapsed:.1f}ms): status={data.get('status')}, db={data.get('database')}")
     if not ready_ok:
@@ -85,7 +100,7 @@ def run_smoke_tests(base_url: str, user: str | None = None, password: str | None
 
     # 3. Health Summary
     code, data, elapsed = check_endpoint(base_url, "/api/health")
-    health_ok = (code == 200 and data.get("api") == "up" and "data_notice" in data)
+    health_ok = code == 200 and data.get("api") == "up" and "data_notice" in data
     status_str = "PASS" if health_ok else "FAIL"
     print(f"[{status_str}] GET /api/health -> HTTP {code} ({elapsed:.1f}ms): api={data.get('api')}, status={data.get('status')}")
     if not health_ok:
@@ -111,16 +126,16 @@ def run_smoke_tests(base_url: str, user: str | None = None, password: str | None
 
             # Health detail
             code, data, elapsed = check_endpoint(base_url, "/api/health/detail", headers=auth_headers)
-            detail_ok = (code == 200 and "models" in data)
+            detail_ok = code == 200 and "models" in data
             status_str = "PASS" if detail_ok else "FAIL"
-            active_m = data.get('models', {}).get('active_forecast_model', {}).get('model_id') or data.get('models', {}).get('active_model')
+            active_m = data.get("models", {}).get("active_forecast_model", {}).get("model_id") or data.get("models", {}).get("active_model")
             print(f"[{status_str}] GET /api/health/detail -> HTTP {code} ({elapsed:.1f}ms): env={data.get('environment')}, active_model={active_m}")
             if not detail_ok:
                 all_passed = False
 
             # Dashboard query
             code, data, elapsed = check_endpoint(base_url, "/api/dashboard", headers=auth_headers)
-            dash_ok = (code == 200 and "kpis" in data)
+            dash_ok = code == 200 and "kpis" in data
             status_str = "PASS" if dash_ok else "FAIL"
             print(f"[{status_str}] GET /api/dashboard -> HTTP {code} ({elapsed:.1f}ms): risk_index={data.get('kpis', {}).get('risk_index')}")
             if not dash_ok:

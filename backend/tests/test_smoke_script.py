@@ -1,5 +1,6 @@
 """Release gate T-2: scripts/smoke_test.py fails a backend that lacks `/api/dashboard/summary` (the live API before this release
 answers 404 there), and passes one that serves it. Runs against a throw-away local HTTP server, never a real deployment."""
+
 import importlib.util
 import json
 import threading
@@ -76,11 +77,12 @@ def test_smoke_passes_a_backend_that_serves_the_summary(fake_api, capsys):
 
 
 def test_smoke_reports_an_unreachable_backend_as_a_failure_not_a_traceback(capsys):
-    assert _load_script().run_smoke_tests("http://127.0.0.1:9") is False      # port 9 (discard): nothing listens
+    assert _load_script().run_smoke_tests("http://127.0.0.1:9") is False  # port 9 (discard): nothing listens
     assert "[FAIL] GET /api/health/live -> HTTP 0" in capsys.readouterr().out
 
 
 def test_summary_keys_match_the_typescript_interface():
     from tests.test_dashboard_summary_contract import TYPES_TS, parse_types
+
     interfaces, _ = parse_types(TYPES_TS.read_text(encoding="utf-8"))
     assert set(_load_script().SUMMARY_KEYS) == set(interfaces["DashboardSummary"])

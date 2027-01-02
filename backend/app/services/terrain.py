@@ -2,6 +2,7 @@
 
 The class limits for ground and rain are published ones. The ratings 0..1 given to them, the gust limits and the effects on speed and risk are
 assumptions of this application and were not measured on real convoys."""
+
 from __future__ import annotations
 
 from bisect import bisect_right
@@ -9,7 +10,7 @@ from bisect import bisect_right
 from .domain import clamp
 
 ELEVATION_LABELS = ["Low (<500 m)", "Moderate (500-1,500 m)", "High (1,500-3,000 m)", "Very high (>3,000 m)"]
-TERRAIN_CLASSES = ["Plain", "Rolling", "Mountainous", "Steep"]      # Indian Roads Congress, IRC:73: cross slope up to 10, 25, 60 % and above
+TERRAIN_CLASSES = ["Plain", "Rolling", "Mountainous", "Steep"]  # Indian Roads Congress, IRC:73: cross slope up to 10, 25, 60 % and above
 CROSS_SLOPE_LIMITS = (10, 25, 60)
 # Rating per day: 0.25 for each class passed. Rain in mm a day: the moderate, heavy, very heavy and extremely heavy classes of the India Meteorological
 # Department. Gusts in km/h: where the Beaufort scale has strong breeze (no effect yet), near gale, gale, storm and hurricane.

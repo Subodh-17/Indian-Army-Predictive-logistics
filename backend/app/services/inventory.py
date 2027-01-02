@@ -1,4 +1,5 @@
 """Inventory calculations: days of supply, shortage prediction, GREEN/YELLOW/RED (NORMAL/WARNING/CRITICAL) risk."""
+
 from __future__ import annotations
 
 import math
@@ -6,12 +7,12 @@ import math
 from .domain import CRITICAL, NF, OK, WARNING, js_round
 
 # Single source of truth for the risk rules: used by classify()/predicted_shortage() below AND by the /api/inventory/risk-basis explanation.
-CRITICAL_MIN_DAYS = 3.0           # cover below this many days is CRITICAL
-CRITICAL_LEAD_MARGIN_DAYS = 1.0   # ... or cover below lead time + this margin
-WARNING_LEAD_MARGIN_DAYS = 3.0    # cover below lead time + this margin (or stock below safety stock) is WARNING
+CRITICAL_MIN_DAYS = 3.0  # cover below this many days is CRITICAL
+CRITICAL_LEAD_MARGIN_DAYS = 1.0  # ... or cover below lead time + this margin
+WARNING_LEAD_MARGIN_DAYS = 3.0  # cover below lead time + this margin (or stock below safety stock) is WARNING
 SHORTAGE_HORIZON_DAYS = 14
-MAX_COVER_DAYS = 365               # a stock-out further away than this is not a plannable date: cover counts as unbounded (None)
-DEMAND_WINDOW_DAYS = 7            # daily demand = mean of the first 7 forecast days
+MAX_COVER_DAYS = 365  # a stock-out further away than this is not a plannable date: cover counts as unbounded (None)
+DEMAND_WINDOW_DAYS = 7  # daily demand = mean of the first 7 forecast days
 
 
 def days_of_supply(stock: float, daily_demand: float) -> float | None:
@@ -98,8 +99,7 @@ def risk_basis() -> dict:
             "(null when no stock-out falls within %d days). "
             "Lead time = 1 day + the supply delay of the scenario + the fastest usable corridor's ETA; it is null when no corridor is usable. "
             "Status, quantity and priority then still use the theoretical ETA of the slowest closed or unserved corridor, "
-            "so an item can be NORMAL although nothing can reach the location."
-            % (DEMAND_WINDOW_DAYS, MAX_COVER_DAYS)
+            "so an item can be NORMAL although nothing can reach the location." % (DEMAND_WINDOW_DAYS, MAX_COVER_DAYS)
         ),
         "horizon_days": SHORTAGE_HORIZON_DAYS,
         "status_rules": {

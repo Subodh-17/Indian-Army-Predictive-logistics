@@ -17,6 +17,7 @@ Strictly excludes:
 
 Validates the resulting release archive and ensures zero secrets or transient files leak.
 """
+
 from __future__ import annotations
 
 import fnmatch

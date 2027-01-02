@@ -2,6 +2,7 @@
 
 ``history`` is a 1-D array; each function returns forecasts for horizons 1..H.
 """
+
 from __future__ import annotations
 
 import numpy as np

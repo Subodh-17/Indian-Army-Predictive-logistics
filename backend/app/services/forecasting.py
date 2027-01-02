@@ -6,6 +6,7 @@ history clearly follows another one, which is then learned (see weekly_profile a
 lasting jumps are evened out before the level and trend are read (see steady_history).
 A supply that is not used every day takes another path (see _smooth_with_gaps), chosen on real sales in ml/evaluate_real_demand.py.
 """
+
 from __future__ import annotations
 
 import math
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from .domain import NF, clamp, js_round
 
 ALPHA = 0.2
-INTERVAL_Z = 1.28   # 80% interval
+INTERVAL_Z = 1.28  # 80% interval
 
 
 def weather_adj(sensitivity: float, w: float) -> float:
@@ -29,10 +30,10 @@ def _weekday_means(base: list, start: int, end: int) -> list:
     """Average of each weekday relative to the mean of the 7 days around it, for days start..end-1."""
     ratios = [[] for _ in range(7)]
     for d in range(max(start, 3), min(end, len(base) - 3)):
-        around = sum(base[d - 3:d + 4]) / 7
+        around = sum(base[d - 3 : d + 4]) / 7
         if around > 0:
             ratios[d % 7].append(base[d] / around)
-    med = [sorted(r)[len(r) // 2] if r else 1.0 for r in ratios]      # median: one spike must not become a weekly habit
+    med = [sorted(r)[len(r) // 2] if r else 1.0 for r in ratios]  # median: one spike must not become a weekly habit
     return [x * 7 / sum(med) for x in med] if sum(med) > 0 else [1.0] * 7
 
 
@@ -42,15 +43,15 @@ def weekly_profile(base: list) -> list | None:
     n = len(base)
     if n < 49:
         return None
-    seen, cut = _weekday_means(base[:n - 21], 0, n - 21), n - 21
+    seen, cut = _weekday_means(base[: n - 21], 0, n - 21), n - 21
     err_learned = err_curve = 0.0
     for d in range(cut, n - 3):
-        around = sum(base[d - 3:d + 4]) / 7
+        around = sum(base[d - 3 : d + 4]) / 7
         if around > 0:
             err_learned += abs(base[d] / around - seen[d % 7])
             err_curve += abs(base[d] / around - weekly_season(d))
     factors = _weekday_means(base, 0, n)
-    return factors if err_learned < 0.7 * err_curve and min(factors) > 0.1 else None      # demand is divided by these
+    return factors if err_learned < 0.7 * err_curve and min(factors) > 0.1 else None  # demand is divided by these
 
 
 def has_gaps(base: list) -> bool:
@@ -69,16 +70,16 @@ def steady_history(base: list) -> list:
     n = len(base)
     if n < 21 or has_gaps(base):
         return base
-    around = [_median(base[max(0, d - 3):d + 4]) for d in range(n)]
+    around = [_median(base[max(0, d - 3) : d + 4]) for d in range(n)]
     off = [abs(b / m - 1) if m > 0 else 0.0 for b, m in zip(base, around, strict=True)]
     limit = max(0.3, 7 * 1.4826 * _median(off))
     out = [m if o > limit else b for b, m, o in zip(base, around, off, strict=True)]
-    if min(out) <= 0:      # an idle spell is not a jump: there is no ratio to scale the days before it by
+    if min(out) <= 0:  # an idle spell is not a jump: there is no ratio to scale the days before it by
         return out
     logs = [math.log(v) for v in out]
     strongest, cut, jump = 6.0, 0, 0.0
     for c in range(max(4, n - 56), n - 3):
-        a, b = logs[max(0, c - 14):c], logs[c:c + 14]
+        a, b = logs[max(0, c - 14) : c], logs[c : c + 14]
         ma, mb = sum(a) / len(a), sum(b) / len(b)
         spread = sum((x - ma) ** 2 for x in a) + sum((x - mb) ** 2 for x in b)
         t = abs(mb - ma) / (math.sqrt(spread / (len(a) + len(b) - 2) * (1 / len(a) + 1 / len(b))) + 1e-9)
@@ -126,10 +127,9 @@ def fit_and_forecast(history: list, sensitivity: float, weather: list, nf: int =
     fit = [None] + [level[d - 1] * weather_adj(sensitivity, weather[d]) * season(d) for d in range(1, n)]
     flat = [v / weekly_season(d) for d, v in enumerate(dry)]
     calm = steady_history(flat)
-    if calm != flat:      # fit keeps the plain history, so the reported error and range still show what the spikes and jumps did
+    if calm != flat:  # fit keeps the plain history, so the reported error and range still show what the spikes and jumps did
         level, season, slope = _smooth([v * weekly_season(d) for d, v in enumerate(calm)])
-    fut = [max(0.0, level[n - 1] + slope * k) * weather_adj(sensitivity, weather[n + k - 1]) * season(n + k - 1)
-           for k in range(1, nf + 1)]
+    fut = [max(0.0, level[n - 1] + slope * k) * weather_adj(sensitivity, weather[n + k - 1]) * season(n + k - 1) for k in range(1, nf + 1)]
     return fit, fut
 
 
@@ -139,8 +139,10 @@ def mean_first(fut: list, k: int = 7) -> float:
 
 def mean_range(fut: list, band: list, k: int = 7) -> tuple:
     """Mean daily demand over the first k days if use stays at the bottom / the top of its daily range throughout; brackets mean_first()."""
-    return (sum(min(v, max(0.0, lo)) for v, (lo, _) in zip(fut[:k], band[:k], strict=True)) / k,
-            sum(max(v, hi) for v, (_, hi) in zip(fut[:k], band[:k], strict=True)) / k)
+    return (
+        sum(min(v, max(0.0, lo)) for v, (lo, _) in zip(fut[:k], band[:k], strict=True)) / k,
+        sum(max(v, hi) for v, (_, hi) in zip(fut[:k], band[:k], strict=True)) / k,
+    )
 
 
 @dataclass

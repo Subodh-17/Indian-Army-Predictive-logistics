@@ -8,6 +8,7 @@ In both passes the routes to a base are tried in combined-score order, and the d
 A vehicle serves one route per plan. Vehicles already on the route are filled first; a new one is the smallest that can carry what the
 base still needs in this pass, otherwise the largest. Unmet quantity is reported with its binding constraint.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -30,9 +31,9 @@ class Leg:
 class AllocRow:
     prio: object
     need: int
-    minimum: int           # minimum need, 0 unless the item is critical
+    minimum: int  # minimum need, 0 unless the item is critical
     safety_deficit: int
-    routes: list           # feasible routes to the base, best first
+    routes: list  # feasible routes to the base, best first
     allocated: int = 0
     legs: list = field(default_factory=list)
     unmet_reason: str = ""  # '' | 'VEHICLE CAPACITY' | 'DEPOT STOCK' | 'NO FEASIBLE ROUTE'
@@ -66,7 +67,7 @@ class Allocation:
 def allocate(result, snap) -> Allocation:
     cap = {vid: c for vid, (_, c) in result.vehicles_eff.items()}
     dstock = dict(snap.depot_stock)
-    serves: dict = {}                    # vehicle -> the one route it serves in this plan
+    serves: dict = {}  # vehicle -> the one route it serves in this plan
     rows = []
     for pr in prioritise(result):
         i = pr.item
@@ -109,7 +110,9 @@ def allocate(result, snap) -> Allocation:
                         leg.quantity += q
                     else:
                         row.legs.append(Leg(ev.id, veh, ev.depot_id, q))
-            row.unmet_reason = "" if not row.unmet else "NO FEASIBLE ROUTE" if not row.routes else "DEPOT STOCK" if reasons == {"DEPOT STOCK"} else "VEHICLE CAPACITY"
+            row.unmet_reason = (
+                "" if not row.unmet else "NO FEASIBLE ROUTE" if not row.routes else "DEPOT STOCK" if reasons == {"DEPOT STOCK"} else "VEHICLE CAPACITY"
+            )
 
     load(sorted((r for r in rows if r.minimum), key=lambda r: len(r.routes)), lambda r: r.minimum)
     load(rows, lambda r: r.need)

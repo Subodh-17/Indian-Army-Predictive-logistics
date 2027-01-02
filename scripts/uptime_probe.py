@@ -6,6 +6,7 @@
 Exit code 0: healthy. 1: down. 2: inconclusive, every answer was HTTP 429, so nothing is known about the health.
 Only a verified healthy answer exits 0.
 """
+
 import http.client
 import json
 import os
@@ -18,9 +19,9 @@ from email.utils import parsedate_to_datetime
 
 HEALTHY, DOWN, INCONCLUSIVE = 0, 1, 2
 LABEL = {HEALTHY: "HEALTHY", DOWN: "DOWN", INCONCLUSIVE: "INCONCLUSIVE"}
-TIMEOUT = 90                    # seconds per request; the free API host can take about a minute to wake
-BACKOFF = (15, 30, 60, 120)     # seconds between attempts, unless the server asks for more with Retry-After
-BUDGET = 600                    # no new attempt starts later than this many seconds after the first
+TIMEOUT = 90  # seconds per request; the free API host can take about a minute to wake
+BACKOFF = (15, 30, 60, 120)  # seconds between attempts, unless the server asks for more with Retry-After
+BUDGET = 600  # no new attempt starts later than this many seconds after the first
 
 
 def retry_after(value):
@@ -58,7 +59,7 @@ def attempt(url, ok, timeout):
     except urllib.error.HTTPError as e:
         outcome = INCONCLUSIVE if e.code == 429 else DOWN
         return outcome, f"HTTP {e.code}" + (" (rate limited)" if e.code == 429 else ""), retry_after(e.headers.get("Retry-After"))
-    except (OSError, http.client.HTTPException) as e:       # refused, DNS, TLS, timeout, broken answer
+    except (OSError, http.client.HTTPException) as e:  # refused, DNS, TLS, timeout, broken answer
         cause = getattr(e, "reason", e)
         return DOWN, f"no answer within {timeout} s" if isinstance(cause, TimeoutError) else f"no usable answer ({type(cause).__name__})", 0
 
@@ -85,14 +86,13 @@ def probe(name, url, ok, timeout=TIMEOUT, sleep=time.sleep, clock=time.monotonic
 
 def main(site, **kw):
     site = site.rstrip("/")
-    results = [(name, *probe(name, site + path, ok, **kw)) for name, path, ok in
-               (("Web client", "/", page_ok), ("API and database", "/api/health", health_ok))]
+    results = [(name, *probe(name, site + path, ok, **kw)) for name, path, ok in (("Web client", "/", page_ok), ("API and database", "/api/health", health_ok))]
     codes = [code for _, code, _ in results]
     code = DOWN if DOWN in codes else max(codes)
     detail = "; ".join(f"{name}: {reason}" for name, c, reason in results if c == code)
-    headline = {HEALTHY: "HEALTHY: site, API and database answered",
-                DOWN: f"DOWN: {detail}",
-                INCONCLUSIVE: f"INCONCLUSIVE: health not verified, {detail}"}[code]
+    headline = {HEALTHY: "HEALTHY: site, API and database answered", DOWN: f"DOWN: {detail}", INCONCLUSIVE: f"INCONCLUSIVE: health not verified, {detail}"}[
+        code
+    ]
     print(headline if code == HEALTHY else f"::error title=Production uptime {LABEL[code]}::{headline}", flush=True)
     for variable, line in (("GITHUB_OUTPUT", f"headline={headline}"), ("GITHUB_STEP_SUMMARY", f"**{headline}**")):
         if os.environ.get(variable):

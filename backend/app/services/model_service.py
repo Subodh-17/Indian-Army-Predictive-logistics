@@ -8,6 +8,7 @@ Selection (config.FORECAST_MODEL_MODE):
                from a pre-registered holdout rule); otherwise statistical with the reason exposed
 A baseline result is never labelled as an ML prediction.
 """
+
 from __future__ import annotations
 
 import json
@@ -24,21 +25,21 @@ from ..ml.shortage import ShortageModel
 from ..observability import metrics
 
 log = logging.getLogger("logistics.ml")
-STATISTICAL_ID = "ewma-weather-seasonal-v1"   # id stored in forecasts.model (unchanged from the original schema)
+STATISTICAL_ID = "ewma-weather-seasonal-v1"  # id stored in forecasts.model (unchanged from the original schema)
 _lock = threading.Lock()
 _cache: dict = {}
 _loaded_at: dict = {}
-_override: dict = {}       # set when the trained model fails at run time; makes the fallback visible and sticky until reset
+_override: dict = {}  # set when the trained model fails at run time; makes the fallback visible and sticky until reset
 
 
 @dataclass
 class Resolution:
     forecaster: MLForecaster | None
     model_id: str
-    family: str                  # "machine_learning" | "statistical"
-    reason: str | None           # why the statistical model is in use (None when ML is in use)
-    adapter: str                 # "plain" | "weather" (how known application effects are passed to the ML model)
-    is_fallback: bool = False    # True only when the statistical model is in use BECAUSE the trained model failed to load or run
+    family: str  # "machine_learning" | "statistical"
+    reason: str | None  # why the statistical model is in use (None when ML is in use)
+    adapter: str  # "plain" | "weather" (how known application effects are passed to the ML model)
+    is_fallback: bool = False  # True only when the statistical model is in use BECAUSE the trained model failed to load or run
 
 
 def _load(kind: str, cls):
@@ -118,8 +119,10 @@ def shortage_integration() -> dict:
         "integrated_with_inventory_status": False,
         "model_loaded": s is not None,
         "load_error": safe_error(err),
-        "reason": ("The model's inputs (daily on-hand, in-transit and backlog histories) do not exist in this application's data; "
-                   "the inventory risk views therefore use the documented rules."),
+        "reason": (
+            "The model's inputs (daily on-hand, in-transit and backlog histories) do not exist in this application's data; "
+            "the inventory risk views therefore use the documented rules."
+        ),
         "required_inputs": SHORTAGE_REQUIRED_INPUTS,
         "available_in_application": {"demand": True, "on_hand": False, "in_transit": False, "backlog": False, "new_backlog": False},
         "what_is_available": "POST /api/ml/shortage-risk scores a record that supplies all five histories (benchmark format); the Model Evaluation page offers the same check.",
@@ -130,18 +133,42 @@ def registry_status() -> dict:
     r = resolve_forecast()
     f, ferr = forecaster()
     s, serr = shortage_model()
-    summary = lambda m: None if m is None else {
-        "model_id": m.model_id, "kind": m.meta["kind"], "created_utc": m.meta["created_utc"], "sha256": m.meta.get("model_sha256"), "libraries": m.meta.get("libraries"),
-        "training_dataset": m.meta["training_data"]["dataset"], "licence": m.meta["training_data"]["licence"],
-        "attribution": m.meta["training_data"]["attribution"], "nature": m.meta["training_data"]["nature"],
-        "applicability": m.meta.get("applicability"), "hyperparameters": m.meta.get("hyperparameters")}
+    summary = lambda m: (
+        None
+        if m is None
+        else {
+            "model_id": m.model_id,
+            "kind": m.meta["kind"],
+            "created_utc": m.meta["created_utc"],
+            "sha256": m.meta.get("model_sha256"),
+            "libraries": m.meta.get("libraries"),
+            "training_dataset": m.meta["training_data"]["dataset"],
+            "licence": m.meta["training_data"]["licence"],
+            "attribution": m.meta["training_data"]["attribution"],
+            "nature": m.meta["training_data"]["nature"],
+            "applicability": m.meta.get("applicability"),
+            "hyperparameters": m.meta.get("hyperparameters"),
+        }
+    )
     return {
         "mode": config.FORECAST_MODEL_MODE,
         "active_forecast_model": {"model_id": r.model_id, "family": r.family, "fallback_reason": r.reason, "adapter": r.adapter},
-        "demand_forecast": {"loaded": f is not None, "error": safe_error(ferr), "loaded_at": _iso(_loaded_at.get("forecast")), "promotion": None if f is None else f.meta.get("promotion"), "artefact": summary(f)},
-        "shortage_risk": {"loaded": s is not None, "error": safe_error(serr), "loaded_at": _iso(_loaded_at.get("shortage")), "artefact": summary(s),
-                          "used_by_application_status": False, "integration": shortage_integration(),
-                          "note": "Benchmark-format scoring only: the application's own status classification is rule-based because the illustrative scenario has no backlog or in-transit ledger."},
+        "demand_forecast": {
+            "loaded": f is not None,
+            "error": safe_error(ferr),
+            "loaded_at": _iso(_loaded_at.get("forecast")),
+            "promotion": None if f is None else f.meta.get("promotion"),
+            "artefact": summary(f),
+        },
+        "shortage_risk": {
+            "loaded": s is not None,
+            "error": safe_error(serr),
+            "loaded_at": _iso(_loaded_at.get("shortage")),
+            "artefact": summary(s),
+            "used_by_application_status": False,
+            "integration": shortage_integration(),
+            "note": "Benchmark-format scoring only: the application's own status classification is rule-based because the illustrative scenario has no backlog or in-transit ledger.",
+        },
     }
 
 
@@ -157,6 +184,7 @@ def safe_error(err):
 
 def _iso(t):
     from datetime import datetime, timezone
+
     return None if t is None else datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
 
 

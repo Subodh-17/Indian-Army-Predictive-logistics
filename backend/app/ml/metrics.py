@@ -6,6 +6,7 @@ WAPE  = sum(|y - f|) / sum(|y|)            -> NaN when sum(|y|) == 0 (undefined,
 MAPE  = mean(|y - f| / y) over y > 0 only  -> NaN when there is no y > 0; the number of excluded points is reported
 Bias  = sum(f - y) / sum(|y|)              -> NaN when sum(|y|) == 0
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -59,8 +60,7 @@ def interval_coverage(y, lo, hi) -> float:
 
 def summary(y, f) -> dict:
     mp, excl = mape(y, f)
-    return {"n": int(np.size(y)), "mae": mae(y, f), "rmse": rmse(y, f), "wape": wape(y, f), "bias": bias(y, f),
-            "mape": mp, "mape_zero_actuals_excluded": excl}
+    return {"n": int(np.size(y)), "mae": mae(y, f), "rmse": rmse(y, f), "wape": wape(y, f), "bias": bias(y, f), "mape": mp, "mape_zero_actuals_excluded": excl}
 
 
 # --- classification / calibration -------------------------------------------------------------------------------

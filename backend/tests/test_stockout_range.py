@@ -1,4 +1,5 @@
 """Earliest and latest stock-out: the same rule as the expected date, with use at the top or the bottom of its forecast range."""
+
 import dataclasses
 
 import pytest
@@ -9,20 +10,20 @@ from app.services.domain import NF, Params
 
 def test_range_brackets_the_expected_date():
     assert inv.stockout_range(1000, 80, 125) == (8.0, 12.5)
-    assert inv.stockout_range(0, 80, 125) == (0, 0)                  # already empty
+    assert inv.stockout_range(0, 80, 125) == (0, 0)  # already empty
 
 
 def test_no_date_is_given_beyond_the_forecast():
-    assert inv.stockout_range(1000, 0, 0) == (None, None)            # no use at all
-    assert inv.stockout_range(1000, 0, 100) == (10, None)            # the bottom of the range may be no use
-    assert inv.stockout_range(1000, 20, 40) == (25, None)            # 50 days is beyond the 30-day forecast
+    assert inv.stockout_range(1000, 0, 0) == (None, None)  # no use at all
+    assert inv.stockout_range(1000, 0, 100) == (10, None)  # the bottom of the range may be no use
+    assert inv.stockout_range(1000, 20, 40) == (25, None)  # 50 days is beyond the 30-day forecast
     assert inv.stockout_range(1000, 5, 10) == (None, None)
-    assert inv.stockout_range(100 * NF, 100, 100) == (NF, NF)        # the last forecast day still counts
+    assert inv.stockout_range(100 * NF, 100, 100) == (NF, NF)  # the last forecast day still counts
 
 
 def test_mean_range_never_excludes_the_forecast_and_is_never_negative():
     assert F.mean_range([10.0] * 7, [[-5, 30]] * 7) == (0, 30)
-    assert F.mean_range([10.0] * 7, [[12, 15]] * 7) == (10, 15)      # a trained model's range can miss its own forecast
+    assert F.mean_range([10.0] * 7, [[12, 15]] * 7) == (10, 15)  # a trained model's range can miss its own forecast
     assert F.mean_range([10.0] * 7, [[4, 9]] * 7) == (4, 10)
 
 

@@ -72,7 +72,7 @@ def test_capacity_penalty_changes_score_when_capacity_is_short():
 
 
 def test_capacity_can_flip_route_choice():
-    a = rt.evaluate_route(_route("A", "D1", "B", 60, 0.1, 55, 0.1, 0), 0.3, Params())   # best risk/eta, tiny capacity
+    a = rt.evaluate_route(_route("A", "D1", "B", 60, 0.1, 55, 0.1, 0), 0.3, Params())  # best risk/eta, tiny capacity
     b = rt.evaluate_route(_route("B", "D2", "B", 75, 0.15, 52, 0.15, 0), 0.3, Params())
     veh = {"V1": ("D1", 100), "V2": ("D2", 9000)}
     assert rt.rank_routes([a, b], veh, "B", 0)[0]["ev"].id == "A"

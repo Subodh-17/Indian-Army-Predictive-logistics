@@ -9,6 +9,7 @@
 * The scenario seed (``db/seed.sql``) is loaded in a single transaction and only into a completely empty scenario; a partially populated
   database is reported, never overwritten.
 """
+
 from __future__ import annotations
 
 import functools
@@ -25,7 +26,7 @@ import psycopg.sql
 from . import config
 
 log = logging.getLogger("logistics.migrate")
-ADVISORY_LOCK_KEY = 7_262_026_251          # arbitrary constant: "this application's schema lock"
+ADVISORY_LOCK_KEY = 7_262_026_251  # arbitrary constant: "this application's schema lock"
 _FILE_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 DEADLOCK_ATTEMPTS = 5
 SCENARIO_TABLES = ("supplies", "locations", "depots", "vehicles", "routes", "terrain", "weather", "consumption", "inventory")
@@ -74,6 +75,7 @@ def _table_exists(conn: psycopg.Connection, name: str) -> bool:
 
 def _retry_deadlock(fn):
     """Autovacuum can deadlock with DDL on a freshly loaded table. PostgreSQL rolls the transaction back, so running it again is safe."""
+
     @functools.wraps(fn)
     def run(*args, **kwargs):
         for attempt in range(1, DEADLOCK_ATTEMPTS + 1):
@@ -84,12 +86,13 @@ def _retry_deadlock(fn):
                     raise
                 log.warning("deadlock in %s (attempt %d of %d): retrying", fn.__name__, attempt, DEADLOCK_ATTEMPTS)
                 time.sleep(1)
+
     return run
 
 
 @_retry_deadlock
 def _apply(conn: psycopg.Connection, f: MigrationFile) -> None:
-    with conn.transaction():          # all-or-nothing per migration with bounded lock/statement wait
+    with conn.transaction():  # all-or-nothing per migration with bounded lock/statement wait
         conn.execute("SET LOCAL lock_timeout = '5s'")
         conn.execute("SET LOCAL statement_timeout = '120s'")
         conn.execute(f.sql)
@@ -111,14 +114,18 @@ def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
             # a database created by V5 (tables present, nothing recorded): adopt the baseline instead of re-creating it
             if not done and _table_exists(conn, "locations"):
                 base = files[0]
-                conn.execute("insert into schema_migrations (version, name, checksum, adopted) values (%s, %s, %s, true)", (base.version, base.name, base.checksum))
+                conn.execute(
+                    "insert into schema_migrations (version, name, checksum, adopted) values (%s, %s, %s, true)", (base.version, base.name, base.checksum)
+                )
                 done[base.version] = base.checksum
                 log.warning("existing database without migration history: baseline %s adopted without re-running it", base.version)
             for f in files:
                 if f.version in done:
                     if done[f.version] != f.checksum:
-                        raise MigrationError(f"migration {f.version}_{f.name} was modified after it was applied (checksum mismatch); "
-                                             "add a new migration instead of editing an applied one")
+                        raise MigrationError(
+                            f"migration {f.version}_{f.name} was modified after it was applied (checksum mismatch); "
+                            "add a new migration instead of editing an applied one"
+                        )
                     continue
                 _apply(conn, f)
                 applied_now.append(f.version)
@@ -128,7 +135,7 @@ def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
                 try:
                     conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
                 except psycopg.Error:
-                    pass          # never hide the real migration error behind an unlock failure on a dropped connection (L-4)
+                    pass  # never hide the real migration error behind an unlock failure on a dropped connection (L-4)
     return applied_now
 
 
@@ -145,6 +152,7 @@ def current_version(url: str | None = None) -> str | None:
 def current_version_from_session(db) -> str | None:
     """Read the applied schema version through an existing SQLAlchemy session so runtime probes share the engine login guard (M-1)."""
     from sqlalchemy import text
+
     if not db.execute(text("select to_regclass('public.schema_migrations') is not null")).scalar():
         return None
     return db.execute(text("select max(version) from schema_migrations")).scalar()
@@ -167,8 +175,11 @@ def seed_scenario(url: str | None = None, seed_file: Path | None = None) -> bool
             if len(filled) == len(SCENARIO_TABLES):
                 return False
             if filled:
-                raise MigrationError("scenario tables are partially populated (" + ", ".join(f"{t}={n}" for t, n in filled.items())
-                                     + "); refusing to seed over them. Restore the data or reset a development database explicitly.")
+                raise MigrationError(
+                    "scenario tables are partially populated ("
+                    + ", ".join(f"{t}={n}" for t, n in filled.items())
+                    + "); refusing to seed over them. Restore the data or reset a development database explicitly."
+                )
             sql = seed_file.read_text(encoding="utf-8")
             body = re.sub(r"^\s*BEGIN;\s*", "", sql, flags=re.I)
             body = re.sub(r"\s*COMMIT;\s*$", "", body, flags=re.I)
@@ -181,7 +192,7 @@ def seed_scenario(url: str | None = None, seed_file: Path | None = None) -> bool
                 try:
                     conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
                 except psycopg.Error:
-                    pass          # never hide the real error behind an unlock failure on a dropped connection (L-D)
+                    pass  # never hide the real error behind an unlock failure on a dropped connection (L-D)
 
 
 ROLE_RE = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
@@ -189,8 +200,16 @@ WRITABLE_EXCEPT = ("schema_migrations", "spatial_ref_sys", "geometry_columns", "
 _READ_ONLY_TABLES = ("schema_migrations", "supplies", "locations", "depots", "vehicles", "routes", "terrain", "weather", "consumption")
 _APPEND_ONLY_TABLES = ("audit_log", "simulation_runs")
 _CACHE_TABLES = ("iot_events", "forecasts", "alerts", "priority_scores", "allocations")
-_WRITE_SEQUENCES = ("alerts_id_seq", "allocations_id_seq", "audit_log_id_seq", "forecasts_id_seq",
-                    "iot_events_id_seq", "priority_scores_id_seq", "simulation_runs_id_seq", "users_id_seq")
+_WRITE_SEQUENCES = (
+    "alerts_id_seq",
+    "allocations_id_seq",
+    "audit_log_id_seq",
+    "forecasts_id_seq",
+    "iot_events_id_seq",
+    "priority_scores_id_seq",
+    "simulation_runs_id_seq",
+    "users_id_seq",
+)
 _ALL_APP_TABLES = _READ_ONLY_TABLES + _APPEND_ONLY_TABLES + ("users", "inventory") + _CACHE_TABLES
 _ALL_APP_SEQUENCES = _WRITE_SEQUENCES + ("consumption_id_seq",)
 
@@ -217,11 +236,17 @@ def check_schema_version(have: str | None, want: str) -> str:
     "not ready".
     """
     if have is None or int(have) < int(want):
-        raise MigrationError(f"database schema is at version {have or 'none'} but this release needs {want}: run `python -m app.cli migrate` "
-                             "with a DDL-capable role (MIGRATION_DATABASE_URL) before starting the application")
+        raise MigrationError(
+            f"database schema is at version {have or 'none'} but this release needs {want}: run `python -m app.cli migrate` "
+            "with a DDL-capable role (MIGRATION_DATABASE_URL) before starting the application"
+        )
     if int(have) > int(want):
-        log.warning("database schema is at version %s, newer than this release's %s: running on the assumption that the newer "
-                    "migrations are backward compatible (expected during a migrate-first release or a code rollback)", have, want)
+        log.warning(
+            "database schema is at version %s, newer than this release's %s: running on the assumption that the newer "
+            "migrations are backward compatible (expected during a migrate-first release or a code rollback)",
+            have,
+            want,
+        )
     return have
 
 
@@ -230,8 +255,12 @@ def verify_schema(url: str | None = None, directory: Path | None = None) -> str:
     have, want = current_version(url), expected_version(directory)
     missing = {f.version for f in discover(directory or config.MIGRATIONS_DIR) if have and int(f.version) > int(have)}
     if config.settings.defer_hardening_migrations and missing and missing <= HARDENING_ONLY_VERSIONS:
-        log.warning("DEFER_HARDENING_MIGRATIONS=1: running on schema %s without the database hardening of %s (roles, grants, row-level "
-                    "security). Temporary: apply the migrations and remove this setting", have, want)
+        log.warning(
+            "DEFER_HARDENING_MIGRATIONS=1: running on schema %s without the database hardening of %s (roles, grants, row-level "
+            "security). Temporary: apply the migrations and remove this setting",
+            have,
+            want,
+        )
         return have
     return check_schema_version(have, want)
 
@@ -252,14 +281,23 @@ _SCOPED_CLAUSES: dict[tuple[str, str], str] = {
         "AND role = (SELECT app_internal.actor_role()) AND is_active IS TRUE))"
     ),
     ("audit_log", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system'))",
-    ("audit_log", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('admin', 'operator', 'viewer', 'auth_lookup', 'system') AND outcome IN ('success', 'denied', 'failure'))",
+    (
+        "audit_log",
+        "INSERT",
+    ): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('admin', 'operator', 'viewer', 'auth_lookup', 'system') AND outcome IN ('success', 'denied', 'failure'))",
     ("inventory", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
-    ("inventory", "UPDATE"): "USING ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system')) WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND stock >= 0)",
+    (
+        "inventory",
+        "UPDATE",
+    ): "USING ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system')) WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND stock >= 0)",
     ("iot_events", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
     ("iot_events", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND simulated IS TRUE)",
     ("iot_events", "DELETE"): "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system'))",
     ("simulation_runs", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
-    ("simulation_runs", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND pg_catalog.jsonb_typeof(params) = 'object')",
+    (
+        "simulation_runs",
+        "INSERT",
+    ): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('operator', 'admin', 'system') AND pg_catalog.jsonb_typeof(params) = 'object')",
     ("forecasts", "SELECT"): "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))",
     ("forecasts", "INSERT"): "WITH CHECK ((SELECT app_internal.actor_role()) IN ('admin', 'system') AND value >= 0)",
     ("forecasts", "DELETE"): "USING ((SELECT app_internal.actor_role()) IN ('admin', 'system'))",
@@ -281,7 +319,9 @@ def _policy_clause(table: str, cmd: str, has_internal: bool) -> str:
     return "USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system'))"
 
 
-def _ensure_role_policy(conn: psycopg.Connection, table: str, policy_prefix: str, cmd: str, role_ident: psycopg.sql.Identifier, *, has_internal: bool = True) -> None:
+def _ensure_role_policy(
+    conn: psycopg.Connection, table: str, policy_prefix: str, cmd: str, role_ident: psycopg.sql.Identifier, *, has_internal: bool = True
+) -> None:
     pname = psycopg.sql.Identifier(f"{policy_prefix}_{cmd.lower()}")
     tbl = psycopg.sql.Identifier(table)
     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON {}").format(pname, tbl))
@@ -348,18 +388,24 @@ def grant_app_privileges(role: str, url: str | None = None) -> None:
                     for cmd in ("SELECT", "INSERT", "DELETE"):
                         _ensure_role_policy(conn, t, policy_prefix, cmd, ident, has_internal=has_internal)
             if has_internal and _table_exists(conn, "spatial_ref_sys"):
-                owns_spatial = bool(conn.execute(
-                    "SELECT coalesce(bool_or(r.rolsuper OR pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER')), false) "
-                    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-                    "CROSS JOIN pg_catalog.pg_roles r "
-                    "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' AND r.rolname = current_user"
-                ).fetchone()[0])
+                owns_spatial = bool(
+                    conn.execute(
+                        "SELECT coalesce(bool_or(r.rolsuper OR pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER')), false) "
+                        "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                        "CROSS JOIN pg_catalog.pg_roles r "
+                        "WHERE n.nspname = 'public' AND c.relname = 'spatial_ref_sys' AND r.rolname = current_user"
+                    ).fetchone()[0]
+                )
                 if owns_spatial:
                     # Acquire AccessExclusiveLock via CREATE POLICY before GRANT updates pg_class.relacl:
                     # DROP POLICY IF EXISTS does not take AccessExclusiveLock when the policy is absent.
                     sp_pol = psycopg.sql.Identifier(f"{policy_prefix}_spatial_select")
                     conn.execute(psycopg.sql.SQL("DROP POLICY IF EXISTS {} ON public.spatial_ref_sys").format(sp_pol))
-                    conn.execute(psycopg.sql.SQL("CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))").format(sp_pol, ident))
+                    conn.execute(
+                        psycopg.sql.SQL(
+                            "CREATE POLICY {} ON public.spatial_ref_sys FOR SELECT TO {} USING ((SELECT app_internal.actor_role()) IN ('evaluator', 'viewer', 'operator', 'admin', 'system', 'token_verify', 'auth_lookup'))"
+                        ).format(sp_pol, ident)
+                    )
                     conn.execute(psycopg.sql.SQL("GRANT SELECT ON TABLE spatial_ref_sys TO {}").format(ident))
                 else:
                     log.info("skipping spatial_ref_sys grant/policy: extension table is not owned by current role")
@@ -385,8 +431,10 @@ def reset_database(url: str | None = None, *, confirm_database_name: str) -> Non
         try:
             with conn.transaction():
                 conn.execute("DROP VIEW IF EXISTS v_consumption_enriched")
-                conn.execute("DROP TABLE IF EXISTS audit_log, users, simulation_runs, iot_events, allocations, priority_scores, alerts, forecasts, "
-                             "consumption, inventory, weather, terrain, routes, vehicles, depots, locations, supplies, schema_migrations CASCADE")
+                conn.execute(
+                    "DROP TABLE IF EXISTS audit_log, users, simulation_runs, iot_events, allocations, priority_scores, alerts, forecasts, "
+                    "consumption, inventory, weather, terrain, routes, vehicles, depots, locations, supplies, schema_migrations CASCADE"
+                )
                 conn.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
                 conn.execute("DROP SCHEMA IF EXISTS app_internal CASCADE")
         finally:
@@ -394,5 +442,5 @@ def reset_database(url: str | None = None, *, confirm_database_name: str) -> Non
                 try:
                     conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
                 except psycopg.Error:
-                    pass          # never hide the real error behind an unlock failure on a dropped connection (L-D)
+                    pass  # never hide the real error behind an unlock failure on a dropped connection (L-D)
     log.warning("database %s reset", name)

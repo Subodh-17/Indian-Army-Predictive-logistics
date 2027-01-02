@@ -4,6 +4,7 @@ The expected shape is read from `frontend/src/types.ts` itself, not copied into 
 without the other: a field the frontend declares but the API omits, a field the API sends that the frontend does not declare, or a
 value of the wrong type (number/string/boolean/null, string-literal unions, arrays, tuples, nested objects).
 """
+
 import re
 from pathlib import Path
 
@@ -17,6 +18,7 @@ LOC_DEPOT_ONLY = {"available_capacity"}
 
 
 # ------------------------------------------------------------------------------------------------- a small reader for types.ts
+
 
 def _split_top(s: str, seps: str) -> list[str]:
     """Split on any separator character that is not nested inside {} [] () <>."""
@@ -61,7 +63,7 @@ def parse_types(source: str) -> tuple[dict[str, dict], dict[str, str]]:
     interfaces, aliases = {}, {}
     for m in re.finditer(r"export interface (\w+)\s*\{", source):
         open_at = m.end() - 1
-        interfaces[m.group(1)] = parse_fields(source[open_at + 1:_matching(source, open_at)])
+        interfaces[m.group(1)] = parse_fields(source[open_at + 1 : _matching(source, open_at)])
     for m in re.finditer(r"export type (\w+)\s*=\s*([^\n]+)", source):
         aliases[m.group(1)] = m.group(2).strip()
     return interfaces, aliases
@@ -70,7 +72,7 @@ def parse_types(source: str) -> tuple[dict[str, dict], dict[str, str]]:
 class Contract:
     def __init__(self, source: str, relaxed: dict[str, set[str]] | None = None):
         self.interfaces, self.aliases = parse_types(source)
-        self.relaxed = relaxed or {}            # interface name -> fields allowed to be absent (checked separately by the caller)
+        self.relaxed = relaxed or {}  # interface name -> fields allowed to be absent (checked separately by the caller)
 
     def check(self, value, typ: str, path: str = "$") -> list[str]:
         typ = typ.strip()
@@ -83,7 +85,7 @@ class Contract:
                 return [f"{path}: expected an array ({typ}), got {type(value).__name__}"]
             return [e for i, v in enumerate(value) for e in self.check(v, typ[:-2], f"{path}[{i}]")]
         if typ.startswith("{"):
-            return self._object(value, parse_fields(typ[1:_matching(typ, 0)]), path, None)
+            return self._object(value, parse_fields(typ[1 : _matching(typ, 0)]), path, None)
         if typ.startswith("["):
             items = _split_top(typ[1:-1], ",")
             if not isinstance(value, list) or len(value) != len(items):
@@ -97,8 +99,12 @@ class Contract:
             return self.check(value, self.aliases[typ], path)
         if typ in self.interfaces:
             return self._object(value, self.interfaces[typ], path, typ)
-        ok = {"string": lambda v: isinstance(v, str), "boolean": lambda v: isinstance(v, bool), "null": lambda v: v is None,
-              "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)}
+        ok = {
+            "string": lambda v: isinstance(v, str),
+            "boolean": lambda v: isinstance(v, bool),
+            "null": lambda v: v is None,
+            "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+        }
         if typ not in ok:
             raise AssertionError(f"{path}: the contract reader does not understand the type {typ!r}; extend Contract.check")
         return [] if ok[typ](value) else [f"{path}: expected {typ}, got {value!r:.60}"]
@@ -123,6 +129,7 @@ def contract():
 
 # ------------------------------------------------------------------------------------------------- the reader itself (no database)
 
+
 def test_types_ts_declares_the_summary_payload(contract):
     summary = contract.interfaces["DashboardSummary"]
     assert {"decisions", "locations", "routes", "inventory_matrix", "vehicles", "transport", "recent_events", "freshness", "model"} <= set(summary)
@@ -146,6 +153,7 @@ def test_the_reader_reports_missing_undeclared_and_mistyped_fields(contract):
 
 # ------------------------------------------------------------------------------------------------- the handler on seed data (no database)
 
+
 def test_summary_handler_output_matches_the_contract_without_a_database(snap, contract, monkeypatch):
     """The same handler the endpoint runs, on the seed scenario, with only its four direct database reads stubbed (their real shapes
     are covered by the PostGIS test below), so the contract is enforced in the unit job too."""
@@ -156,8 +164,20 @@ def test_summary_handler_output_matches_the_contract_without_a_database(snap, co
     from app.services import engine
     from app.services.domain import Params
 
-    event = {"id": 1, "event_time": "2026-01-01T00:00:00+00:00", "device_id": "d", "tag_id": "t", "event_type": "RECEIVE", "location_id": "Base_04",
-             "supply_id": "Medical", "quantity": 1.0, "stock_before": 1.0, "stock_after": 2.0, "simulated": True, "clipped_at_zero": False}
+    event = {
+        "id": 1,
+        "event_time": "2026-01-01T00:00:00+00:00",
+        "device_id": "d",
+        "tag_id": "t",
+        "event_type": "RECEIVE",
+        "location_id": "Base_04",
+        "supply_id": "Medical",
+        "quantity": 1.0,
+        "stock_before": 1.0,
+        "stock_after": 2.0,
+        "simulated": True,
+        "clipped_at_zero": False,
+    }
     monkeypatch.setattr(decision.repo, "route_geo_lengths", lambda db: {})
     monkeypatch.setattr(decision.repo, "forecast_meta", lambda db, *a, **k: {"models": {"ets": 1}, "generated_at": None})
     monkeypatch.setattr(decision.repo, "data_freshness", lambda db: {"history_through": None, "last_inventory_event_at": None, "forecasts_generated_at": None})
@@ -175,11 +195,12 @@ def test_summary_handler_output_matches_the_contract_without_a_database(snap, co
 
 # ------------------------------------------------------------------------------------------------- the live endpoint (PostGIS)
 
+
 def test_dashboard_summary_matches_the_typescript_contract(client, anon_client, contract):
     body = {"device_id": "ESP32-SIM-01", "tag_id": "RFID-SIM-4001", "event_type": "RECEIVE", "location_id": "Base_04", "supply_id": "Medical", "quantity": 1}
-    assert client.post("/api/iot/update", json=body).status_code == 200          # so recent_events has an element to check
+    assert client.post("/api/iot/update", json=body).status_code == 200  # so recent_events has an element to check
 
-    for c in (anon_client, client):                                                # evaluator (signed out) and administrator
+    for c in (anon_client, client):  # evaluator (signed out) and administrator
         r = c.get("/api/dashboard/summary", params={"limit": 20})
         assert r.status_code == 200, r.text
         data = r.json()
@@ -188,7 +209,7 @@ def test_dashboard_summary_matches_the_typescript_contract(client, anon_client, 
 
         assert data["decisions"] and data["locations"] and data["routes"] and data["inventory_matrix"] and data["vehicles"] and data["recent_events"]
         assert len(data["decisions"]) <= 20
-        for loc in data["locations"]:                                              # the kind-specific Loc fields relaxed above
+        for loc in data["locations"]:  # the kind-specific Loc fields relaxed above
             present = set(loc)
             if loc["kind"] == "DEPOT":
                 assert LOC_DEPOT_ONLY <= present and not (LOC_FORWARD_ONLY & present), loc["id"]

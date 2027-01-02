@@ -4,12 +4,13 @@ Used by scripts/generate_seed.py to render db/seed.sql, and by unit tests to bui
 No real military bases, routes, units, deployments or sensitive information are represented. Coordinates are arbitrary
 points placed on a base map purely so the Leaflet GIS view has something to draw.
 """
+
 from __future__ import annotations
 
 import math
 
 from .services import forecasting as F
-from .services.domain import (ND, NF, Location, Position, Route, Snapshot, Supply, Vehicle, clamp, js_round)
+from .services.domain import ND, NF, Location, Position, Route, Snapshot, Supply, Vehicle, clamp, js_round
 from .services.terrain import ELEVATION_LABELS
 
 M32 = 0xFFFFFFFF
@@ -34,27 +35,69 @@ def mulberry32(seed: int):
 
 
 # id, base daily demand, weather sensitivity
-SUPPLY_ROWS = [("Food", 420, .2), ("Fuel", 650, .5), ("Water", 900, .6), ("Medical", 130, .15), ("Maintenance", 160, .1),
-               ("Engineering", 210, .05), ("Clothing", 110, .3), ("Comms", 60, .05), ("Spares", 140, .1), ("Shelter", 90, .35)]
-CRITICALITY = {"Medical": 1, "Water": .95, "Food": .9, "Fuel": .85, "Comms": .7, "Maintenance": .6, "Engineering": .55,
-               "Spares": .5, "Shelter": .5, "Clothing": .4}
+SUPPLY_ROWS = [
+    ("Food", 420, 0.2),
+    ("Fuel", 650, 0.5),
+    ("Water", 900, 0.6),
+    ("Medical", 130, 0.15),
+    ("Maintenance", 160, 0.1),
+    ("Engineering", 210, 0.05),
+    ("Clothing", 110, 0.3),
+    ("Comms", 60, 0.05),
+    ("Spares", 140, 0.1),
+    ("Shelter", 90, 0.35),
+]
+CRITICALITY = {
+    "Medical": 1,
+    "Water": 0.95,
+    "Food": 0.9,
+    "Fuel": 0.85,
+    "Comms": 0.7,
+    "Maintenance": 0.6,
+    "Engineering": 0.55,
+    "Spares": 0.5,
+    "Shelter": 0.5,
+    "Clothing": 0.4,
+}
 # fictional grid coordinates (v3 schematic grid); mapped to lon/lat below
 DEPOTS = [("Depot_A", 12, 52), ("Depot_B", 40, 63), ("Depot_C", 84, 58)]
 # id, x, y, demand factor, stock penalty (generator only)
-BASES = [("Base_01", 30, 36, .7, 0), ("Base_02", 56, 42, .9, 2), ("Base_03", 18, 16, 1, 3), ("Base_04", 48, 12, 1.3, 5), ("Base_05", 82, 24, 1.1, 2.8)]
+BASES = [("Base_01", 30, 36, 0.7, 0), ("Base_02", 56, 42, 0.9, 2), ("Base_03", 18, 16, 1, 3), ("Base_04", 48, 12, 1.3, 5), ("Base_05", 82, 24, 1.1, 2.8)]
 # id, depot, destination, km, road condition (0 good..1 poor), nominal km/h
-ROUTES = [("R01", "Depot_A", "Base_01", 62, .2, 50), ("R02", "Depot_A", "Base_03", 118, .5, 35), ("R03", "Depot_A", "Base_04", 134, .45, 38),
-          ("R04", "Depot_B", "Base_01", 74, .25, 48), ("R05", "Depot_B", "Base_02", 58, .15, 55), ("R06", "Depot_C", "Base_02", 88, .3, 46),
-          ("R07", "Depot_C", "Base_05", 96, .55, 32), ("R08", "Depot_B", "Base_04", 150, .6, 34)]
+ROUTES = [
+    ("R01", "Depot_A", "Base_01", 62, 0.2, 50),
+    ("R02", "Depot_A", "Base_03", 118, 0.5, 35),
+    ("R03", "Depot_A", "Base_04", 134, 0.45, 38),
+    ("R04", "Depot_B", "Base_01", 74, 0.25, 48),
+    ("R05", "Depot_B", "Base_02", 58, 0.15, 55),
+    ("R06", "Depot_C", "Base_02", 88, 0.3, 46),
+    ("R07", "Depot_C", "Base_05", 96, 0.55, 32),
+    ("R08", "Depot_B", "Base_04", 150, 0.6, 34),
+]
 # route id, terrain type, difficulty 0..1, elevation band 0..3 (fictional bands)
-TERRAIN = [("R01", "Foothill road", .3, 1), ("R02", "Forested hills", .65, 2), ("R03", "Mountain pass", .6, 2), ("R04", "Rolling plains", .25, 0),
-           ("R05", "Valley floor", .15, 0), ("R06", "Rocky plateau", .35, 1), ("R07", "High-altitude ridge", .85, 3), ("R08", "Mountain pass", .7, 2)]
+TERRAIN = [
+    ("R01", "Foothill road", 0.3, 1),
+    ("R02", "Forested hills", 0.65, 2),
+    ("R03", "Mountain pass", 0.6, 2),
+    ("R04", "Rolling plains", 0.25, 0),
+    ("R05", "Valley floor", 0.15, 0),
+    ("R06", "Rocky plateau", 0.35, 1),
+    ("R07", "High-altitude ridge", 0.85, 3),
+    ("R08", "Mountain pass", 0.7, 2),
+]
 # id, depot, capacity (units), available, type
-VEHICLES = [("V001", "Depot_A", 4000, True, "Heavy truck"), ("V002", "Depot_A", 6000, True, "Tractor-trailer"), ("V003", "Depot_A", 3500, True, "Heavy truck"),
-            ("V004", "Depot_B", 5500, True, "Tractor-trailer"), ("V005", "Depot_B", 4500, True, "Heavy truck"), ("V006", "Depot_C", 6500, True, "Tractor-trailer"),
-            ("V007", "Depot_C", 4000, True, "Heavy truck"), ("V008", "Depot_B", 3500, False, "Heavy truck")]
+VEHICLES = [
+    ("V001", "Depot_A", 4000, True, "Heavy truck"),
+    ("V002", "Depot_A", 6000, True, "Tractor-trailer"),
+    ("V003", "Depot_A", 3500, True, "Heavy truck"),
+    ("V004", "Depot_B", 5500, True, "Tractor-trailer"),
+    ("V005", "Depot_B", 4500, True, "Heavy truck"),
+    ("V006", "Depot_C", 6500, True, "Tractor-trailer"),
+    ("V007", "Depot_C", 4000, True, "Heavy truck"),
+    ("V008", "Depot_B", 3500, False, "Heavy truck"),
+]
 # share of network stock held by each depot, and days of network demand held (finite, so depot stock can bind under stress)
-DEPOT_SHARE = {"Depot_A": .40, "Depot_B": .35, "Depot_C": .25}
+DEPOT_SHARE = {"Depot_A": 0.40, "Depot_B": 0.35, "Depot_C": 0.25}
 DEPOT_DAYS_COVER = 8
 
 LON0, LON_STEP, LAT0, LAT_STEP = 78.60, 0.0205, 22.90, 0.0185
@@ -77,7 +120,7 @@ def route_polyline(a: tuple, b: tuple, idx: int) -> list:
 def build_weather(rnd) -> list:
     W = []
     for d in range(ND + NF):
-        W.append(clamp(.32 + .22 * math.sin(d / 8.5) + .12 * math.sin(d / 2.7 + 1) + (.35 if 112 <= d <= 117 else 0) + (rnd() - .5) * .1, 0, 1))
+        W.append(clamp(0.32 + 0.22 * math.sin(d / 8.5) + 0.12 * math.sin(d / 2.7 + 1) + (0.35 if 112 <= d <= 117 else 0) + (rnd() - 0.5) * 0.1, 0, 1))
     return W
 
 
@@ -87,8 +130,8 @@ def build_dataset() -> dict:
     hist, stocks = {}, {}
     for b, _, _, f, pen in BASES:
         for t, base, s in SUPPLY_ROWS:
-            ad = lambda d, sens=s: 1 + sens * .6 * W[d]
-            x = [js_round(base * f * (1 + .0015 * d) * ad(d) * F.weekly_season(d) * (1 + (rnd() - .5) * .14)) for d in range(ND)]
+            ad = lambda d, sens=s: 1 + sens * 0.6 * W[d]
+            x = [js_round(base * f * (1 + 0.0015 * d) * ad(d) * F.weekly_season(d) * (1 + (rnd() - 0.5) * 0.14)) for d in range(ND)]
             hist[(b, t)] = x
             d0 = 2.8 if (b == "Base_04" and t == "Medical") else max(1.5, 3 + 10 * rnd() - pen)
             _, fut = F.fit_and_forecast(x, s, W)
@@ -141,6 +184,7 @@ def snapshot_from_dataset(ds: dict | None = None, stock_override: dict | None = 
         stock, safety = ds["stocks"][(b, t)]
         if stock_override and (b, t) in stock_override:
             stock = stock_override[(b, t)]
-        positions.append(Position(b, t, stock, safety, F.mean_first(fut), tuple(fut), sum(x[-7:]) / 7,
-                                  F.mean_range(fut, F.interval_band(fut, F.backtest(x, fit).rmse))))
+        positions.append(
+            Position(b, t, stock, safety, F.mean_first(fut), tuple(fut), sum(x[-7:]) / 7, F.mean_range(fut, F.interval_band(fut, F.backtest(x, fit).rmse)))
+        )
     return Snapshot(locations(), sup, routes(), vehicles(), positions, dict(ds["depot_stock"]), W)

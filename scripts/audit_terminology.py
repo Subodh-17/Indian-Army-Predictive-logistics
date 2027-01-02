@@ -20,6 +20,7 @@ down with a reason in scripts/terminology_allowlist.json.
     python scripts/audit_terminology.py --json
     python scripts/audit_terminology.py --dist     # also scan frontend/dist (after `npm run build`)
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,10 +41,21 @@ PATTERN = re.compile(
     r"mock(?:ed)?" + SEP + r"data(?:sets?)?|"
     r"dummy" + SEP + r"data(?:sets?)?|"
     r"vibe" + SEP + r"cod(?:ed|ing|er)"
-    r")(?![A-Za-z0-9])", re.I)
+    r")(?![A-Za-z0-9])",
+    re.I,
+)
 INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
-SCOPE = [("frontend/src", {".ts", ".tsx", ".css", ".html"}), ("frontend/index.html", {".html"}), ("backend/app", {".py"}),
-         ("db/seed.sql", {".sql"}), ("ml/reports", {".json"}), ("ml/artifacts", {".json"}), ("iot-simulator", {".py"}), ("frontend/nginx.conf.template", {".template"}), ("frontend/public", {".js"})]
+SCOPE = [
+    ("frontend/src", {".ts", ".tsx", ".css", ".html"}),
+    ("frontend/index.html", {".html"}),
+    ("backend/app", {".py"}),
+    ("db/seed.sql", {".sql"}),
+    ("ml/reports", {".json"}),
+    ("ml/artifacts", {".json"}),
+    ("iot-simulator", {".py"}),
+    ("frontend/nginx.conf.template", {".template"}),
+    ("frontend/public", {".js"}),
+]
 DIST = ("frontend/dist", {".js", ".html", ".css"})
 SKIP_PARTS = {"node_modules", "__pycache__", "dist"}
 ALLOWLIST_FILE = ROOT / "scripts" / "terminology_allowlist.json"
@@ -57,9 +69,9 @@ def is_code_keyword(line: str, m: re.Match) -> bool:
     """JavaScript/TypeScript `prototype` property access (Object.prototype, Foo.prototype.bar) is code, not wording."""
     if m.group(0).lower() != "prototype":
         return False
-    before, after = line[:m.start()], line[m.end():]
+    before, after = line[: m.start()], line[m.end() :]
     if before[-1:] in ("'", '"', "`") and after[:1] in ("'", '"', "`"):
-        return True                       # the quoted property name, e.g. Object.defineProperty(e, "prototype", ...)
+        return True  # the quoted property name, e.g. Object.defineProperty(e, "prototype", ...)
     return before.endswith(".") or after.startswith((".", "=", " =", "[", ")", ",", ";", "}", "||", " ||", " &&", "&&", ":", " :"))
 
 
@@ -87,7 +99,13 @@ def files(include_dist: bool = False):
         if p.is_file():
             yield p
         elif p.is_dir():
-            yield from sorted(f for f in p.rglob("*") if f.is_file() and f.suffix in exts and not (SKIP_PARTS & set(f.relative_to(ROOT).parts) - ({"dist"} if include_dist and rel == DIST[0] else set())))
+            yield from sorted(
+                f
+                for f in p.rglob("*")
+                if f.is_file()
+                and f.suffix in exts
+                and not (SKIP_PARTS & set(f.relative_to(ROOT).parts) - ({"dist"} if include_dist and rel == DIST[0] else set()))
+            )
 
 
 def scan(include_dist: bool = False) -> list[dict]:

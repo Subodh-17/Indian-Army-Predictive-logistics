@@ -8,6 +8,7 @@ Protocol (all chronological, fixed seed, configuration in ml/configs/forecast.js
   3. Evaluate the selected model and every baseline ONCE on the held-out test segment.
   4. Calibrate the 80% interval from validation residuals (per horizon) and measure its coverage on test.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,8 +41,8 @@ def stat_predictions(Y, items, origins, horizons, window: int):
     for r, (i, o) in enumerate(zip(items, origins)):
         key = (i, o)
         if key not in cache:
-            hist = Y[max(0, o - window + 1): o + 1, i].tolist()
-            cache[key] = np.array(fit_and_forecast(hist, 0.0, zeros[:len(hist) + F.MAX_HORIZON], F.MAX_HORIZON)[1])
+            hist = Y[max(0, o - window + 1) : o + 1, i].tolist()
+            cache[key] = np.array(fit_and_forecast(hist, 0.0, zeros[: len(hist) + F.MAX_HORIZON], F.MAX_HORIZON)[1])
         out[r] = cache[key][horizons[r] - 1]
     return out
 
@@ -51,7 +52,7 @@ def baseline_predictions(Y, items, origins, horizons):
     res = {"naive_last": np.empty(len(items)), "seasonal_naive_7": np.empty(len(items)), "trailing_mean_28": np.empty(len(items))}
     for r, (i, o) in enumerate(zip(items, origins)):
         if (i, o) not in cache:
-            h = Y[max(0, o - 55): o + 1, i]
+            h = Y[max(0, o - 55) : o + 1, i]
             cache[(i, o)] = (B.naive_last(h), B.seasonal_naive(h), B.trailing_mean(h))
         a, b, c = cache[(i, o)]
         k = horizons[r] - 1
@@ -62,8 +63,7 @@ def baseline_predictions(Y, items, origins, horizons):
 def lgb_fit(cfg, params, Xtr, ytr, Xva, yva):
     p = {**cfg["lightgbm"]["fixed"], **params, "random_state": cfg["seed"]}
     m = lgb.LGBMRegressor(**p)
-    m.fit(Xtr, ytr, eval_set=[(Xva, yva)], eval_metric="l1",
-          callbacks=[lgb.early_stopping(cfg["lightgbm"]["early_stopping_rounds"], verbose=False)])
+    m.fit(Xtr, ytr, eval_set=[(Xva, yva)], eval_metric="l1", callbacks=[lgb.early_stopping(cfg["lightgbm"]["early_stopping_rounds"], verbose=False)])
     return m
 
 
@@ -110,7 +110,7 @@ def main():
     va = C.sample_triples(rng, nI, sp["val"][0], sp["val"][1], cfg["sampling"]["val_rows"])
     Xtr, _, ytr = F.build(Y, *tr, with_target=True)
     Xva, sva, yva = F.build(Y, *va, with_target=True)
-    assert (tr[1] + tr[2]).max() < sp["val"][0] and (va[1] + va[2]).min() >= sp["val"][0]   # no label leakage across split
+    assert (tr[1] + tr[2]).max() < sp["val"][0] and (va[1] + va[2]).min() >= sp["val"][0]  # no label leakage across split
 
     # ---- LightGBM grid, selected on validation WAPE (units)
     grid, results = [], []
@@ -120,8 +120,16 @@ def main():
             m = lgb_fit(cfg, {"num_leaves": nl, "objective": obj}, Xtr, ytr, Xva, yva)
             pv = np.maximum(m.predict(Xva), 0) * sva
             w = M.wape(yva * sva, pv)
-            results.append({"num_leaves": nl, "objective": obj, "best_iteration": int(m.best_iteration_ or m.n_estimators),
-                            "val_wape": w, "val_mae": M.mae(yva * sva, pv), "fit_seconds": round(time.time() - t0, 1)})
+            results.append(
+                {
+                    "num_leaves": nl,
+                    "objective": obj,
+                    "best_iteration": int(m.best_iteration_ or m.n_estimators),
+                    "val_wape": w,
+                    "val_mae": M.mae(yva * sva, pv),
+                    "fit_seconds": round(time.time() - t0, 1),
+                }
+            )
             grid.append((w, m, results[-1]))
             print(results[-1])
     best_w, best_m, best_cfg = min(grid, key=lambda g: g[0])
@@ -158,28 +166,43 @@ def main():
     best_base = min((k for k in preds if k not in ("lightgbm", "random_forest")), key=lambda k: overall[k]["wape"])
     groups = items_t * 10_000_000 + o_t
     ci = {name: bootstrap_rel_improvement(y, preds["lightgbm"], preds[name], groups) for name in preds if name != "lightgbm"}
-    per_item = {items[i]: {"lightgbm": M.summary(y[items_t == i], preds["lightgbm"][items_t == i]),
-                           best_base: M.summary(y[items_t == i], preds[best_base][items_t == i])} for i in range(nI)}
+    per_item = {
+        items[i]: {
+            "lightgbm": M.summary(y[items_t == i], preds["lightgbm"][items_t == i]),
+            best_base: M.summary(y[items_t == i], preds[best_base][items_t == i]),
+        }
+        for i in range(nI)
+    }
     wins = sum(per_item[i]["lightgbm"]["wape"] < per_item[i][best_base]["wape"] for i in per_item)
 
     # interval coverage on test (ratio-space quantiles, same for every series)
     lo = np.maximum(preds["lightgbm"] + np.array(q_lo)[h_t - 1] * ste, 0)
     hi = preds["lightgbm"] + np.array(q_hi)[h_t - 1] * ste
-    coverage = {"nominal": lvl, "test_overall": M.interval_coverage(y, lo, hi),
-                **{b: M.interval_coverage(y[(h_t >= l) & (h_t <= u)], lo[(h_t >= l) & (h_t <= u)], hi[(h_t >= l) & (h_t <= u)])
-                   for b, (l, u) in BUCKETS.items()}}
+    coverage = {
+        "nominal": lvl,
+        "test_overall": M.interval_coverage(y, lo, hi),
+        **{b: M.interval_coverage(y[(h_t >= l) & (h_t <= u)], lo[(h_t >= l) & (h_t <= u)], hi[(h_t >= l) & (h_t <= u)]) for b, (l, u) in BUCKETS.items()},
+    }
 
     # ---- resource measurements
     hist = Y[:, 0][: sp["test"][0] + 200]
     Xs, _ = F.build_single(hist, F.MAX_HORIZON)
     lat = []
     for _ in range(200):
-        t0 = time.perf_counter(); best_m.booster_.predict(Xs, num_threads=1); lat.append((time.perf_counter() - t0) * 1000)
-    resources = {"train_seconds_best_config": train_seconds, "grid_total_seconds": round(sum(r["fit_seconds"] for r in results), 1),
-                 "rf_train_seconds": round(rf_seconds, 1), "statistical_eval_seconds_for_test_grid": round(stat_seconds, 1),
-                 "lightgbm_latency_ms_30_horizons_median": round(float(np.median(lat)), 3),
-                 "lightgbm_latency_ms_p95": round(float(np.percentile(lat, 95)), 3), "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
-                 "train_rows": int(len(ytr)), "cpu": f"{platform.processor() or platform.machine()} (1 thread used)"}
+        t0 = time.perf_counter()
+        best_m.booster_.predict(Xs, num_threads=1)
+        lat.append((time.perf_counter() - t0) * 1000)
+    resources = {
+        "train_seconds_best_config": train_seconds,
+        "grid_total_seconds": round(sum(r["fit_seconds"] for r in results), 1),
+        "rf_train_seconds": round(rf_seconds, 1),
+        "statistical_eval_seconds_for_test_grid": round(stat_seconds, 1),
+        "lightgbm_latency_ms_30_horizons_median": round(float(np.median(lat)), 3),
+        "lightgbm_latency_ms_p95": round(float(np.percentile(lat, 95)), 3),
+        "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+        "train_rows": int(len(ytr)),
+        "cpu": f"{platform.processor() or platform.machine()} (1 thread used)",
+    }
 
     # ---- artefact
     out = a.out_root / "forecast" / a.version
@@ -187,34 +210,75 @@ def main():
     best_m.booster_.save_model(str(out / "model.txt"))
     resources["model_file_kb"] = round((out / "model.txt").stat().st_size / 1024, 1)
     meta = {
-        "kind": "demand_forecast", "model_name": "lightgbm-direct-multihorizon", "version": a.version, "schema_version": F.SCHEMA_VERSION,
-        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "feature_names": F.FEATURE_NAMES,
-        "max_horizon": F.MAX_HORIZON, "min_history_days": F.MIN_HISTORY,
-        "model_sha256": sha256_file(out / "model.txt"), "hyperparameters": best_cfg,
+        "kind": "demand_forecast",
+        "model_name": "lightgbm-direct-multihorizon",
+        "version": a.version,
+        "schema_version": F.SCHEMA_VERSION,
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "feature_names": F.FEATURE_NAMES,
+        "max_horizon": F.MAX_HORIZON,
+        "min_history_days": F.MIN_HISTORY,
+        "model_sha256": sha256_file(out / "model.txt"),
+        "hyperparameters": best_cfg,
         "libraries": {"lightgbm": lgb.__version__, "numpy": np.__version__, "scikit-learn": sklearn.__version__, "python": platform.python_version()},
-        "training_data": {**prov, "target": "daily_records.demand (observed Poisson counts), NOT demand_signals.npy (latent intensity)",
-                          "split_days": {k: list(v) for k, v in sp.items()}, "seed": cfg["seed"], "config": cfg},
-        "interval": {"level": lvl, "method": "empirical per-horizon quantiles of validation residuals in scale-free ratio space",
-                     "ratio_lo": q_lo, "ratio_hi": q_hi, "test_coverage": coverage},
+        "training_data": {
+            **prov,
+            "target": "daily_records.demand (observed Poisson counts), NOT demand_signals.npy (latent intensity)",
+            "split_days": {k: list(v) for k, v in sp.items()},
+            "seed": cfg["seed"],
+            "config": cfg,
+        },
+        "interval": {
+            "level": lvl,
+            "method": "empirical per-horizon quantiles of validation residuals in scale-free ratio space",
+            "ratio_lo": q_lo,
+            "ratio_hi": q_hi,
+            "test_coverage": coverage,
+        },
         "benchmark_test_metrics": {"overall": overall, "best_baseline": best_base},
-        "applicability": ("Scale-free model trained on a simulator-generated benchmark. Valid inputs: >=28 days of non-negative daily demand "
-                          "with a mean >= 1 unit/day and few zero days. Its accuracy on any other system is NOT established by this benchmark."),
+        "applicability": (
+            "Scale-free model trained on a simulator-generated benchmark. Valid inputs: >=28 days of non-negative daily demand "
+            "with a mean >= 1 unit/day and few zero days. Its accuracy on any other system is NOT established by this benchmark."
+        ),
         "promotion": {"status": "pending", "note": "set by ml/evaluate_app_series.py"},
     }
     (out / "metadata.json").write_text(json.dumps(meta, indent=2))
     (a.out_root / "forecast" / "CURRENT").write_text(a.version + "\n")
 
-    report = {"generated_utc": meta["created_utc"], "data": {"shape": [T, nI], "split": sp, "provenance": prov},
-              "validation_grid": results, "selected": best_cfg, "random_forest_val_wape": rf_val_wape,
-              "test": {"origins_stride": cfg["sampling"]["test_origin_stride"], "n_rows": int(len(y)), "overall": overall, "by_horizon_bucket": buckets,
-                       "wape_by_horizon": per_h, "best_baseline": best_base,
-                       "rel_wape_improvement_vs_baseline_95ci": ci, "per_item": per_item,
-                       "items_where_lightgbm_beats_best_baseline": f"{wins}/{nI}", "interval_coverage": coverage},
-              "resources": resources}
+    report = {
+        "generated_utc": meta["created_utc"],
+        "data": {"shape": [T, nI], "split": sp, "provenance": prov},
+        "validation_grid": results,
+        "selected": best_cfg,
+        "random_forest_val_wape": rf_val_wape,
+        "test": {
+            "origins_stride": cfg["sampling"]["test_origin_stride"],
+            "n_rows": int(len(y)),
+            "overall": overall,
+            "by_horizon_bucket": buckets,
+            "wape_by_horizon": per_h,
+            "best_baseline": best_base,
+            "rel_wape_improvement_vs_baseline_95ci": ci,
+            "per_item": per_item,
+            "items_where_lightgbm_beats_best_baseline": f"{wins}/{nI}",
+            "interval_coverage": coverage,
+        },
+        "resources": resources,
+    }
     a.reports.mkdir(exist_ok=True)
     (a.reports / "forecast_benchmark_eval.json").write_text(json.dumps(report, indent=2))
-    print(json.dumps({"overall_wape": {k: round(v["wape"], 4) for k, v in overall.items()}, "coverage": coverage,
-                      "ci_vs_baselines": ci, "wins": report["test"]["items_where_lightgbm_beats_best_baseline"], "resources": resources}, indent=2))
+    print(
+        json.dumps(
+            {
+                "overall_wape": {k: round(v["wape"], 4) for k, v in overall.items()},
+                "coverage": coverage,
+                "ci_vs_baselines": ci,
+                "wins": report["test"]["items_where_lightgbm_beats_best_baseline"],
+                "resources": resources,
+            },
+            indent=2,
+        )
+    )
     print(f"total {time.time() - t_all:.0f}s")
 
 

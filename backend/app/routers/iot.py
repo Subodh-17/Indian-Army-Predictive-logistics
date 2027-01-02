@@ -39,7 +39,9 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
     except repo.NotFound as e:
         raise HTTPException(404, str(e)) from e
     except repo.Duplicate as e:
-        raise HTTPException(409, detail={"code": "DUPLICATE_EVENT", "detail": "An event with this event_id was already applied; it was not applied again."}) from e
+        raise HTTPException(
+            409, detail={"code": "DUPLICATE_EVENT", "detail": "An event with this event_id was already applied; it was not applied again."}
+        ) from e
     except iot_svc.InsufficientStock as e:
         raise HTTPException(409, detail={"code": "INSUFFICIENT_STOCK", "detail": str(e)}) from e
     except iot_svc.IotError as e:
@@ -49,11 +51,18 @@ def _apply_in_transaction(db: Session, ev: dict) -> dict:
     res = engine.compute(snap, Params())
     item = next((i for i in res.items if i.location_id == ev["location_id"] and i.supply_id == ev["supply_id"]), None)
     a = out["applied"]
-    return {"event_id": out["id"], "event_time": out["event_time"], "simulated": True, "notice": NOTICE,
-            "stock_before": a.before, "stock_after": a.after, "clipped_at_zero": a.clipped,
-            "item": None if item is None else {"days_left": None if item.days is None else round(item.days, 2), "status": item.status, "replenish_qty": item.qty},
-            "location_status": next((l.status for l in res.locs if l.id == ev["location_id"]), None),
-            "dashboard": {"critical_items": res.n_critical, "warning_items": res.n_warning, "risk_index": res.risk_index}}
+    return {
+        "event_id": out["id"],
+        "event_time": out["event_time"],
+        "simulated": True,
+        "notice": NOTICE,
+        "stock_before": a.before,
+        "stock_after": a.after,
+        "clipped_at_zero": a.clipped,
+        "item": None if item is None else {"days_left": None if item.days is None else round(item.days, 2), "status": item.status, "replenish_qty": item.qty},
+        "location_status": next((l.status for l in res.locs if l.id == ev["location_id"]), None),
+        "dashboard": {"critical_items": res.n_critical, "warning_items": res.n_warning, "risk_index": res.risk_index},
+    }
 
 
 def ingest(db: Session, evs: list[dict]) -> list[dict]:
@@ -72,8 +81,14 @@ def update(body: IotUpdateIn, request: Request, p: auth.Principal = Depends(auth
     """Ingest one simulated RFID/ESP32 event: stored in iot_events, inventory updated, alerts/priority/allocation refreshed (one transaction)."""
     ev = body.model_dump()
     out = ingest(db, [ev])[0]
-    auth.audit(p.username, "iot_update", "success", target=f"{ev['location_id']}/{ev['supply_id']}", ip=auth.get_client_ip(request),
-               detail={"event_type": ev["event_type"], "quantity": ev["quantity"]})
+    auth.audit(
+        p.username,
+        "iot_update",
+        "success",
+        target=f"{ev['location_id']}/{ev['supply_id']}",
+        ip=auth.get_client_ip(request),
+        detail={"event_type": ev["event_type"], "quantity": ev["quantity"]},
+    )
     return out
 
 

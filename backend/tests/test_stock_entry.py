@@ -1,4 +1,5 @@
 """Stock entered by a person: saved once, never cut to zero, and signed with who and when."""
+
 import threading
 
 import pytest
@@ -37,7 +38,7 @@ def test_issuing_more_than_is_held_is_refused_only_for_a_manual_entry():
         iot.apply_event(100, "ISSUE", 101, allow_clip=False)
     assert e.value.held == 100
     assert iot.apply_event(100, "ISSUE", 100, allow_clip=False).after == 0
-    assert iot.apply_event(100, "ISSUE", 101).clipped                       # the scanner simulation keeps its behaviour
+    assert iot.apply_event(100, "ISSUE", 101).clipped  # the scanner simulation keeps its behaviour
 
 
 def test_the_same_count_sent_twice_is_saved_once_and_shows_who_and_when(operator_client, client):
@@ -62,6 +63,7 @@ def test_a_repeat_after_later_changes_reports_the_first_result_and_changes_nothi
 
 def test_the_same_entry_sent_at_the_same_moment_is_saved_once(app_ctx, client):
     from fastapi.testclient import TestClient
+
     app, tokens = app_ctx
     s0, out = _stock(), []
 
@@ -124,8 +126,19 @@ def test_depots_can_be_updated_and_the_dispatch_plan_uses_the_new_stock(operator
     assert not [g for g in legs if g["depot"] == "Depot_A"]
 
 
-@pytest.mark.parametrize("bad", [{"entry_id": None}, {"entry_id": "x"}, {"quantity": -1}, {"quantity": 1.25}, {"quantity": 2_000_000}, {"entry_type": "ISSUE", "quantity": 0},
-                                 {"entry_type": "LOSE"}, {"recorded_by": "someone_else"}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"entry_id": None},
+        {"entry_id": "x"},
+        {"quantity": -1},
+        {"quantity": 1.25},
+        {"quantity": 2_000_000},
+        {"entry_type": "ISSUE", "quantity": 0},
+        {"entry_type": "LOSE"},
+        {"recorded_by": "someone_else"},
+    ],
+)
 def test_invalid_entries_are_refused_and_nobody_can_sign_for_another_person(operator_client, bad):
     assert operator_client.post(URL, json={**ENTRY, **bad}).status_code == 422
     assert _n_events() == 0
@@ -186,8 +199,17 @@ def test_cross_location_duplicate_event_id_integrity_error_becomes_duplicate():
             def flush(self):
                 raise IntegrityError("INSERT INTO iot_events ...", {}, exc_orig)
 
-        ev = {"device_id": "MANUAL-ENTRY", "tag_id": "NO-TAG", "event_type": "RECEIVE", "location_id": "Depot_A",
-              "supply_id": "Water", "quantity": 10, "event_id": key, "source": "manual", "recorded_by": "t_operator"}
+        ev = {
+            "device_id": "MANUAL-ENTRY",
+            "tag_id": "NO-TAG",
+            "event_type": "RECEIVE",
+            "location_id": "Depot_A",
+            "supply_id": "Water",
+            "quantity": 10,
+            "event_id": key,
+            "source": "manual",
+            "recorded_by": "t_operator",
+        }
         try:
             repo.apply_iot_event(_FakeDB(), ev, commit=False)
         finally:
