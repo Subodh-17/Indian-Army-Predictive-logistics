@@ -42,8 +42,8 @@ def main(argv=None) -> int:
         fh.write("\n".join(lines) + "\n")
     try:
         target.chmod(0o600)
-    except OSError:
-        pass
+    except OSError as exc:
+        print(f"Could not make {target} private ({type(exc).__name__}): other users of this computer may read it.", file=sys.stderr)
     print(f"Wrote {target} (mode 600).\nFirst administrator: {a.admin} / {admin_pw}\nSign in, then delete the BOOTSTRAP_ADMIN_PASSWORD line from .env.")
     return 0
 

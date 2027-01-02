@@ -27,7 +27,7 @@ def call(method, path, body=None):
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise SystemExit(f"{method} {path} -> HTTP {e.code}: {e.read().decode()[:200]}")
+        raise SystemExit(f"{method} {path} -> HTTP {e.code}: {e.read().decode()[:200]}") from None
 
 
 def step(n, title):

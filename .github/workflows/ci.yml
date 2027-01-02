@@ -29,9 +29,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Ruff
-        run: pip install ruff
+        run: pip install ruff==0.16.9
       - name: Run Ruff Linting
-        run: ruff check backend
+        run: ruff check .
+      - name: Check the formatting
+        run: ruff format --check .
 
   frontend-typecheck:
     name: Frontend Typecheck
@@ -50,6 +52,9 @@ jobs:
       - name: Run TypeScript Check
         working-directory: frontend
         run: npm run typecheck
+      - name: Check the formatting
+        working-directory: frontend
+        run: npx --yes prettier@2.8.8 --check "src/**/*.{ts,tsx}" "tests/**/*.mjs" "public/*.js" "*.ts" "*.js"
       - name: Run Frontend Unit Tests
         working-directory: frontend
         # The tests run the compiled copies in node_modules/.cache, which c8 leaves out unless told otherwise.

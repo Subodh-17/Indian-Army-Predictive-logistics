@@ -29,7 +29,7 @@ def retry_after(value):
     try:
         return max(0, int(value))
     except (TypeError, ValueError):
-        pass
+        pass  # not a number: read it as a date below
     try:
         when = parsedate_to_datetime(value)
         return max(0.0, (when.replace(tzinfo=when.tzinfo or timezone.utc) - datetime.now(timezone.utc)).total_seconds())

@@ -189,9 +189,7 @@ def main():
 
     # all-days view incl. persistence baseline
     ii_a, tt_a = collect(*segs["test"], onset_only=False)
-    Xa = S.build(st["demand"], st["on_hand"], st["backlog"], st["in_transit"], st["new_backlog"], ii_a, tt_a)
     ya = y_all[tt_a, ii_a]
-    pa = np.where(st["backlog"][tt_a, ii_a] > 0, 0.978, cal(best.predict_proba(Xa)[:, 1]))  # model applied to onset rows only
     persistence = (st["backlog"][tt_a, ii_a] > 0).astype(float)
     all_days = {
         "persistence_backlog_gt_0": {k: v for k, v in cls_metrics(ya, persistence, 0.5).items()},
@@ -209,7 +207,7 @@ def main():
         for b in range(10)
         if (bins == b).any()
     ]
-    imp = dict(sorted(zip(S.FEATURE_NAMES, map(int, best.booster_.feature_importance("gain"))), key=lambda kv: -kv[1]))
+    imp = dict(sorted(zip(S.FEATURE_NAMES, map(int, best.booster_.feature_importance("gain")), strict=True), key=lambda kv: -kv[1]))
 
     out = a.out_root / "shortage" / a.version
     out.mkdir(parents=True, exist_ok=True)

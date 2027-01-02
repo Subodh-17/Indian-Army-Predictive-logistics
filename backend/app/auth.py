@@ -107,8 +107,8 @@ def _audit_refusal(
     Prevents pool self-deadlock when concurrent refused requests would otherwise hold one connection while requesting a second."""
     try:
         db.rollback()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001 - the next statement shows whether the connection still works
+        log.warning("rollback failed (%s)", type(exc).__name__)
     try:
         set_db_context(db, role="auth_lookup")
     except Exception:  # noqa: BLE001
@@ -160,8 +160,8 @@ def authenticated(request: Request, db: Session = Depends(get_db)) -> Principal:
 def _reset_context_safe(db: Session) -> None:
     try:
         db.rollback()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001 - the next statement shows whether the connection still works
+        log.warning("rollback failed (%s)", type(exc).__name__)
     try:
         set_db_context(db, role="evaluator")
     except Exception:  # noqa: BLE001

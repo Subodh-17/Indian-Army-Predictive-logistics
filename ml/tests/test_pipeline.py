@@ -155,6 +155,7 @@ def _csv_df():
                     rng.uniform(8, 15, 500),
                     rng.choice(["Low", "High"], 500),
                 ],
+                strict=True,
             )
         }
     )

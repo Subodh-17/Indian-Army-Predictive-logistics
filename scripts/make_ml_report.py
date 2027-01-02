@@ -77,12 +77,12 @@ p = scen["promotion"]
 w(f"\n**Caveat:** the scenario history is generated from the statistical model's own structure, which favours it ({scen['protocol']['note'].split(';')[0]}).\n")
 w("## 3. Model-promotion decision\n")
 w(
-    f"* Rule (documented in `ml/README.md`): promote the trained model only if on the scenario holdout (h1-14) it improves WAPE by at least 2% with the 95% interval above 0, it beats the best baseline on the benchmark with the interval above 0, and series-level interval coverage lies within 70-90%."
+    "* Rule (documented in `ml/README.md`): promote the trained model only if on the scenario holdout (h1-14) it improves WAPE by at least 2% with the 95% interval above 0, it beats the best baseline on the benchmark with the interval above 0, and series-level interval coverage lies within 70-90%."
 )
 w(f"* Decision recorded in the artefact metadata: **`{p['status']}`**. {p['reason']}.")
 w("* Criteria: " + ", ".join(f"`{k}` = {v}" for k, v in p["criteria"].items()) + ".")
 w(
-    f"* **Default forecaster in the application: `ewma-weather-seasonal-v1` (statistical)**. `FORECAST_MODEL_MODE=auto` uses the trained model only when promoted; `ml` forces it with a visible fallback; the active model, its load time and any fallback are shown on the System page and in `/api/health/detail`."
+    "* **Default forecaster in the application: `ewma-weather-seasonal-v1` (statistical)**. `FORECAST_MODEL_MODE=auto` uses the trained model only when promoted; `ml` forces it with a visible fallback; the active model, its load time and any fallback are shown on the System page and in `/api/health/detail`."
 )
 w(f"* Artefact: `{fmeta['model_name'] + '@' + fmeta['version']}` created {fmeta['created_utc']}, SHA-256 `{fmeta['model_sha256']}`.\n")
 w("## 4. Shortage-onset model (benchmark only; not used for application status)\n")

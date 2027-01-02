@@ -273,7 +273,7 @@ function Shell() {
       try {
         localStorage.setItem('rail-collapsed', next ? '1' : '0')
       } catch {
-        /* ignore */
+        /* storage unavailable: the menu keeps its width until the page is reloaded */
       }
       return next
     })

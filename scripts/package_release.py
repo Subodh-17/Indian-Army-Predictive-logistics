@@ -169,11 +169,11 @@ def main() -> int:
     output_name = f"Predictive_Logistics_{version}_RELEASE.zip"
     output_path = ROOT / output_name
 
-    print(f"==================================================")
+    print("==================================================")
     print(f"Predictive Logistics Release Packager — {version}")
     print(f"Source Directory: {ROOT}")
     print(f"Target Archive:   {output_path}")
-    print(f"==================================================")
+    print("==================================================")
 
     files, uncompressed, compressed = build_release_zip(output_path)
     print(f"Packaged {files} files.")

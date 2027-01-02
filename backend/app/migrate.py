@@ -134,8 +134,8 @@ def migrate(url: str | None = None, directory: Path | None = None) -> list[str]:
             if not conn.closed:
                 try:
                     conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
-                except psycopg.Error:
-                    pass  # never hide the real migration error behind an unlock failure on a dropped connection (L-4)
+                except psycopg.Error as exc:  # never hide the real migration error behind an unlock failure on a dropped connection (L-4)
+                    log.warning("the migration lock was not released (%s)", type(exc).__name__)
     return applied_now
 
 
@@ -191,8 +191,8 @@ def seed_scenario(url: str | None = None, seed_file: Path | None = None) -> bool
             if not conn.closed:
                 try:
                     conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
-                except psycopg.Error:
-                    pass  # never hide the real error behind an unlock failure on a dropped connection (L-D)
+                except psycopg.Error as exc:  # never hide the real error behind an unlock failure on a dropped connection (L-D)
+                    log.warning("the migration lock was not released (%s)", type(exc).__name__)
 
 
 ROLE_RE = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
@@ -441,6 +441,6 @@ def reset_database(url: str | None = None, *, confirm_database_name: str) -> Non
             if not conn.closed:
                 try:
                     conn.execute("select pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
-                except psycopg.Error:
-                    pass  # never hide the real error behind an unlock failure on a dropped connection (L-D)
+                except psycopg.Error as exc:  # never hide the real error behind an unlock failure on a dropped connection (L-D)
+                    log.warning("the migration lock was not released (%s)", type(exc).__name__)
     log.warning("database %s reset", name)

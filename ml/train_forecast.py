@@ -38,7 +38,7 @@ def stat_predictions(Y, items, origins, horizons, window: int):
     out = np.empty(len(items))
     cache = {}
     zeros = [0.0] * (window + F.MAX_HORIZON)
-    for r, (i, o) in enumerate(zip(items, origins)):
+    for r, (i, o) in enumerate(zip(items, origins, strict=True)):
         key = (i, o)
         if key not in cache:
             hist = Y[max(0, o - window + 1) : o + 1, i].tolist()
@@ -50,7 +50,7 @@ def stat_predictions(Y, items, origins, horizons, window: int):
 def baseline_predictions(Y, items, origins, horizons):
     cache = {}
     res = {"naive_last": np.empty(len(items)), "seasonal_naive_7": np.empty(len(items)), "trailing_mean_28": np.empty(len(items))}
-    for r, (i, o) in enumerate(zip(items, origins)):
+    for r, (i, o) in enumerate(zip(items, origins, strict=True)):
         if (i, o) not in cache:
             h = Y[max(0, o - 55) : o + 1, i]
             cache[(i, o)] = (B.naive_last(h), B.seasonal_naive(h), B.trailing_mean(h))

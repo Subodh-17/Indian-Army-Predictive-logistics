@@ -4,11 +4,11 @@
 APP_URL=... E2E_USER=<admin> E2E_PASSWORD=<password> python tests/e2e/e2e_v7_workflows.py
 """
 
-import os, re, secrets, sys
+import os, secrets, sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, Reporter, SET_INPUT_BY_ID_JS, deactivate_users, login, http, nav_button, preflight
+from common import Reporter, SET_INPUT_BY_ID_JS, deactivate_users, login, http, nav_button, preflight
 
 rep = Reporter()
 check = rep.check

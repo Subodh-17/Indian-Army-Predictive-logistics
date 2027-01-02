@@ -8,11 +8,11 @@ Creates three throw-away accounts (viewer / operator / admin helper) with random
 Exit code 0 only if every check passed; skipped checks are counted and listed.
 """
 
-import atexit, importlib.util, json, os, re, secrets, sys
+import atexit, importlib.util, os, re, secrets, sys
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, USER, PASSWORD, Reporter, deactivate_users, login, api, http, nav_button, preflight
+from common import URL, Reporter, deactivate_users, login, http, nav_button, preflight
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 spec = importlib.util.spec_from_file_location("audit_terminology", os.path.join(ROOT, "scripts", "audit_terminology.py"))

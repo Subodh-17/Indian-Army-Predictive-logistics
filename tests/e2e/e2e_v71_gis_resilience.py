@@ -9,7 +9,7 @@ import os, re, sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import URL, Reporter, SET_INPUT_BY_ID_JS as SET, login, http, nav_button as nav, preflight
+from common import Reporter, SET_INPUT_BY_ID_JS as SET, login, http, nav_button as nav, preflight
 
 rep = Reporter()
 check = rep.check
